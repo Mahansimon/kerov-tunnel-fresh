@@ -1,0 +1,133 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+REPO='Mahansimon/kerov-tunnel-fresh'
+BRANCH='main'
+MODE="install"
+
+for arg in "$@"; do
+  case "$arg" in
+    --offline|--bundle|offline|bundle) MODE="bundle" ;;
+    --update) MODE="update" ;;
+  esac
+done
+
+update_project() (
+  local project="$workdir/project" commit_file=/opt/kerov/.github-archive-sha256
+  local archive_hash item unit
+  archive_hash=$(sha256sum "$workdir/kerov.tar.gz")
+  archive_hash=${archive_hash%% *}
+  if [[ -f "$commit_file" && "$(cat "$commit_file")" == "$archive_hash" ]]; then
+    echo "Kerov is already up to date."
+    return
+  fi
+
+  bash -n "$project/kerov-install.sh"
+  bash -n "$project/setup-kerov.sh"
+  bash -n "$project/udp2raw-bundle.sh"
+  python3 -m py_compile "$project"/kerov*.py
+
+  local -a paths=(
+    opt/kerov/{kerov.py,kerov_web.py,kerov_web_worker.py,kerov_web_form.py,setup-kerov.sh,web}
+    usr/local/bin/{kerov,brokennode,DaggerLauncher,backhaul_premium,udp2raw,ctunnel,ctunnel-engine}
+    usr/local/lib/{DaggerConnect-offline-v4.3.1,ctunnel/ctunnel-kernel,kerov/cores/ICMPTunnel}
+    opt/paqet-plus/paqet-plus root/backhaul-core/backhaul_premium
+    etc/systemd/system/{ctunnel@.service,ctunnel-engine@.service,ctunnel-agent.service}
+  )
+  local -a active_services=()
+  for unit in kerov-web.service kerov-watchdog.service; do
+    if systemctl is-active --quiet "$unit"; then
+      active_services+=("$unit")
+    fi
+  done
+
+  mkdir "$workdir/previous"
+  for item in "${paths[@]}"; do
+    if [[ -e "/$item" || -L "/$item" ]]; then
+      (cd / && cp -a --parents -- "$item" "$workdir/previous")
+    fi
+  done
+
+  rollback() {
+    local status=$? failed=0 item unit
+    trap - EXIT
+    echo "Update failed. Restoring previous Kerov files..." >&2
+    for item in "${paths[@]}"; do
+      if [[ -e "$workdir/previous/$item" || -L "$workdir/previous/$item" ]]; then
+        if [[ -d "$workdir/previous/$item" && ! -L "$workdir/previous/$item" ]]; then
+          rm -rf -- "/$item" || failed=1
+        fi
+        cp -a --remove-destination -- "$workdir/previous/$item" "/$item" || failed=1
+      else
+        rm -rf -- "/$item" || failed=1
+      fi
+    done
+    systemctl daemon-reload || failed=1
+    for unit in "${active_services[@]}"; do
+      systemctl restart "$unit" || failed=1
+    done
+    if ((failed)); then
+      touch "$workdir/keep-backup"
+      echo "Restore was incomplete. Backup files are at $workdir/previous." >&2
+    else
+      rm -rf -- "$workdir"
+      echo "Previous Kerov files restored." >&2
+    fi
+    exit "$status"
+  }
+
+  trap rollback EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  bash "$project/kerov-install.sh" --upgrade
+  for unit in "${active_services[@]}"; do
+    systemctl restart "$unit"
+    systemctl is-active --quiet "$unit"
+  done
+
+  local marker
+  marker=$(mktemp /opt/kerov/.github-archive.XXXXXX)
+  printf '%s\n' "$archive_hash" > "$marker"
+  mv -fT -- "$marker" "$commit_file"
+  trap 'rm -rf -- "$workdir"' EXIT
+  echo "Kerov update complete."
+)
+
+main() {
+  if [[ "$MODE" == update ]]; then
+    if [[ "$(id -u)" != 0 || ! -f /opt/kerov/kerov.py ]]; then
+      echo "Run the update as root on a server with Kerov installed." >&2
+      exit 1
+    fi
+    exec 9>/run/lock/kerov-update.lock
+    flock -n 9 || { echo "A Kerov update is already running." >&2; exit 1; }
+    echo "Checking $REPO ($BRANCH)..."
+  fi
+  workdir="$(mktemp -d)"
+  trap 'if [[ ! -e "$workdir/keep-backup" ]]; then rm -rf -- "$workdir"; fi' EXIT
+  out_dir="$(pwd -P)"
+
+  curl -q -fsSL --proto '=https' --proto-redir '=https' --retry 2 --connect-timeout 15 --max-time 180 \
+    "https://github.com/$REPO/archive/refs/heads/$BRANCH.tar.gz" \
+    -o "$workdir/kerov.tar.gz"
+
+  mkdir "$workdir/project"
+  tar -xzf "$workdir/kerov.tar.gz" -C "$workdir/project" --strip-components=1
+
+  if [[ ! -f "$workdir/project/kerov-install.sh" ||
+        ! -f "$workdir/project/kerov.py" ||
+        ! -d "$workdir/project/cores" ]]; then
+    printf 'The GitHub archive is missing Kerov project files.\n' >&2
+    exit 1
+  fi
+
+  if [[ "$MODE" == "bundle" ]]; then
+    KEROV_OUT_DIR="$out_dir" bash "$workdir/project/make-offline-bundle.sh"
+  elif [[ "$MODE" == update ]]; then
+    update_project
+  else
+    bash "$workdir/project/kerov-install.sh" </dev/tty
+  fi
+}
+
+main

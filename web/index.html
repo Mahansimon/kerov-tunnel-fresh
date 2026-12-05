@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#0a1026">
+  <title>Kerov Tunnel</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <section id="login" class="login" hidden>
+    <div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
+    <button type="button" class="button ghost language login-language" data-act="language"></button>
+    <form id="sign-in" class="sign-in">
+      <div class="login-glyph" aria-hidden="true">K</div>
+      <h1>Kerov</h1>
+      <label><span data-text="username">Username</span><input id="username" name="username" autocomplete="username" required value="admin" dir="ltr"></label>
+      <label><span data-text="password">Password</span><span class="password-wrap"><input id="password" name="password" type="password" dir="ltr" autocomplete="current-password" required maxlength="256"><button type="button" id="reveal-password" class="button ghost reveal" data-act="reveal"></button></span></label>
+      <p id="login-error" class="error" aria-live="polite"></p>
+      <button id="login-submit" type="submit" class="button primary login-submit" data-text="signIn">Sign in</button>
+    </form>
+  </section>
+
+  <div id="panel" class="layout" hidden>
+    <aside class="sidebar">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">K</span><div><strong>Kerov Tunnel</strong><small data-text="control">Tunnel control center</small></div></div>
+      <nav aria-label="Panel navigation">
+        <p class="nav-label" data-text="workspace">WORKSPACE</p>
+        <button type="button" class="nav-item" data-page="overview"><span class="nav-icon" aria-hidden="true">◫</span><span data-text="overview">Overview</span></button>
+        <button type="button" class="nav-item" data-page="tunnels"><span class="nav-icon" aria-hidden="true">⇄</span><span data-text="tunnels">Tunnels</span></button>
+        <button type="button" class="nav-item" data-page="bench"><span class="nav-icon" aria-hidden="true">◴</span><span data-text="bench">Benchmark</span></button>
+        <p class="nav-label" data-text="system">SYSTEM</p>
+        <button type="button" class="nav-item" data-page="tools"><span class="nav-icon" aria-hidden="true">⌘</span><span data-text="tools">Server tools</span></button>
+        <button type="button" class="nav-item" data-page="cores"><span class="nav-icon" aria-hidden="true">⬡</span><span data-text="cores">Core status</span></button>
+        <button type="button" class="nav-item" data-page="settings"><span class="nav-icon" aria-hidden="true">⚙</span><span data-text="settings">Settings</span></button>
+      </nav>
+      <div class="sidebar-footer">
+        <div class="node-label"><span class="node-icon" aria-hidden="true">⌁</span><div><small data-text="node">Server node</small><strong id="hostname">—</strong></div></div>
+        <button type="button" class="nav-item logout" data-act="logout"><span class="nav-icon" aria-hidden="true">↪</span><span data-text="logout">Sign out</span></button>
+      </div>
+    </aside>
+    <div class="workspace">
+      <header class="topbar"><span class="breadcrumb"><span data-text="workspace">Workspace</span><span aria-hidden="true">/</span><strong id="crumb"></strong></span>
+        <button id="open-search" type="button" class="quick-search" data-act="search" aria-keyshortcuts="Control+K Meta+K"><span aria-hidden="true">⌕</span><span data-text="jumpSearch">Search pages or tunnels</span><kbd aria-hidden="true">Ctrl K</kbd></button>
+        <div class="header-controls"><span id="live-badge" class="online"><i></i><span>—</span></span><button type="button" class="button ghost language" data-act="language"></button><button type="button" class="avatar" title="Sign out" aria-label="Sign out" data-act="logout">A</button></div>
+      </header>
+      <main id="main">
+        <header class="page-header"><div class="page-heading"><span id="page-emblem" class="page-emblem" aria-hidden="true">◫</span><div><h1 id="page-title"></h1><p id="page-summary"></p></div></div><button class="button primary" type="button" data-page="create" id="create-button"><span aria-hidden="true">＋</span> <span data-text="create">Create tunnel</span></button></header>
+        <section id="overview" class="page">
+          <div class="overview-grid" id="gauges"></div>
+          <div class="dashboard-grid">
+            <article class="card network">
+              <div class="card-heading"><div><h2 data-text="traffic">Network traffic</h2><p id="traffic-range-label" class="muted"></p></div>
+                <div class="chart-ranges" role="group" aria-label="Traffic time range" data-aria="trafficRange">
+                  <button class="button ghost range" type="button" data-range="30" aria-pressed="false"></button>
+                  <button class="button ghost range" type="button" data-range="60" aria-pressed="false"></button>
+                  <button class="button ghost range" type="button" data-range="120" aria-pressed="true"></button>
+                </div>
+              </div>
+              <div class="chart-stats">
+                <span class="receive"><span data-text="rx">Download</span><strong id="rate-rx" dir="ltr">—</strong><small>Mbps</small></span>
+                <span class="transmit"><span data-text="tx">Upload</span><strong id="rate-tx" dir="ltr">—</strong><small>Mbps</small></span>
+              </div>
+              <canvas id="traffic-chart" role="img" aria-label="Server throughput chart" data-aria="traffic"></canvas>
+            </article>
+            <article class="card fleet">
+              <div class="card-heading"><div><h2 data-text="fleet">Tunnel health</h2><p data-text="fleetHint">Managed service status</p></div><span class="node-icon" aria-hidden="true">⇄</span></div>
+              <div class="fleet-center"><div id="fleet-ring" class="fleet-ring"><canvas id="fleet-canvas" aria-hidden="true"></canvas><strong id="fleet-total">—</strong><small data-text="total">Total</small></div></div>
+              <div class="fleet-key"><span><i></i><b data-text="active">Active</b><strong id="fleet-active">—</strong></span><span><i></i><b data-text="other">Other</b><strong id="fleet-other">—</strong></span></div>
+              <div id="fleet-tunnels" class="fleet-tunnels"></div>
+            </article>
+            <article class="card table-card overview-table-card">
+              <div class="card-heading"><div><h2 data-text="recent">Managed tunnels</h2><p data-text="recentHint">Service state and interface throughput</p></div><button type="button" class="button ghost" data-page="tunnels" data-text="viewAll">View all</button></div>
+              <div id="overview-table"></div>
+            </article>
+            <article class="card node-summary">
+              <div class="node-orb" aria-hidden="true"><i></i><i></i><i></i></div>
+              <h2 data-text="node">Server node</h2>
+              <strong id="overview-hostname" dir="ltr">—</strong>
+              <span id="overview-sample" class="muted"></span>
+              <button type="button" class="button ghost" data-page="tools" data-text="tools">Server tools</button>
+            </article>
+          </div>
+        </section>
+        <section id="tunnels" class="page" hidden>
+          <div id="tunnel-stats" class="overview-grid"></div>
+          <article class="card table-card">
+            <div class="card-heading"><div><h2 data-text="recent">Managed tunnels</h2><p data-text="recentHint">Service state and interface throughput</p></div></div>
+            <div class="tunnel-toolbar">
+              <input id="tunnel-search" class="search" type="search" data-placeholder="search" aria-label="Search tunnels">
+              <select id="status-filter" aria-label="Filter by status"></select>
+              <select id="engine-filter" aria-label="Filter by engine"></select>
+            </div>
+            <div id="tunnels-table"></div>
+          </article>
+        </section>
+        <section id="create" class="page" hidden><div id="creation-root"></div></section>
+        <section id="tunnelDetail" class="page" hidden><div id="tunnel-detail"></div></section>
+        <section id="bench" class="page" hidden>
+          <div class="tool-grid" id="benchmark-actions"></div>
+          <article class="card table-card"><div class="card-heading"><div><h2 data-text="history">Benchmark history</h2><p data-text="historyHint">Latest measured results and winning transports</p></div></div><div id="history-table"></div></article>
+        </section>
+        <section id="tools" class="page" hidden><div class="tool-grid" id="tool-actions"></div></section>
+        <section id="cores" class="page" hidden><div class="tool-grid" id="core-grid"></div></section>
+        <section id="settings" class="page" hidden>
+          <article class="card form-card settings-card">
+            <div class="settings-heading"><span class="node-icon" aria-hidden="true">⌘</span><h2 data-text="changePassword">Change password</h2></div>
+            <form id="password-settings">
+              <label class="form-field"><span data-text="currentPassword">Current password</span><input name="currentPassword" type="password" dir="ltr" autocomplete="current-password" maxlength="256" required></label>
+              <label class="form-field"><span data-text="newPassword">New password</span><input name="newPassword" type="password" dir="ltr" autocomplete="new-password" maxlength="256" required aria-describedby="password-rules"></label>
+              <label class="form-field"><span data-text="confirmPassword">Confirm new password</span><input name="confirmation" type="password" dir="ltr" autocomplete="new-password" maxlength="256" required></label>
+              <p id="password-rules" class="muted" data-text="passwordRules">Use 12 to 128 characters. Other sessions will be signed out.</p>
+              <p id="password-message" role="status" aria-live="polite"></p>
+              <button id="save-password" type="submit" class="button primary" data-text="savePassword">Save password</button>
+            </form>
+          </article>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <dialog id="jump-dialog" class="modal jump-dialog">
+    <div class="modal-head"><h2 data-text="jumpSearch">Search pages or tunnels</h2><button type="button" class="button ghost close" data-act="close-search" data-aria="close" aria-label="Close">×</button></div>
+    <div class="modal-body">
+      <input id="jump-query" type="search" autocomplete="off" data-placeholder="jumpSearch" data-aria="jumpSearch" aria-label="Search pages or tunnels">
+      <div id="jump-results" class="jump-results"></div>
+    </div>
+  </dialog>
+  <dialog id="modal" class="modal">
+    <div class="modal-head"><h2 id="modal-title"></h2><button type="button" class="button ghost close" data-act="close" aria-label="Close">×</button></div>
+    <div id="modal-body" class="modal-body"></div>
+  </dialog>
+  <output class="toast" id="toast" hidden aria-live="polite"></output>
+</body>
+</html>
