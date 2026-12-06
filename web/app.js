@@ -270,7 +270,7 @@ function showLogin() {
   clearTimeout(state.jobTimer);
   localStorage.removeItem("kerov-job");
   state.job = null;
-  state.speedSelection = null;
+  $("workflow-conflict")?.remove();
   $("speed-workflow").replaceChildren();
   $("benchmark-workflow").replaceChildren();
   $("balance-workflow").replaceChildren();
@@ -324,6 +324,7 @@ async function navigate(page) {
     $("balance-key").value = "";
     $("balance-probe-key").value = "";
   }
+  if (state.page !== page) $("workflow-conflict")?.remove();
   state.page = page;
   if (page !== "create" && $("creation-dialog").open) $("creation-dialog").close();
   renderPageHeader();
@@ -334,7 +335,7 @@ async function navigate(page) {
   if (page === "speed") {
     updateSpeedChoices();
     renderSpeedMeter();
-    if (state.job?.flow === "managed") renderWorkflow();
+    if (speedFlow(state.job?.flow)) renderWorkflow();
   }
   if (page === "tunnels") renderTunnels(true);
   if (page === "bench") {
@@ -691,8 +692,7 @@ function managedSpeedCompatible(row) {
 }
 
 function startTunnelSpeed(name) {
-  state.speedSelection = name;
-  openFlow("managed");
+  openFlow("managed", name);
 }
 
 async function changeCardService(row, action, control) {
@@ -1019,12 +1019,14 @@ function benchFlow(flow) { return flow === "coordinator" || flow === "peer"; }
 
 function balanceFlow(flow) { return flow === "balance-auto" || flow === "balance-join"; }
 
+function speedFlow(flow) { return flow === "managed" || flow === "speed-peer"; }
+
 function workflowPage(flow) {
-  return flow === "managed" ? "speed" : benchFlow(flow) ? "bench" : balanceFlow(flow) ? "balance" : null;
+  return speedFlow(flow) ? "speed" : benchFlow(flow) ? "bench" : balanceFlow(flow) ? "balance" : null;
 }
 
 function workflowHost(flow) {
-  return $(flow === "managed" ? "speed-workflow" : benchFlow(flow) ? "benchmark-workflow" :
+  return $(speedFlow(flow) ? "speed-workflow" : benchFlow(flow) ? "benchmark-workflow" :
     balanceFlow(flow) ? "balance-workflow" : "modal-body");
 }
 
@@ -1047,35 +1049,87 @@ function speedSettings() {
   return {mode,duration:Number($("measure-duration").value),streams:Number($("measure-streams").value)};
 }
 
-async function openFlow(flow) {
+function openActiveWorkflow(job) {
+  $("workflow-conflict")?.remove();
+  if (job?.flow === "provision") navigate("create");
+  else if (workflowPage(job?.flow)) navigate(workflowPage(job.flow));
+  else if (job) renderWorkflow(true);
+}
+
+function showWorkflowConflict(flow, tunnel, job) {
+  $("workflow-conflict")?.remove();
+  const host = workflowHost(flow);
+  const text = t("workflowConflict").replace("{active}",t(job.flow)).replace("{requested}",t(flow));
+  const controls = make("div",{className:"inline-actions"},
+    button(t("viewActiveWorkflow"),{onclick:() => openActiveWorkflow(state.job === job ? job : state.job)}),
+    button(t("replaceActiveWorkflow"),{onclick:async event => {
+      const control = event.currentTarget;
+      const panel = control.closest("#workflow-conflict");
+      control.disabled = true;
+      try {
+        if (state.job === job && !job.finished) {
+          await api("/api/job/" + job.id + "/cancel",{});
+          const deadline = Date.now() + 12000;
+          while (state.job === job && !job.finished && Date.now() < deadline) {
+            await pollJob();
+            if (state.job === job && !job.finished) await new Promise(resolve => setTimeout(resolve,300));
+          }
+          if (state.job === job && !job.finished) throw new Error(t("workflowStillStopping"));
+        }
+        if (panel.isConnected && state.page === workflowPage(flow)) await openFlow(flow,tunnel);
+      } catch (error) {
+        toast(tr(error.message),true);
+      } finally {
+        control.disabled = false;
+      }
+    }},"danger"));
+  const panel = make("aside",{id:"workflow-conflict",className:"card form-card",role:"status"},make("p",{},text),controls);
+  host.before(panel);
+  panel.scrollIntoView({block:"nearest"});
+}
+
+async function openFlow(flow, selectedTunnel = null) {
   if (state.launchingFlow) return;
-  if (state.job && !state.job.finished) {
-    if (state.job.flow === "provision") navigate("create");
-    else if (workflowPage(state.job.flow)) navigate(workflowPage(state.job.flow));
-    else renderWorkflow(true);
+  const page = workflowPage(flow);
+  const tunnel = flow === "managed" ? selectedTunnel || $("speed-tunnel").value || null : null;
+  const active = state.job;
+  if (active && !active.finished) {
+    if (active.flow === flow || !page) {
+      if (active.flow === flow) openActiveWorkflow(active);
+      else toast(t("workflowConflict").replace("{active}",t(active.flow)).replace("{requested}",t(flow)),true);
+    } else {
+      await navigate(page);
+      if (state.page !== page || $("panel").hidden) return;
+      if (state.job && !state.job.finished) showWorkflowConflict(flow,tunnel,state.job);
+      else await openFlow(flow,tunnel);
+    }
     return;
   }
-  state.launchingFlow = true;
-  const page = workflowPage(flow);
-  if (flow === "managed") {
-    state.speedSelection ||= $("speed-tunnel").value || null;
-    await navigate("speed");
-  } else if (page) {
-    await navigate(page);
-  } else {
-    showModal(t(flow));
+  if (flow === "managed" && !tunnel) {
+    toast(t("noSpeedTunnels"),true);
+    return;
   }
+  $("workflow-conflict")?.remove();
+  state.launchingFlow = true;
   const host = workflowHost(flow);
-  host.replaceChildren(message(t("loading")));
   try {
+    if (page) await navigate(page);
+    else showModal(t(flow));
+    host.replaceChildren(message(t("loading")));
     const measurement = flow === "managed" ? speedSettings() : undefined;
-    const {id} = await api("/api/job",{flow,measurement});
+    const {id} = await api("/api/job",{flow,measurement,tunnel:tunnel || undefined});
     readExistingJob({id,flow,measurement});
     if (page && state.page !== page) return;
     renderWorkflow(true);
     if (page) host.scrollIntoView({block:"nearest"});
   } catch (error) {
-    host.replaceChildren(message(tr(error.message),"error"));
+    const current = error.status === 409 ? await api("/api/jobs/active").catch(() => null) : null;
+    if (current?.job && page && state.page === page) {
+      readExistingJob(current.job);
+      host.replaceChildren();
+      if (current.job.flow === flow) renderWorkflow(true);
+      else showWorkflowConflict(flow,tunnel,state.job);
+    } else host.replaceChildren(message(tr(error.message),"error"));
   } finally {
     state.launchingFlow = false;
     updateSpeedChoices();
@@ -1105,7 +1159,7 @@ async function pollJob() {
       if (event.type === "options") job.options = event;
       if (event.type === "log" || event.type === "error") job.logs.push(event.text);
       if (event.type === "error") job.lastError = event.text;
-      if (event.type === "notice") job.notice = event.text;
+      if (event.type === "speed-peer-ready") job.peerReady = event.text;
       if (event.type === "deployed") job.deployed = event;
       if (event.type === "link" || event.type === "download") job.links.push(event);
       if (event.type === "board") job.board = {...event,rows:[],completed:0};
@@ -1167,11 +1221,7 @@ function updateWorkflowBadge() {
     return;
   }
   if (!quick) {
-    quick = button(t("openWorkflow"),{id:"resume-workflow",onclick:() => {
-      if (state.job.flow === "provision") navigate("create");
-      else if (workflowPage(state.job.flow)) navigate(workflowPage(state.job.flow));
-      else renderWorkflow(true);
-    }});
+    quick = button(t("openWorkflow"),{id:"resume-workflow",onclick:() => openActiveWorkflow(state.job)});
     $("live-badge").after(quick);
   }
   quick.textContent = t("openWorkflow");
@@ -1207,14 +1257,16 @@ function renderWorkflow(force = false) {
     modal.replaceChildren(target);
   }
   const header = [make("h2",{className:"workflow-heading"},t(job.flow)),tag(t(job.finished ? (job.code ? "workflowError" : "workflowDone") : "workflowActive"),job.finished && job.code ? "bad" : "good")];
-  if (!job.finished && job.flow !== "managed") header.push(button(t("cancel"),{onclick:() => cancelWorkflow(job)},"danger"));
+  if (!job.finished) header.push(button(t("cancel"),{onclick:() => cancelWorkflow(job)},"danger"));
   $("workflow-header").replaceChildren(...header);
-  $("workflow-stage").replaceChildren(...(inline ? [benchStepper(job)] : []));
+  const stages = inline ? [benchStepper(job)] : [];
+  if (job.peerReady && !job.finished) stages.push(message(t("speedPeerReady")));
+  $("workflow-stage").replaceChildren(...stages);
   $("workflow-links").replaceChildren(...job.links.map(item => {
     if (item.type === "download") return make("div",{className:"workflow-prompt"},make("p",{className:"muted"},t("backupNotice")),
       make("a",{href:"/api/backup/" + encodeURIComponent(item.filename),className:"button primary"},t("download")));
     return make("section",{className:"progress-section"},make("h3",{},t(item.value.startsWith("kerov-test") ? "bench" : item.value.startsWith("kerov-balance") ? "balance-join" : "link")),
-      item.value.startsWith("kerov-test") ? make("p",{className:"muted"},t("peerGuide")) :
+      item.value.startsWith("kerov-test") ? make("p",{className:"muted"},t(job.flow === "managed" ? "speedPeerGuide" : "peerGuide")) :
         item.value.startsWith("kerov-balance") ? make("p",{className:"muted"},t("balancePairHint")) : null,
       copyLink(item.value,"link"));
   }));
@@ -1258,11 +1310,6 @@ function promptForm(job) {
       title:choice.id === "" ? t("back") : tr(t(choice.title)),
       description:tr(options.find(option => option.id === choice.id && option.title === choice.title)?.description || "")}));
     let selected = String(prompt.default ?? "").split(multiple ? "," : "\0");
-    if (job.flow === "managed" && state.speedSelection && prompt.label.startsWith("Select running tunnel")) {
-      const match = prompt.choices.find(choice => choice.title.startsWith(state.speedSelection + " · "));
-      if (match) selected = [match.id];
-      state.speedSelection = null;
-    }
     selected = selected.filter(id => cards.some(card => card.id === id));
     if (!multiple && !selected.length) selected = [cards[0].id];
     input = wizardChoices(cards,{name:"workflow-choice",selected,multiple,change:update});
@@ -1296,8 +1343,7 @@ function promptForm(job) {
       toast(tr(error.message),true);
       submit.disabled = false;
     }
-  }},job.notice && prompt.label === "Retry destination service port?" ? message(job.notice,"error") : null,
-    content,info,submit);
+  }},content,info,submit);
 }
 
 function stepStrip(labels,active) {
@@ -1307,6 +1353,12 @@ function stepStrip(labels,active) {
 }
 
 function benchStepper(job) {
+  if (speedFlow(job.flow)) {
+    const labels = job.flow === "speed-peer" ? ["speedPeerLink","speedPeerReadyStage","results"] :
+      ["testConfigure","speed-peer","testMeasure","results"];
+    const active = job.finished ? labels.length - 1 : job.board ? 2 : job.links.length || job.peerReady ? 1 : 0;
+    return make("ol",{className:"wizard-steps workflow-steps","aria-label":t("testSteps")},stepStrip(labels,active));
+  }
   if (balanceFlow(job.flow)) {
     const labels = job.flow === "balance-auto" ? ["balancePair","testMeasure","balanceMembers","balanceEntry","results"] : ["balancePair","balance-join","results"];
     const configuring = job.results?.length && job.prompt &&
@@ -1477,6 +1529,17 @@ Object.assign(translations, {
   statistics:["Statistics","آمار"], statisticsDesc:["Network and server resources in this session.","ترافیک و منابع سرور در این نشست."],
   statsWindow:["Last two minutes of this session","دو دقیقهٔ اخیر این نشست"],
   speed:["Speed test","تست سرعت"], speedDesc:["Throughput, latency, jitter and loss over a managed tunnel.","سرعت، پینگ، جیتر و افت در خود تونل."],
+  "speed-peer":["Speed test peer","همتای تست سرعت"],
+  speedPeerLink:["Pairing link","لینک تست سرعت"], speedPeerReadyStage:["Waiting for test","در انتظار تست"],
+  speedPeerReady:["The speed-test peer is ready. Start the measurement on the other server.","همتای تست سرعت آماده است. تست را روی سرور مقابل شروع کن."],
+  speedPeerGuide:["On the other server open Speed Test → Speed test peer, paste this link, then start the test here.","روی سرور مقابل به «تست سرعت ← همتای تست سرعت» برو، لینک را وارد کن و بعد تست را اینجا شروع کن."],
+  "Paste the speed-test peer link:":["Paste the speed-test peer link","لینک همتای تست سرعت را وارد کن"],
+  "Use the link generated by Speed Test for a managed tunnel.":["Use the link generated by Speed Test for a managed tunnel.","لینکی را وارد کن که در صفحهٔ تست سرعت برای یک تونل ساخته شده است."],
+  "The selected tunnel is stopped or no longer supports speed testing.":["The selected tunnel is stopped or no longer supports speed testing.","تونل انتخاب‌شده متوقف است یا دیگر از تست سرعت پشتیبانی نمی‌کند."],
+  workflowConflict:["{active} is running. To start {requested}, finish or stop the active operation first.","«{active}» در حال اجراست. برای شروع «{requested}»، اول عملیات فعال را تمام یا متوقف کن."],
+  viewActiveWorkflow:["View active operation","نمایش عملیات فعال"],
+  replaceActiveWorkflow:["Stop it and start this operation","توقف عملیات فعال و شروع همین عملیات"],
+  workflowStillStopping:["The active operation is still stopping. Try again once it has stopped.","عملیات فعال هنوز در حال توقف است. بعد از توقف دوباره تلاش کن."],
   startSpeed:["Run speed test","شروع تست سرعت"], noSpeedTunnels:["No eligible running tunnels","تونل فعال سازگار پیدا نشد"],
   measureSettings:["Measurement","اندازه‌گیری"], measureDuration:["Duration per direction","مدت هر جهت"],
   measureStreams:["Concurrent TCP connections","اتصال‌های هم‌زمان TCP"], measureMode:["Test mode","حالت تست"],
@@ -1915,7 +1978,9 @@ Object.assign(translations, {
   "Automatic · best five":["Automatic · best five","خودکار · پنج مسیر برتر"],
   "Manual · choose paths":["Manual · choose paths","دستی · انتخاب مسیرها"],
   "Select responding paths":["Select responding paths","انتخاب مسیرهای پاسخ‌دهنده"],
-  "Retry destination service port?":["Retry destination service port?","پورت سرویس مقصد را دوباره وارد می‌کنی؟"],
+  balanceDestinationReady:["Exit destination accepting TCP","سرویس مقصد اتصال TCP می‌پذیرد"],
+  balanceDestinationWaiting:["Tunnels are up. Waiting for the exit service","تونل‌ها برقرارند. در انتظار سرویس مقصد"],
+  balanceDestinationChecking:["Checking the exit destination","در حال بررسی سرویس مقصد"],
   balance:["Load balancing","توزیع بار"],
   balanceDesc:["Distribute new TCP connections across selected tunnels.","اتصال‌های جدید TCP را بین تانل‌های انتخابی پخش کنید."],
   balGroup:["TCP balancing group","گروه توزیع بار TCP"],
@@ -2021,6 +2086,14 @@ function renderBalanceStatus(view) {
   status.replaceChildren(make("p", {}, t(view.active ? "balOn" : "balOff") +
     (view.active ? " · " + view.listenAddress + ":" + view.listenPort : "")));
   if (!view.active) return;
+  if (view.destinationPort) {
+    const healthy = view.routes.filter(row => row.healthy);
+    const ready = healthy.some(row => row.destinationReady === true);
+    const label = ready ? "balanceDestinationReady" :
+      healthy.some(row => row.destinationReady === false) ? "balanceDestinationWaiting" : "balanceDestinationChecking";
+    status.append(make("p",{role:"status"},tag(t(label),ready ? "good" : ""), " ",
+      ltr("127.0.0.1:" + view.destinationPort)));
+  }
   status.append(make("div",{className:"balance-summary"},
     balanceMetric("balStrategy",t(view.appliedStrategy === "best" ? "balBest" : "balWeighted")),
     balanceMetric("balPreferred",view.preferred || t("balNoPath")),
