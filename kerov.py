@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Kerov Tunnel v2.3.27 — Multi-Core Tunnel Manager & Smart Benchmark CLI
+Kerov Tunnel v2.3.29 — Multi-Core Tunnel Manager & Smart Benchmark CLI
 Engines:
   [Reverse] BrokenNode (12 transports incl. ip-spoofing)
             DaggerConnect v4.3.1 (13 transports)
@@ -409,7 +409,7 @@ def _sample_net_mbps(interval: float = 0.25):
 
 
 UI_MAX_W = 112
-KEROV_VERSION = "v2.3.27"
+KEROV_VERSION = "v2.3.29"
 if console.color_system in ("256", "truecolor"):
     ACCENT, DIVIDER = "#ff7861", "#785a50"
     CREAM, MUTED = "#f3eee7", "#b5ada4"
@@ -5093,8 +5093,10 @@ def load_balancing_menu():
         ("8", "Drain or resume a path", "Keep current connections"),
         ("9", "Create automatic group", "Test carriers, create both ends, then start balancing"),
         ("10", "Join automatic group", "Paste the private link on the exit server"),
+        ("11", "Add an existing tunnel to the live group", "Select a compatible managed transport"),
+        ("12", "Select the path for new connections", "Switch now and keep traffic rotation enabled"),
     ))
-    action = Prompt.ask("Select", choices=[str(i) for i in range(11)], default="0")
+    action = Prompt.ask("Select", choices=[str(i) for i in range(13)], default="0")
     if action == "0":
         return
     try:
@@ -5109,16 +5111,23 @@ def load_balancing_menu():
                 f"Strategy: {view['appliedStrategy'] or view['policy']['strategy']} · "
                 f"Preferred: {view['preferred'] or '—'} · Rejected connections: {view['rejected']}"
             ))
+            if view["active"]:
+                console.print(Text(f"Last connection assigned to: {view.get('lastAssigned') or '—'}"))
+            if view.get("rotationBytes") is not None:
+                console.print(Text(f"Traffic on current rotation path: {view['rotationBytes'] / 1e9:.2f} / "
+                                   f"{view['policy']['rotationGB']} GB"))
             if view["active"] and view.get("destinationPort"):
                 seen = [row.get("destinationReady") for row in view["routes"] if row.get("healthy")]
                 state = "reachable" if True in seen else "waiting for service" if False in seen else "checking"
                 console.print(Text(f"Exit destination 127.0.0.1:{view['destinationPort']} · {state}"))
             for route in view["routes"]:
                 status = "draining" if route.get("draining") else route.get("reason", "unavailable")
+                profile = " / ".join(route[key] for key in ("engine", "transport", "direction") if route.get(key))
                 console.print(Text(
-                    f"{route['name']} · {status} · {route['latency']} ms · {route['speed']} Mbps · "
+                    f"{route['name']}{' · ' + profile if profile else ''} · {status} · "
+                    f"{route['latency']} ms · {route['speed']} Mbps · "
                     f"{route['success']}% · score {route.get('score', '—')} · "
-                    f"{route['active']} active / {route['total']} total"
+                    f"{route['active']} active · {route['total']} total assigned"
                 ))
         elif action == "6":
             console.print(Text(secrets.token_hex(32)))
@@ -5142,6 +5151,22 @@ def load_balancing_menu():
             kerov_balance.change({"mode": "entry", "action": "drain", "route": row["name"],
                                   "drain": not row.get("draining", False)})
             console.print("Path updated.")
+        elif action in ("11", "12"):
+            view = kerov_balance.overview(include_catalog=action == "11")
+            if not view["active"]:
+                raise ValueError("Start a balancing group first.")
+            rows = (view["compatibleMembers"] if action == "11" else
+                    [r for r in view["routes"] if r["healthy"] and not r["draining"]
+                     and (not view.get("destinationPort") or r.get("destinationReady") is True)])
+            if not rows:
+                raise ValueError("No compatible path is available.")
+            for index, row in enumerate(rows, 1):
+                profile = " / ".join(row[key] for key in ("engine", "transport") if row.get(key))
+                console.print(Text(f"{index}. {row['name']} · {profile}"))
+            choice = Prompt.ask("Select path", choices=[str(i) for i in range(1, len(rows) + 1)])
+            kerov_balance.change({"mode":"entry", "action":"add-member" if action == "11" else "activate",
+                                  "route":rows[int(choice) - 1]["name"]})
+            console.print("Path selection updated.")
         elif action in {"3", "5"}:
             kerov_balance.change({"mode": "entry" if action == "3" else "probe", "action": "stop"})
             console.print("Service stopped.")
@@ -5159,8 +5184,9 @@ def load_balancing_menu():
 
 def _balance_policy_prompt(previous):
     return {
-        "strategy": Prompt.ask("Policy (balanced = weighted, best = best path)",
-                               choices=["balanced", "best"], default=previous["strategy"]),
+        "strategy": Prompt.ask("Policy (balanced, best, or rotation)",
+                               choices=["balanced", "best", "rotation"], default=previous["strategy"]),
+        "rotationGB": IntPrompt.ask("Rotate after traffic in GB", default=previous["rotationGB"]),
         "checkInterval": IntPrompt.ask("Health check interval (seconds)", default=previous["checkInterval"]),
         "speedInterval": IntPrompt.ask("Speed sample interval (seconds)", default=previous["speedInterval"]),
         "switchMargin": IntPrompt.ask("Best Path improvement margin (%)", default=previous["switchMargin"]),

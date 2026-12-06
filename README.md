@@ -1,4 +1,4 @@
-# Kerov Tunnel v2.3.27
+# Kerov Tunnel v2.3.29
 
 Multi-core tunnel manager & smart benchmark CLI for Ubuntu 22.04+ (amd64 / arm64).
 
@@ -15,20 +15,6 @@ Multi-core tunnel manager & smart benchmark CLI for Ubuntu 22.04+ (amd64 / arm64
 - Kerov-UDP — udp2raw FakeTCP + WireGuard
 - ICMP Tunnel — IPv4 ICMP with a local SOCKS5 listener (amd64, separate core)
 - C-Tunnel — native direct transports
-
-## Install
-Online:
-```bash
-curl -fsSL https://raw.githubusercontent.com/Mahansimon/kerov-tunnel-fresh/main/setup-kerov.sh | sudo bash
-```
-
-Offline (Iran server without GitHub access):
-```bash
-# On the foreign server (creates ./kerov-tunnel-full-offline.zip in the current directory)
-curl -fsSL https://raw.githubusercontent.com/Mahansimon/kerov-tunnel-fresh/main/setup-kerov.sh | sudo bash -s -- --offline
-# Copy kerov-tunnel-full-offline.zip to the Iran server, then:
-unzip kerov-tunnel-full-offline.zip && cd kerov-tunnel && sudo bash kerov-install.sh
-```
 
 ## Web panel appearance
 
@@ -73,7 +59,7 @@ successful download results with separate download and upload bars.
 On the entry use **11 → 9 Create automatic group**, or **Load balancing →
 Create automatic group** in the web panel. On the exit use **11 → 10 Join
 automatic group**, or its web equivalent, and paste the private pairing link.
-Both servers need v2.3.27. Allow the pairing port (TCP 49150 by default)
+Both servers need v2.3.27 or later. Allow the pairing port (TCP 49150 by default)
 on entry and temporary TCP/UDP 49200–49263 between the two servers during
 testing. The encrypted pairing link pins the server certificate.
 
@@ -111,6 +97,32 @@ and BrokenNode require IPv4 and IPv6 iptables on entry to block external
 access to group-only forwards. paqet-plus needs iptables and compatible
 Ethernet/raw networking on exit. Allow the chosen carrier ports on their
 listening servers and the public TCP listener on entry.
+
+The web and CLI status views show each route's engine, transport and direction
+alongside its ID and separate active and total assigned connection counts.
+The most recent assignment is shown separately from the preferred path.
+Counters and the most recent assignment are scoped to the running entry
+balancer process. Upgrading the panel alone can label existing counters.
+An entry process started with v2.3.28 or newer records the last assignment.
+
+To rotate by traffic, set **Rotate by traffic** in the entry group's live
+policy. The default threshold is 10 GB (decimal). The current path's sent
+and received user bytes count toward its turn. At the threshold the next
+healthy path gets new connections, and established ones continue on their
+original path. An operator can select a healthy member immediately for new
+connections. Probes do not count toward the traffic limit.
+
+In the live group controls, attach an unused managed tunnel with forwards
+to the group's existing destination and probe ports. The new member must
+pass the normal health checks before receiving traffic. Drain a previous
+path to leave its open connections in place and send new traffic elsewhere.
+For a different transport that is not already available, create it as a
+separate tunnel with distinct local ports on the entry and the same service
+and probe targets on exit, then add it to the group.
+
+These settings apply live once the entry balancer is running v2.3.29.
+Restarting a balancer left running on the older code disconnects its active
+TCP connections, so schedule that first restart for a suitable time.
 
 ### Bring existing tunnels
 
@@ -194,8 +206,8 @@ update the CLI and install the bundled cores without downloading packages or
 restarting existing tunnels.
 
 ```bash
-unzip Kerov-Tunnel-v2.3.27-Panel.zip -d kerov-v2.3.27
-cd kerov-v2.3.27/kerov-tunnel
+unzip Kerov-Tunnel-v2.3.29-Panel.zip -d kerov-v2.3.29
+cd kerov-v2.3.29/kerov-tunnel
 sudo bash kerov-install.sh --offline
 sudo kerov
 ```
@@ -420,7 +432,21 @@ Ping the peer's private address to check traffic across the tunnel.
 After upgrading from an earlier release, select a **Retired Private IP** entry
 in **Manage Tunnels** and confirm removal. Repeat on each host that has an
 instance. The upgrade itself leaves installed instances in place.
-گ
+
+## Install
+Online:
+```bash
+curl -fsSL https://raw.githubusercontent.com/Mahansimon/kerov-tunnel-fresh/main/setup-kerov.sh | sudo bash
+```
+
+Offline (Iran server without GitHub access):
+```bash
+# On the foreign server (creates ./kerov-tunnel-full-offline.zip in the current directory)
+curl -fsSL https://raw.githubusercontent.com/Mahansimon/kerov-tunnel-fresh/main/setup-kerov.sh | sudo bash -s -- --offline
+# Copy kerov-tunnel-full-offline.zip to the Iran server, then:
+unzip kerov-tunnel-full-offline.zip && cd kerov-tunnel && sudo bash kerov-install.sh
+```
+
 ## Usage
 ```bash
 sudo kerov

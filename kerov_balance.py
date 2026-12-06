@@ -27,17 +27,17 @@ MAX_ROUTES = 8
 CHECK_INTERVAL = 5
 SPEED_INTERVAL = 180
 DEFAULT_POLICY = dict(strategy="balanced", checkInterval=CHECK_INTERVAL, speedInterval=SPEED_INTERVAL,
-                      switchMargin=15, switchChecks=3)
+                      switchMargin=15, switchChecks=3, rotationGB=10)
 POLICY_LIMITS = dict(checkInterval=(2, 60), speedInterval=(30, 1800),
-                     switchMargin=(0, 100), switchChecks=(1, 10))
+                     switchMargin=(0, 100), switchChecks=(1, 10), rotationGB=(1, 100000))
 
 
 def policy_settings(values, previous=None):
     if not isinstance(values, dict) or values.keys() - DEFAULT_POLICY.keys():
         raise ValueError("Invalid load balancing policy.")
     policy = {**DEFAULT_POLICY, **(previous or {}), **values}
-    if policy["strategy"] not in ("balanced", "best"):
-        raise ValueError("Select Weighted Balance or Best Path.")
+    if policy["strategy"] not in ("balanced", "best", "rotation"):
+        raise ValueError("Select Weighted Balance, Best Path or Rotate by traffic.")
     for key, (low, high) in POLICY_LIMITS.items():
         value = policy[key]
         if type(value) is not int or not low <= value <= high:
@@ -111,6 +111,53 @@ def settings(mode):
         return {}
 
 
+def describe_routes(routes):
+    import kerov
+    described = []
+    for row in routes:
+        name = row["name"]
+        details = {}
+        if kerov.SAFE_NAME_RE.fullmatch(name):
+            try:
+                metadata = json.loads((kerov.META_DIR / f"{name}.json").read_text())
+                details = {key: metadata[key] for key in ("engine", "transport", "direction")
+                           if isinstance(metadata.get(key), str)}
+            except (OSError, ValueError, AttributeError):
+                pass
+        described.append({**row, **details})
+    return described
+
+
+def member_targets(members, options):
+    catalogued = {row["name"]: row for row in options}
+    anchor = next((row for row in members if row["name"] in catalogued), None)
+    if anchor is None:
+        return {}
+    pins = {port["bind"]: port["target"] for port in catalogued[anchor["name"]]["ports"]}
+    targets = {key:pins.get(anchor[key]) for key in ("traffic", "probe")}
+    return targets if all(targets.values()) else {}
+
+
+def compatible_members(config, options):
+    members = config.get("routes", [])
+    targets = member_targets(members, options)
+    if not targets or len(members) >= MAX_ROUTES:
+        return []
+    occupied = {config["port"], *(row[key] for row in members for key in ("traffic", "probe"))}
+    choices = []
+    present = {row["name"] for row in members}
+    for tunnel in options:
+        if tunnel["name"] in present:
+            continue
+        ports = [port for port in tunnel["ports"] if port["bind"] not in occupied]
+        traffic = next((p["bind"] for p in ports if p["target"] == targets["traffic"]), None)
+        probe = next((p["bind"] for p in ports if p["target"] == targets["probe"] and p["bind"] != traffic), None)
+        if traffic is not None and probe is not None:
+            choices.append({key: tunnel[key] for key in ("name", "engine", "transport")} |
+                           {"traffic": traffic, "probe": probe})
+    return choices
+
+
 def overview(include_catalog=True):
     entry = settings("entry")
     probe = settings("probe")
@@ -123,12 +170,16 @@ def overview(include_catalog=True):
             pass
     view = {"active": active, "probeActive": running("probe"), "probePort": probe.get("port"),
             "listenPort": entry.get("port"), "listenAddress": entry.get("address"),
-            "configured": entry.get("routes", []), "routes": state.get("routes", []),
-            "policy": entry.get("policy", DEFAULT_POLICY), "appliedStrategy": state.get("strategy"),
+            "configured": entry.get("routes", []), "routes": describe_routes(state.get("routes", [])),
+            "policy": {**DEFAULT_POLICY, **entry.get("policy", {})}, "appliedStrategy": state.get("strategy"),
             "destinationPort": entry.get("destinationPort"),
-            "preferred": state.get("preferred"), "rejected": state.get("rejected", 0)}
+            "preferred": state.get("preferred"), "lastAssigned": state.get("lastAssigned"),
+            "rotationBytes": state.get("rotationBytes"),
+            "rejected": state.get("rejected", 0)}
     if include_catalog:
         view["catalog"] = catalog()
+        view["compatibleMembers"] = compatible_members(entry, view["catalog"]) if active else []
+        view["memberTargets"] = member_targets(view["configured"], view["catalog"]) if active else {}
     return view
 
 
@@ -191,7 +242,8 @@ def preview(data):
 
 def change(data):
     mode, action = data.get("mode"), data.get("action")
-    if not isinstance(mode, str) or mode not in MODES or action not in ("start", "stop", "policy", "drain"):
+    live_actions = ("policy", "drain", "activate", "add-member")
+    if not isinstance(mode, str) or mode not in MODES or action not in ("start", "stop", *live_actions):
         raise ValueError("Unknown load balancing action.")
     ETC.mkdir(exist_ok=True)
     with (ETC / ".balance.lock").open("a") as lock:
@@ -205,12 +257,25 @@ def change(data):
             if unit_path.exists():
                 systemctl("disable", "--now", unit)
             return
-        if action in ("policy", "drain"):
+        if action in live_actions:
             if mode != "entry" or not running(mode):
                 raise ValueError("Start a balancing group first.")
             config = settings(mode)
             if action == "policy":
                 config["policy"] = policy_settings(data.get("policy", {}), config.get("policy"))
+            elif action == "activate":
+                route = next((r for r in config["routes"] if r["name"] == data.get("route") and not r.get("draining")), None)
+                if route is None:
+                    raise ValueError("Select an enabled route in the current group.")
+                config["policy"] = policy_settings({"strategy":"rotation"}, config.get("policy"))
+                config["rotationSelection"] = {"name":route["name"], "id":secrets.token_hex(8)}
+            elif action == "add-member":
+                pick = next((row for row in compatible_members(config, catalog()) if row["name"] == data.get("route")), None)
+                if pick is None:
+                    raise ValueError("Select a compatible tunnel that is not already in the group.")
+                new_route = {key: pick[key] for key in ("name", "traffic", "probe")}
+                validate_entry({**config, "routes":[*config["routes"], new_route]}, config["key"])
+                config["routes"].append(new_route)
             else:
                 if type(data.get("drain")) is not bool:
                     raise ValueError("Invalid maintenance state.")
@@ -480,21 +545,56 @@ class Balancer:
         self.policy = {**DEFAULT_POLICY, **config.get("policy", {})}
         self.clients = self.rejected = self.challenger_checks = 0
         self.primary = self.challenger = None
+        self.last_assigned = None
+        self.rotation_route = None
+        self.rotation_base = 0
+        self.rotation_selection = None
 
     def apply_controls(self, config):
         policy = {**DEFAULT_POLICY, **config.get("policy", {})}
         if self.policy != policy:
             if self.policy["strategy"] != policy["strategy"]:
                 self.primary = None
+                self.rotation_route = None
             self.challenger = None
             self.challenger_checks = 0
             self.policy = policy
-        draining = {row["name"] for row in config.get("routes", []) if row.get("draining")}
+        configured = config.get("routes", [])
+        names = {route.name for route in self.routes}
+        self.routes.extend(Route(row, config.get("checkDestination", False))
+                           for row in configured if row["name"] not in names)
+        draining = {row["name"] for row in configured if row.get("draining")}
         for route in self.routes:
             if route.draining != (route.name in draining):
                 route.credit = 0
                 route.draining = route.name in draining
         self.select_primary(count=False)
+        selection = config.get("rotationSelection", {})
+        if selection.get("id") != self.rotation_selection:
+            requested = next((route for route in self.candidates() if route.name == selection.get("name")), None)
+            if requested is not None:
+                self.rotation_selection = selection.get("id")
+                self.begin_rotation(requested)
+
+    def begin_rotation(self, route):
+        self.rotation_route = route
+        self.rotation_base = route.uploaded + route.downloaded
+
+    def rotation_bytes(self):
+        route = self.rotation_route
+        return route.uploaded + route.downloaded - self.rotation_base if route is not None else 0
+
+    def rotation_path(self, candidates):
+        if not candidates:
+            return None
+        current = self.rotation_route
+        if current in candidates and (len(candidates) == 1 or self.rotation_bytes() < self.policy["rotationGB"] * 10**9):
+            return current
+        index = self.routes.index(current) + 1 if current in self.routes else 0
+        order = self.routes[index:] + self.routes[:index]
+        selected = next(route for route in order if route in candidates)
+        self.begin_rotation(selected)
+        return selected
 
     def candidates(self, exclude=()):
         return [route for route in self.routes if route.healthy and not route.draining and route not in exclude
@@ -527,8 +627,13 @@ class Balancer:
         strategy = self.policy["strategy"]
         candidates = self.candidates()
         weights = self.weights(candidates) if strategy == "balanced" else {}
-        preferred = self.primary if strategy == "best" else max(weights, key=Route.score, default=None)
-        state = dict(strategy=strategy, preferred=preferred.name if preferred else None, rejected=self.rejected,
+        if strategy == "rotation":
+            preferred = self.rotation_path(candidates)
+        else:
+            preferred = self.primary if strategy == "best" else max(weights, key=Route.score, default=None)
+        state = dict(strategy=strategy, preferred=preferred.name if preferred else None,
+                     lastAssigned=self.last_assigned, rejected=self.rejected,
+                     rotationBytes=self.rotation_bytes() if strategy == "rotation" else None,
                      routes=[route.report(weights.get(route, 0), route is preferred) for route in self.routes])
         write_atomic(STATUS, json.dumps(state).encode())
 
@@ -540,6 +645,9 @@ class Balancer:
 
     def choose(self, tried):
         candidates = self.candidates(tried)
+        if self.policy["strategy"] == "rotation":
+            preferred = self.rotation_path(self.candidates())
+            return preferred if preferred in candidates else next(iter(candidates), None)
         if self.policy["strategy"] == "best":
             if self.primary in candidates:
                 return self.primary
@@ -576,6 +684,7 @@ class Balancer:
                 route.dial_streak = 0
                 route.total += 1
                 route.in_use += 1
+                self.last_assigned = route.name
                 active_route = route
                 await relay(reader, writer, upstream_reader, upstream, route)
                 break

@@ -594,7 +594,12 @@ def choose_group():
             original = before.read_bytes() if before.exists() else None
             probe_key = secrets.token_hex(32)
             target, remote_probe = select_destination(conn, inbound, probe_key)
-            strategy = kerov.Prompt.ask("Balancing strategy (best or balanced)", choices=["balanced","best"], default="balanced")
+            strategy = kerov.Prompt.ask("Balancing strategy (balanced, best, or rotation)",
+                                        choices=["balanced","best","rotation"], default="balanced")
+            policy = {"strategy":strategy}
+            if strategy == "rotation":
+                policy["rotationGB"] = kerov.IntPrompt.ask("Rotate after traffic in GB", default=10)
+            policy = balance.policy_settings(policy)
             configs = [route_config(row["transport"],f"kb-{group}-{i}",entry,peer,
                                     None if row["engine"] == gre.ENGINE else next(carrier_ports),
                                     free_port(used, guarded=True),target,free_port(used, guarded=True),remote_probe,secrets.token_hex(32),
@@ -608,7 +613,7 @@ def choose_group():
                 expect(conn, "installed")
                 request = dict(mode="entry", action="start", address=ANY, port=inbound, key=probe_key,
                                checkDestination=True,
-                               policy={"strategy":strategy},
+                               policy=policy,
                                routes=[dict(name=cfg["name"],traffic=cfg["ports"][0]["bind"],probe=cfg["ports"][1]["bind"])
                                        for cfg in configs])
                 deadline = time.monotonic() + 50
