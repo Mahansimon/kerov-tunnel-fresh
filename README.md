@@ -16,6 +16,20 @@ Multi-core tunnel manager & smart benchmark CLI for Ubuntu 22.04+ (amd64 / arm64
 - ICMP Tunnel — IPv4 ICMP with a local SOCKS5 listener (amd64, separate core)
 - C-Tunnel — native direct transports
 
+## Install
+Online:
+```bash
+curl -fsSL https://raw.githubusercontent.com/Mahansimon/kerov-tunnel-fresh/main/setup-kerov.sh | sudo bash
+```
+
+Offline (Iran server without GitHub access):
+```bash
+# On the foreign server (creates ./kerov-tunnel-full-offline.zip in the current directory)
+curl -fsSL https://raw.githubusercontent.com/Mahansimon/kerov-tunnel-fresh/main/setup-kerov.sh | sudo bash -s -- --offline
+# Copy kerov-tunnel-full-offline.zip to the Iran server, then:
+unzip kerov-tunnel-full-offline.zip && cd kerov-tunnel && sudo bash kerov-install.sh
+```
+
 ## Web panel appearance
 
 The panel uses a charcoal and orange interface inspired by the
@@ -406,21 +420,7 @@ Ping the peer's private address to check traffic across the tunnel.
 After upgrading from an earlier release, select a **Retired Private IP** entry
 in **Manage Tunnels** and confirm removal. Repeat on each host that has an
 instance. The upgrade itself leaves installed instances in place.
-
-## Install
-Online:
-```bash
-curl -fsSL https://raw.githubusercontent.com/Mahansimon/kerov-tunnel-fresh/main/setup-kerov.sh | sudo bash
-```
-
-Offline (Iran server without GitHub access):
-```bash
-# On the foreign server (creates ./kerov-tunnel-full-offline.zip in the current directory)
-curl -fsSL https://raw.githubusercontent.com/Mahansimon/kerov-tunnel-fresh/main/setup-kerov.sh | sudo bash -s -- --offline
-# Copy kerov-tunnel-full-offline.zip to the Iran server, then:
-unzip kerov-tunnel-full-offline.zip && cd kerov-tunnel && sudo bash kerov-install.sh
-```
-
+گ
 ## Usage
 ```bash
 sudo kerov
