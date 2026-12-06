@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Kerov Tunnel v2.3.25 — Multi-Core Tunnel Manager & Smart Benchmark CLI
+Kerov Tunnel v2.3.27 — Multi-Core Tunnel Manager & Smart Benchmark CLI
 Engines:
   [Reverse] BrokenNode (12 transports incl. ip-spoofing)
             DaggerConnect v4.3.1 (13 transports)
@@ -409,7 +409,7 @@ def _sample_net_mbps(interval: float = 0.25):
 
 
 UI_MAX_W = 112
-KEROV_VERSION = "v2.3.25"
+KEROV_VERSION = "v2.3.27"
 if console.color_system in ("256", "truecolor"):
     ACCENT, DIVIDER = "#ff7861", "#785a50"
     CREAM, MUTED = "#f3eee7", "#b5ada4"
@@ -3863,12 +3863,24 @@ def _managed_bench_eligible(tunnel):
     return engine == "dagger" and tunnel["transport"] == "tun"
 
 
-def _benchmark_managed_tunnel(measurement=None):
+def _benchmark_managed_tunnel(measurement=None, *, tunnel_name=None):
     tunnels = [item for item in list_tunnels() if _managed_bench_eligible(item)]
+    if tunnel_name is not None:
+        tunnel = next((item for item in tunnels if item["name"] == tunnel_name), None)
+        if tunnel is None:
+            raise ValueError("The selected tunnel is stopped or no longer supports speed testing.")
+    else:
+        tunnel = _select_managed_test_tunnel(tunnels)
+        if tunnel is None:
+            return
+    _measure_managed_tunnel(tunnel, measurement)
+
+
+def _select_managed_test_tunnel(tunnels):
     if not tunnels:
         console.print("[yellow]Start a Dagger TUN, ICMP or C-Tunnel instance first.[/]")
         pause()
-        return
+        return None
     if options := getattr(console, "benchmark_choices", None):
         options(tunnels)
     else:
@@ -3876,9 +3888,10 @@ def _benchmark_managed_tunnel(measurement=None):
             console.print(Text(f"  {number}. {tunnel['name']} · {tunnel['engine']} / {tunnel['transport']} ({tunnel['role']})"))
     choices = [str(i) for i in range(len(tunnels) + 1)]
     selection = Prompt.ask("Select running tunnel (0 = Back)", choices=choices, default="0")
-    if selection == "0":
-        return
-    tunnel = tunnels[int(selection) - 1]
+    return None if selection == "0" else tunnels[int(selection) - 1]
+
+
+def _measure_managed_tunnel(tunnel, measurement):
     try:
         cfg = decode_link(tunnel["sync_link"], "kerov")
         dagger_tun = None
@@ -5096,6 +5109,10 @@ def load_balancing_menu():
                 f"Strategy: {view['appliedStrategy'] or view['policy']['strategy']} · "
                 f"Preferred: {view['preferred'] or '—'} · Rejected connections: {view['rejected']}"
             ))
+            if view["active"] and view.get("destinationPort"):
+                seen = [row.get("destinationReady") for row in view["routes"] if row.get("healthy")]
+                state = "reachable" if True in seen else "waiting for service" if False in seen else "checking"
+                console.print(Text(f"Exit destination 127.0.0.1:{view['destinationPort']} · {state}"))
             for route in view["routes"]:
                 status = "draining" if route.get("draining") else route.get("reason", "unavailable")
                 console.print(Text(

@@ -1,4 +1,4 @@
-# Kerov Tunnel v2.3.25
+# Kerov Tunnel v2.3.27
 
 Multi-core tunnel manager & smart benchmark CLI for Ubuntu 22.04+ (amd64 / arm64).
 
@@ -19,6 +19,7 @@ Multi-core tunnel manager & smart benchmark CLI for Ubuntu 22.04+ (amd64 / arm64
 ## Web panel appearance
 
 The panel uses a charcoal and orange interface inspired by the
+[MIT-licensed NeoTunnel panel](https://github.com/neoauroraproject/neotunnel).
 Vazirmatn and Unbounded are bundled for offline use. The top bar switches the
 language, light or dark theme, and live monitoring. The overview shows measured
 interface traffic for the paths displayed. The Statistics page charts up to
@@ -37,27 +38,19 @@ Service counters may include the local forwarded leg and cannot capture
 traffic that bypasses IPv4/IPv6 service sockets. The panel and CLI label the
 measurement source. Web history accumulates observed traffic while the panel
 service runs. A peer ping is an on-demand diagnostic.
-The Speed Test page uses the Kerov managed test and peer agent. Timed mode
+On the Speed Test page, select an eligible running tunnel and start the
+test. On the other server, use **Speed Test → Speed test peer** to paste the
+generated link and wait for the ready message. Start measurements on the
+first server. In the CLI, the same link still works with **Smart Benchmark →
+Peer Agent**. The web panel keeps the requested page open if another workflow
+is active and offers a choice to view it or stop it and start the requested one.
+Timed mode
 runs for 5–30 seconds per direction with 1–32 concurrent TCP connections.
 It excludes a warm-up of up to three seconds, samples both directions and
 counts upload blocks after the peer acknowledges them. Timed mode needs
 v2.3.20 on both ends. Classic mode retains the fixed-size protocol for older
 peers. The comparison wizard guides the existing Kerov benchmark and ranks
 successful download results with separate download and upload bars.
-
-## Install
-Online:
-```bash
-curl -fsSL https://raw.githubusercontent.com/Mahansimon/kerov-tunnel-fresh/main/setup-kerov.sh | sudo bash
-```
-
-Offline (Iran server without GitHub access):
-```bash
-# On the foreign server (creates ./kerov-tunnel-full-offline.zip in the current directory)
-curl -fsSL https://raw.githubusercontent.com/Mahansimon/kerov-tunnel-fresh/main/setup-kerov.sh | sudo bash -s -- --offline
-# Copy kerov-tunnel-full-offline.zip to the Iran server, then:
-unzip kerov-tunnel-full-offline.zip && cd kerov-tunnel && sudo bash kerov-install.sh
-```
 
 ## Optional adaptive TCP load balancing
 
@@ -66,7 +59,7 @@ unzip kerov-tunnel-full-offline.zip && cd kerov-tunnel && sudo bash kerov-instal
 On the entry use **11 → 9 Create automatic group**, or **Load balancing →
 Create automatic group** in the web panel. On the exit use **11 → 10 Join
 automatic group**, or its web equivalent, and paste the private pairing link.
-Both servers need v2.3.25. Allow the pairing port (TCP 49150 by default)
+Both servers need v2.3.27. Allow the pairing port (TCP 49150 by default)
 on entry and temporary TCP/UDP 49200–49263 between the two servers during
 testing. The encrypted pairing link pins the server certificate.
 
@@ -90,10 +83,12 @@ After ranking by measured throughput, RTT, jitter and echo success, use the
 automatic selection for up to five paths or manually select two to eight
 responding paths. Only paths that delivered data in both directions are
 eligible. The setup asks for the first carrier port, a public TCP inbound and
-the real destination service port. The destination port must accept TCP on
-127.0.0.1 on the exit server (a wildcard IPv4 listener also works). If it
-refuses the connection, correct the port or start the destination and retry
-within the same setup. The benchmark results stay available.
+the real destination service port. Automatic setup checks that the permanent
+forwarding paths reach their authenticated probe before it commits. A stopped
+destination service does not prevent installation. For automatic groups, Kerov
+reports destination reachability separately and only forwards user traffic once
+the service accepts TCP on 127.0.0.1 on exit (a wildcard IPv4 listener also
+works). The group rechecks that destination automatically.
 
 Kerov starts the listening sides before the dialing sides and checks every
 selected permanent route before activation. It assigns additional carrier
@@ -185,8 +180,8 @@ update the CLI and install the bundled cores without downloading packages or
 restarting existing tunnels.
 
 ```bash
-unzip Kerov-Tunnel-v2.3.25-Panel.zip -d kerov-v2.3.25
-cd kerov-v2.3.25/kerov-tunnel
+unzip Kerov-Tunnel-v2.3.27-Panel.zip -d kerov-v2.3.27
+cd kerov-v2.3.27/kerov-tunnel
 sudo bash kerov-install.sh --offline
 sudo kerov
 ```
@@ -411,6 +406,20 @@ Ping the peer's private address to check traffic across the tunnel.
 After upgrading from an earlier release, select a **Retired Private IP** entry
 in **Manage Tunnels** and confirm removal. Repeat on each host that has an
 instance. The upgrade itself leaves installed instances in place.
+
+## Install
+Online:
+```bash
+curl -fsSL https://raw.githubusercontent.com/Mahansimon/kerov-tunnel-fresh/main/setup-kerov.sh | sudo bash
+```
+
+Offline (Iran server without GitHub access):
+```bash
+# On the foreign server (creates ./kerov-tunnel-full-offline.zip in the current directory)
+curl -fsSL https://raw.githubusercontent.com/Mahansimon/kerov-tunnel-fresh/main/setup-kerov.sh | sudo bash -s -- --offline
+# Copy kerov-tunnel-full-offline.zip to the Iran server, then:
+unzip kerov-tunnel-full-offline.zip && cd kerov-tunnel && sudo bash kerov-install.sh
+```
 
 ## Usage
 ```bash

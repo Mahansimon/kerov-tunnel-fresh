@@ -36,7 +36,7 @@ CASES = [(engine, transport, CASE_DIRECTIONS[engine])
 CASES += [("ctunnel", transport, "direct") for transport in kerov.CTUNNEL_L4]
 UNIT_PREFIXES = {"dagger":("dc", "json"), "backhaul":("bh", "toml"),
                  "brokennode":("bn", "json"), "paqet":("pq", "yaml"), "ctunnel":("ct", "env"), gre.ENGINE:("l2", "json")}
-PROTOCOL_VERSION = 4
+PROTOCOL_VERSION = 5
 AUTO_PATHS = 5
 PORT_LIMIT = 65535
 LINK = "kerov-balance"
@@ -523,17 +523,12 @@ def carrier_allocation(conn, selected, base, reserved):
 
 
 def select_destination(conn, inbound, probe_key):
-    target = inbound
-    while True:
-        target = balance.port(kerov.IntPrompt.ask("Destination service TCP port", default=target))
-        send(conn, action="prepare", target=target, key=probe_key)
-        reply = expect(conn, "prepared")
-        if reply.get("ready") is True:
-            return target, balance.port(reply["port"])
-        reason = str(reply.get("reason", "Exit destination unavailable."))[:300]
-        kerov.console.print(kerov.Text(reason, style=kerov.BAD_C))
-        if not kerov.Confirm.ask("Retry destination service port?", default=True):
-            raise ValueError(reason)
+    target = balance.port(kerov.IntPrompt.ask("Destination service TCP port", default=inbound))
+    send(conn, action="prepare", target=target, key=probe_key)
+    try:
+        return target, balance.port(expect(conn, "prepared")["port"])
+    except (OSError, EOFError, ValueError, KeyError) as error:
+        raise ValueError(f"Exit probe setup failed: {error}") from error
 
 
 def choose_group():
@@ -612,6 +607,7 @@ def choose_group():
                 send(conn, action="install-exit-clients")
                 expect(conn, "installed")
                 request = dict(mode="entry", action="start", address=ANY, port=inbound, key=probe_key,
+                               checkDestination=True,
                                policy={"strategy":strategy},
                                routes=[dict(name=cfg["name"],traffic=cfg["ports"][0]["bind"],probe=cfg["ports"][1]["bind"])
                                        for cfg in configs])
@@ -622,9 +618,11 @@ def choose_group():
                         break
                     if time.monotonic() >= deadline:
                         names = {cfg["name"]: f'{cfg["engine"]}/{cfg["transport"]}' for cfg in configs}
-                        failed = [f'{names.get(row["name"],row["name"])}: {row.get("reason","not ready")}'
+                        ports = {cfg["name"]: cfg.get("tunnel_port", "IKE UDP 500/4500") for cfg in configs}
+                        failed = [f'{names.get(row["name"],row["name"])} ({ports.get(row["name"],"—")}): '
+                                  f'{row.get("reason","not ready")}'
                                   for row in preflight["routes"] if not row["healthy"]]
-                        raise ValueError("Permanent preflight failed. Changes were rolled back. " + "; ".join(failed))
+                        raise ValueError("Permanent tunnel checks failed. Changes were rolled back. " + "; ".join(failed))
                     time.sleep(0.5)
                 balance.change(request)
                 pending.callback(restore_group, original)
@@ -634,8 +632,14 @@ def choose_group():
             carriers = [f'{cfg["engine"]}/{cfg["transport"]}:' +
                         (str(cfg["tunnel_port"]) if "tunnel_port" in cfg else "IKE UDP 500/4500")
                         for cfg in configs]
-            kerov.console.print(kerov.Text(f"Load balancing active: TCP {inbound} → peer TCP {target}; "
+            destination_ready = any(row.get("destinationReady") is True for row in preflight["routes"])
+            state = "Load balancing active" if destination_ready else "Tunnel group installed"
+            kerov.console.print(kerov.Text(f"{state}: TCP {inbound} → peer TCP {target}; "
                                            f"carriers {', '.join(carriers)}."))
+            if not destination_ready:
+                kerov.console.print(kerov.Text(
+                    f"Tunnels are installed. Waiting for the exit service on 127.0.0.1:{target}.",
+                    style=kerov.WARN_C))
 
 
 def restore_group(previous):
@@ -681,14 +685,6 @@ def _join(conn, entry, directory):
         if task.get("action") == "prepare":
             target = balance.port(task["target"])
             exit_key = kerov._added_secret(task["key"],64)
-            try:
-                with socket.create_connection((LOCAL,target), timeout=3):
-                    pass
-            except OSError as error:
-                send(conn, action="prepared", ready=False,
-                     reason=f"Exit service 127.0.0.1:{target} could not be reached ({error.strerror or error}). "
-                            "Start the destination on the exit server or enter its actual TCP port.")
-                continue
             break
         if task.get("action") == "port-check":
             base = balance.port(task["base"])
@@ -730,7 +726,7 @@ def _join(conn, entry, directory):
     previous_path = balance.config_path("probe")
     previous = previous_path.read_bytes() if previous_path.exists() else None
     with ExitStack() as pending:
-        balance.change(dict(mode="probe", action="start", port=echo, key=exit_key))
+        balance.change(dict(mode="probe", action="start", port=echo, key=exit_key, target=target))
         pending.callback(restore_probe, previous)
         send(conn, action="prepared", ready=True, port=echo)
         values = expect(conn, "install")["routes"]

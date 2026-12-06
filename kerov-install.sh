@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-#  Kerov Tunnel v2.3.25 — All-in-One Installer (10 Engines • Offline-First • Ubuntu 22+)
+#  Kerov Tunnel v2.3.27 — All-in-One Installer (10 Engines • Offline-First • Ubuntu 22+)
 # ==============================================================================
 set -euo pipefail
 
@@ -314,7 +314,7 @@ install_cli() {
     systemctl restart kerov-web.service || warn "Could not restart the installed web panel."
   fi
   if [ "$upgrade" = false ]; then
-    ok "Kerov Tunnel v2.3.25 installed! Launch anytime with: sudo kerov"
+    ok "Kerov Tunnel v2.3.27 installed! Launch anytime with: sudo kerov"
   fi
 }
 
@@ -352,7 +352,7 @@ cat <<'EOF'
   ╦╔═╔═╗╦═╗╔═╗╦  ╦  ╔╦╗╦ ╦╔╗╔╔╗╔╔═╗╦
   ╠╩╗║╣ ╠╦╝║ ║╚╗╔╝   ║ ║ ║║║║║║║║╣ ║
   ╩ ╩╚═╝╩╚═╚═╝ ╚╝    ╩ ╚═╝╝╚╝╝╚╝╚═╝╩═╝
-      All-in-One Installer v2.3.25
+      All-in-One Installer v2.3.27
 EOF
 echo -e "${C_N}"
 

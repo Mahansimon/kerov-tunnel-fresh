@@ -58,7 +58,7 @@ OPTIONAL_FONT_FILES = {
     "TrajanPro-Bold.woff2": ("Trajan Pro", 700),
 }
 
-FLOWS = {"balance-auto", "balance-join", "create", "coordinator", "peer", "managed", "watchdog", "mtu", "tune", "backup", "restore"}
+FLOWS = {"balance-auto", "balance-join", "create", "coordinator", "peer", "managed", "speed-peer", "watchdog", "mtu", "tune", "backup", "restore"}
 COMMANDS = {"start", "stop", "restart", "delete", "logs", "link", "ping", "config"}
 SESSION_AGE = 8 * 3600
 SESSION_COOKIE = "__Host-kerov_session"
@@ -465,7 +465,7 @@ class Monitor:
 
 
 class Job:
-    def __init__(self, flow, owner, payload=None, settings=None):
+    def __init__(self, flow, owner, payload=None, settings=None, tunnel=None):
         self.id = secrets.token_urlsafe(16)
         self.owner = owner
         self.lock = threading.Lock()
@@ -479,8 +479,10 @@ class Job:
         self.cancelling = False
         worker = "kerov_web_worker.py" if payload is None else "kerov_web_form.py"
         args = [sys.executable, str(ROOT / worker), flow]
-        if settings is not None:
+        if settings is not None or tunnel is not None:
             args.append(json.dumps(settings))
+        if tunnel is not None:
+            args.append(tunnel)
         self.process = subprocess.Popen(args,
                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                         text=True, encoding="utf-8", errors="replace", start_new_session=True)
@@ -672,7 +674,7 @@ class Panel(ThreadingHTTPServer):
         with self.lock:
             return session in self.sessions and self.sessions[session] > time.monotonic()
 
-    def start_job(self, flow, owner, payload=None, settings=None):
+    def start_job(self, flow, owner, payload=None, settings=None, tunnel=None):
         with self.operations, self.lock:
             self.jobs = {k: job for k, job in self.jobs.items()
                          if not job.finished or time.monotonic() - job.created < 4 * 3600}
@@ -680,7 +682,7 @@ class Panel(ThreadingHTTPServer):
                 raise APIError(409, "A workflow is already active on this server.")
             if len(self.jobs) >= 32:
                 self.jobs.pop(next(iter(self.jobs)))
-            job = Job(flow, owner, payload, settings)
+            job = Job(flow, owner, payload, settings, tunnel)
             self.jobs[job.id] = job
             return job.id
 
@@ -996,9 +998,12 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(flow, str) or flow not in FLOWS:
                 raise ValueError("Unknown workflow.")
             settings = data.get("measurement") if flow == "managed" else None
+            tunnel = data.get("tunnel") if flow == "managed" else None
+            if tunnel is not None and (not isinstance(tunnel, str) or not kerov.SAFE_NAME_RE.fullmatch(tunnel)):
+                raise ValueError("Select an eligible running tunnel.")
             if settings is not None:
                 kerov.speed_measurement(settings)
-            return {"id": self.server.start_job(flow, session, settings=settings)}
+            return {"id": self.server.start_job(flow, session, settings=settings, tunnel=tunnel)}
         parts = path.strip("/").split("/")
         if parts[:2] == ["api", "job"] and len(parts) in (3, 4):
             job = self.server.get_job(parts[2], session)

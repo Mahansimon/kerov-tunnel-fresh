@@ -125,6 +125,7 @@ def overview(include_catalog=True):
             "listenPort": entry.get("port"), "listenAddress": entry.get("address"),
             "configured": entry.get("routes", []), "routes": state.get("routes", []),
             "policy": entry.get("policy", DEFAULT_POLICY), "appliedStrategy": state.get("strategy"),
+            "destinationPort": entry.get("destinationPort"),
             "preferred": state.get("preferred"), "rejected": state.get("rejected", 0)}
     if include_catalog:
         view["catalog"] = catalog()
@@ -158,7 +159,9 @@ def validate_entry(data, key):
         routes.append(dict(name=name, traffic=traffic, probe=probe))
     if len(targets) != 1:
         raise ValueError("Map each selected tunnel to the same destination service port and the same remote probe port.")
+    check_destination = data.get("checkDestination") is True
     return dict(address=address, port=listen, key=key, routes=routes,
+                checkDestination=check_destination, destinationPort=next(iter(targets))[0] if check_destination else None,
                 policy=policy_settings(data.get("policy", {})))
 
 
@@ -175,7 +178,7 @@ def preview(data):
             raise ValueError(f"Public listener is unavailable: {error.strerror or error}.") from error
 
     async def verify():
-        routes = [Route(row) for row in config["routes"]]
+        routes = [Route(row, config["checkDestination"]) for row in config["routes"]]
         secret = bytes.fromhex(config["key"])
         for speed in (False, True, False):
             await asyncio.gather(*(route.check(secret, speed) for route in routes))
@@ -224,7 +227,13 @@ def change(data):
         key = data.get("key")
         if not isinstance(key, str) or not re.fullmatch(r"[a-fA-F0-9]{64}", key):
             raise ValueError("Provide the same 64-character hexadecimal probe key on both servers.")
-        config = validate_entry(data, key) if mode == "entry" else dict(port=port(data.get("port")), key=key)
+        if mode == "entry":
+            config = validate_entry(data, key)
+        else:
+            target = data.get("target")
+            config = dict(port=port(data.get("port")), key=key, target=port(target) if target is not None else None)
+            if config["target"] == config["port"]:
+                raise ValueError("The destination and probe ports must be different.")
         runtime = "RuntimeDirectory=kerov-balance\nRuntimeDirectoryMode=0700" if mode == "entry" else ""
         unit_contents = f"""[Unit]
 Description=Kerov TCP load balancing ({mode})
@@ -300,9 +309,28 @@ def signature(key, message):
 
 
 class Responder:
-    def __init__(self, key):
+    def __init__(self, key, target=None):
         self.key = key
+        self.target = target
         self.pending = 0
+        self.target_lock = asyncio.Lock()
+        self.target_sample = None
+        self.checked_target = 0
+
+    async def check_target(self):
+        if self.target is None:
+            return b"0"
+        async with self.target_lock:
+            if self.target_sample is None or time.monotonic() - self.checked_target >= 2:
+                try:
+                    _, writer = await asyncio.wait_for(asyncio.open_connection(LOOPBACK, self.target), 1)
+                except (OSError, asyncio.TimeoutError):
+                    self.target_sample = b"0"
+                else:
+                    await close(writer)
+                    self.target_sample = b"1"
+                self.checked_target = time.monotonic()
+            return self.target_sample
 
     async def accept(self, reader, writer):
         if self.pending >= 32:
@@ -325,9 +353,10 @@ class Responder:
         await writer.drain()
         request = await reader.readexactly(33)
         mode = request[:1]
-        if mode not in (b"P", b"S") or not hmac.compare_digest(request[1:], signature(self.key, nonce + mode)):
+        if mode not in (b"P", b"S", b"D") or not hmac.compare_digest(request[1:], signature(self.key, nonce + mode)):
             return
-        payload = secrets.token_bytes(SAMPLE) if mode == b"S" else b""
+        payload = (secrets.token_bytes(SAMPLE) if mode == b"S" else
+                   await self.check_target() if mode == b"D" else b"")
         writer.write(payload + signature(self.key, nonce + b"R" + mode + payload))
         await writer.drain()
 
@@ -350,11 +379,11 @@ async def probe_path(route, key, speed):
     try:
         nonce = await reader.readexactly(16)
         rtt = (time.monotonic() - started) * 1000
-        mode = b"S" if speed else b"P"
+        mode = b"S" if speed else b"D" if route.check_destination else b"P"
         writer.write(mode + signature(key, nonce + mode))
         await writer.drain()
         before = time.monotonic()
-        payload = await reader.readexactly(SAMPLE if speed else 0)
+        payload = await reader.readexactly(SAMPLE if speed else 1 if mode == b"D" else 0)
         proof = await reader.readexactly(32)
         if not hmac.compare_digest(proof, signature(key, nonce + b"R" + mode + payload)):
             raise OSError("Unverified probe response")
@@ -364,11 +393,11 @@ async def probe_path(route, key, speed):
     if not speed:
         _, service = await connect_forward(route.traffic, "traffic_refused")
         await close(service)
-    return rtt, mbps
+    return rtt, mbps, payload == b"1" if mode == b"D" else None
 
 
 class Route:
-    def __init__(self, config):
+    def __init__(self, config, check_destination=False):
         self.name = config["name"]
         self.traffic = config["traffic"]
         self.probe_port = config["probe"]
@@ -380,15 +409,18 @@ class Route:
         self.successes = self.failures = self.in_use = self.total = self.credit = 0
         self.uploaded = self.downloaded = self.dial_failures = self.dial_streak = 0
         self.healthy = False
+        self.check_destination = check_destination
+        self.destination_ready = None
         self.reason = "pending"
 
     async def check(self, key, speed=False):
         try:
-            rtt, mbps = await asyncio.wait_for(probe_path(self, key, speed), 4)
+            rtt, mbps, destination_ready = await asyncio.wait_for(probe_path(self, key, speed), 4)
         except (OSError, EOFError, asyncio.TimeoutError) as error:
             if speed:
                 self.speed = None
                 return
+            self.destination_ready = None
             self.results.append(False)
             self.successes = 0
             self.failures += 1
@@ -407,6 +439,7 @@ class Route:
             self.checked_speed = time.time()
             return
         self.results.append(True)
+        self.destination_ready = destination_ready
         self.rtts.append(rtt)
         self.failures = self.dial_streak = 0
         self.successes += 1
@@ -430,7 +463,8 @@ class Route:
         return reliability ** 3 * (1 + math.log1p(speed)) / (1 + latency / 50)
 
     def report(self, weight, preferred):
-        return dict(name=self.name, healthy=self.healthy, active=self.in_use, total=self.total,
+        return dict(name=self.name, healthy=self.healthy, destinationReady=self.destination_ready,
+                    active=self.in_use, total=self.total,
                     latency=round(statistics.median(self.rtts), 1) if self.rtts else None, speed=self.speed,
                     success=round(100 * sum(self.results) / len(self.results)) if self.results else None,
                     draining=self.draining, reason=self.reason, score=round(self.score(), 3),
@@ -442,7 +476,7 @@ class Route:
 class Balancer:
     def __init__(self, config):
         self.key = bytes.fromhex(config["key"])
-        self.routes = [Route(row) for row in config["routes"]]
+        self.routes = [Route(row, config.get("checkDestination", False)) for row in config["routes"]]
         self.policy = {**DEFAULT_POLICY, **config.get("policy", {})}
         self.clients = self.rejected = self.challenger_checks = 0
         self.primary = self.challenger = None
@@ -463,7 +497,8 @@ class Balancer:
         self.select_primary(count=False)
 
     def candidates(self, exclude=()):
-        return [route for route in self.routes if route.healthy and not route.draining and route not in exclude]
+        return [route for route in self.routes if route.healthy and not route.draining and route not in exclude
+                and (not route.check_destination or route.destination_ready is True)]
 
     def select_primary(self, count):
         candidates = self.candidates()
@@ -607,7 +642,7 @@ async def relay(reader, writer, upstream_reader, upstream, route):
 async def serve(mode):
     config = settings(mode)
     if mode == "probe":
-        receiver = Responder(bytes.fromhex(config["key"]))
+        receiver = Responder(bytes.fromhex(config["key"]), config.get("target"))
         async with await asyncio.start_server(receiver.accept, LOOPBACK, config["port"]) as server:
             ready()
             await server.serve_forever()
