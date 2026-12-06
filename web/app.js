@@ -1105,6 +1105,7 @@ async function pollJob() {
       if (event.type === "options") job.options = event;
       if (event.type === "log" || event.type === "error") job.logs.push(event.text);
       if (event.type === "error") job.lastError = event.text;
+      if (event.type === "notice") job.notice = event.text;
       if (event.type === "deployed") job.deployed = event;
       if (event.type === "link" || event.type === "download") job.links.push(event);
       if (event.type === "board") job.board = {...event,rows:[],completed:0};
@@ -1232,39 +1233,62 @@ function renderWorkflow(force = false) {
   details.querySelector("pre").textContent = job.logs.map(tr).join("\n");
 }
 
+function wizardChoices(options, {name,selected = [], multiple = false, change = () => {}}) {
+  return make("div",{className:"choice-grid wizard-choice-grid"},options.map(({id,title,description}) => {
+    const input = make("input",{type:multiple ? "checkbox" : "radio",name,value:id,onchange:change});
+    input.checked = selected.includes(String(id));
+    return make("label",{className:"choice wizard-choice"},input,
+      make("span",{},make("strong",{},title),description ? make("small",{},description) : null));
+  }));
+}
+
 function promptForm(job) {
   const prompt = job.prompt;
   const field = {name:"value", id:"workflow-value", dir:prompt.kind === "link" ? "ltr" : "auto"};
-  const translated = tr(prompt.label);
+  const translated = tr(t(prompt.label));
+  const options = job.options?.options || [];
+  const multiple = prompt.kind === "multi";
+  const submit = make("button",{className:"button primary"},t("continue"));
+  const info = make("p",{className:"muted","aria-live":"polite"},prompt.kind === "link" ? t("trustedLink") : "");
   let input;
+  let content;
+  let read;
   if (prompt.choices.length) {
-    input = make("select",field,...prompt.choices.map(choice => make("option",{value:choice.id},
-      (choice.id === "" ? t("back") : choice.id === "d" ? tr("D") : tr(choice.title)))));
-    if (prompt.default !== null) input.value = prompt.default;
-    if (!input.value && !prompt.choices.some(choice => choice.id === "")) input.selectedIndex = 0;
+    const cards = prompt.choices.map(choice => ({id:choice.id,
+      title:choice.id === "" ? t("back") : tr(t(choice.title)),
+      description:tr(options.find(option => option.id === choice.id && option.title === choice.title)?.description || "")}));
+    let selected = String(prompt.default ?? "").split(multiple ? "," : "\0");
     if (job.flow === "managed" && state.speedSelection && prompt.label.startsWith("Select running tunnel")) {
       const match = prompt.choices.find(choice => choice.title.startsWith(state.speedSelection + " · "));
-      if (match) input.value = match.id;
+      if (match) selected = [match.id];
       state.speedSelection = null;
     }
-  } else if (prompt.kind === "link") {
-    input = make("textarea",{...field,spellcheck:"false",autocomplete:"off"});
+    selected = selected.filter(id => cards.some(card => card.id === id));
+    if (!multiple && !selected.length) selected = [cards[0].id];
+    input = wizardChoices(cards,{name:"workflow-choice",selected,multiple,change:update});
+    content = make("fieldset",{className:"wizard-fieldset"},make("legend",{},translated),input);
+    const picked = () => [...input.querySelectorAll("input:checked")];
+    read = () => picked().map(option => option.value).join(",");
+    function update() {
+      const count = picked().length;
+      submit.disabled = multiple && (count < prompt.minimum || count > prompt.maximum);
+      if (multiple) info.textContent = t("wizardPickCount").replace("{count}",num(count))
+        .replace("{min}",num(prompt.minimum)).replace("{max}",num(prompt.maximum));
+    }
+    update();
   } else {
-    input = make("input",{...field,type:prompt.sensitive ? "password" : prompt.kind === "number" ? "number" : "text",
-      placeholder:prompt.sensitive && prompt.has_default ? t("skip") : "",value:prompt.default ?? "",autocomplete:"off"});
+    input = prompt.kind === "link"
+      ? make("textarea",{...field,spellcheck:"false",autocomplete:"off"})
+      : make("input",{...field,type:prompt.sensitive ? "password" : prompt.kind === "number" ? "number" : "text",
+          placeholder:prompt.sensitive && prompt.has_default ? t("skip") : "",value:prompt.default ?? "",autocomplete:"off"});
+    content = make("label",{for:field.id},translated,input);
+    read = () => prompt.kind === "link" ? input.value.replace(/\s+/g,"") : input.value;
   }
-  const options = job.options?.options;
-  const description = options?.find(option => option.id === input.value)?.description;
-  const info = make("p",{className:"muted"},prompt.kind === "link" ? t("trustedLink") : (description ? tr(description) : ""));
-  if (options && input.tagName === "SELECT" && options.some(option => prompt.choices.some(choice => choice.title === option.title))) input.addEventListener("change", () => {
-    info.textContent = tr(options.find(option => option.id === input.value)?.description || "");
-  });
-  const submit = make("button",{className:"button primary"},t("continue"));
   return make("form",{className:"workflow-prompt",onsubmit:async event => {
     event.preventDefault();
     submit.disabled = true;
     try {
-      await api("/api/job/" + job.id + "/answer",{value:prompt.kind === "link" ? input.value.replace(/\s+/g, "") : input.value});
+      await api("/api/job/" + job.id + "/answer",{value:read()});
       if (job.prompt?.seq === prompt.seq) job.prompt = null;
       renderWorkflow();
       pollJob();
@@ -1272,7 +1296,8 @@ function promptForm(job) {
       toast(tr(error.message),true);
       submit.disabled = false;
     }
-  }},make("label",{for:field.id},translated,input),info,submit);
+  }},job.notice && prompt.label === "Retry destination service port?" ? message(job.notice,"error") : null,
+    content,info,submit);
 }
 
 function stepStrip(labels,active) {
@@ -1283,12 +1308,24 @@ function stepStrip(labels,active) {
 
 function benchStepper(job) {
   if (balanceFlow(job.flow)) {
-    const labels = job.flow === "balance-auto" ? ["balancePair","testMeasure","balanceEntry","results"] : ["balancePair","balance-join","results"];
-    const step = job.finished ? labels.length - 1 : job.results?.length ? 2 : job.board || job.promptCount > 1 ? 1 : 0;
+    const labels = job.flow === "balance-auto" ? ["balancePair","testMeasure","balanceMembers","balanceEntry","results"] : ["balancePair","balance-join","results"];
+    const configuring = job.results?.length && job.prompt &&
+      !["Select balancing members","Select responding paths"].includes(job.prompt.label);
+    const step = job.finished ? labels.length - 1 : configuring ? 3 : job.results?.length ? 2 : job.board || job.promptCount > 1 ? 1 : 0;
     return make("ol",{className:"wizard-steps workflow-steps","aria-label":t("testSteps")},stepStrip(labels,step));
   }
   const stages = job.flow === "peer" ? ["peer","testMeasure","results"] :
     ["testConfigure","peer","testMeasure","results"];
+  if (job.flow === "coordinator" && (job.customStage || job.prompt?.label.startsWith("Custom benchmark") ||
+      ["Select benchmark cores","Select benchmark transports"].includes(job.prompt?.label))) {
+    const customLabels = ["testConfigure","customDirection","customCores","customTransports","peer","testMeasure","results"];
+    const label = job.prompt?.label || "";
+    if (label === "Custom benchmark direction") job.customStage = 1;
+    else if (label === "Select benchmark cores") job.customStage = 2;
+    else if (label === "Custom benchmark transports" || label === "Select benchmark transports") job.customStage = 3;
+    const custom = job.finished ? 6 : job.board ? 5 : job.links.length ? 4 : job.customStage;
+    return make("ol",{className:"wizard-steps workflow-steps","aria-label":t("testSteps")},stepStrip(customLabels,custom));
+  }
   const active = job.finished ? stages.length - 1 : job.board ? stages.length - 2 :
     job.links.length || (job.flow === "peer" && job.promptCount > 1) ? 1 : 0;
   return make("ol",{className:"wizard-steps workflow-steps","aria-label":t("testSteps")},stepStrip(stages,active));
@@ -1503,10 +1540,11 @@ Object.assign(translations, {
 function controlField(label, input) {
   return make("label",{className:"form-field"},make("span",{},label),input);
 }
-function selectField(options, value, attributes) {
-  const input = make("select",attributes,...options.map(([id,label]) => make("option",{value:id},label)));
-  input.value = value;
-  return input;
+function wizardField(label, options, value, name, onChange, fieldId = null) {
+  const input = wizardChoices(options.map(([id,title]) => ({id,title})),{name,selected:[String(value)],
+    change:event => onChange(event.target.value)});
+  if (fieldId) input.dataset.field = fieldId;
+  return make("fieldset",{className:"wizard-fieldset"},make("legend",{},label),input);
 }
 function formCard(title, ...body) {
   return make("article",{className:"card form-card"},make("h2",{},title),...body);
@@ -1725,8 +1763,8 @@ function renderSettings() {
       return make("label",{className:"switch-row"},make("span",{},label),input,make("i",{"aria-hidden":"true"}));
     }
     if (field.type === "select") {
-      return controlField(label,selectField(field.options.map(option => [option.id,tr(option.title)]),value,
-        {...attributes,dir:"ltr",onchange:event => {d.values[field.id] = event.target.value; loadSettings(true);}}));
+      return wizardField(label,field.options.map(option => [option.id,tr(option.title)]),value,"create-" + field.id,
+        choice => {d.values[field.id] = choice; loadSettings(true);},field.id);
     }
     return controlField(label,make("input",{...attributes,dir:"ltr",value,autocomplete:"off",
       type:field.secret ? "password" : field.type === "number" ? "number" : "text",
@@ -1750,8 +1788,8 @@ function portSection(settings) {
         oninput:event => {row.bind = event.target.value;}})),
       controlField(t("targetPort"),make("input",{type:"number",min:1,max:65535,required:"",value:row.target,dir:"ltr",
         oninput:event => {row.target = event.target.value;}})),
-      controlField(t("protocol"),selectField(settings.protocols.map(proto => [proto,proto.toUpperCase()]),row.proto,
-        {dir:"ltr",onchange:event => {row.proto = event.target.value;}})),
+      wizardField(t("protocol"),settings.protocols.map(proto => [proto,proto.toUpperCase()]),row.proto,"port-protocol-" + index,
+        protocol => {row.proto = protocol;}),
       button("×",{"aria-label":t("removeMapping"),onclick:() => {rows.splice(index,1); renderSettings();}}))),
     button("+ " + t("addMapping"),{disabled:rows.length >= 50 ? "" : null,onclick:() => {
       rows.push(nextRow()); renderSettings();
@@ -1864,12 +1902,26 @@ function clearPasswordSettings() {
 }
 
 Object.assign(translations, {
+  wizardPickCount:["{count} selected · select {min}–{max}","{count} انتخاب شده · بین {min} تا {max} مورد انتخاب کن"],
+  customDirection:["Direction","جهت تونل"], customCores:["Cores","هسته‌ها"], customTransports:["Transports","ترنسپورت‌ها"],
+  "Custom benchmark direction":["Custom benchmark direction","جهت آزمون سفارشی"],
+  "Select benchmark cores":["Select benchmark cores","انتخاب هسته‌های آزمون"],
+  "Custom benchmark transports":["Custom benchmark transports","ترنسپورت‌های آزمون سفارشی"],
+  "Select benchmark transports":["Select benchmark transports","انتخاب ترنسپورت‌های آزمون"],
+  "Direct and Reverse":["Direct and Reverse","دایرکت و ریورس"],
+  "All matching transports":["All matching transports","تمام ترنسپورت‌های مطابق انتخاب"],
+  "Choose transports":["Choose transports","انتخاب ترنسپورت‌ها"],
+  "Select balancing members":["Select balancing members","انتخاب مسیرهای گروه"],
+  "Automatic · best five":["Automatic · best five","خودکار · پنج مسیر برتر"],
+  "Manual · choose paths":["Manual · choose paths","دستی · انتخاب مسیرها"],
+  "Select responding paths":["Select responding paths","انتخاب مسیرهای پاسخ‌دهنده"],
+  "Retry destination service port?":["Retry destination service port?","پورت سرویس مقصد را دوباره وارد می‌کنی؟"],
   balance:["Load balancing","توزیع بار"],
   balanceDesc:["Distribute new TCP connections across selected tunnels.","اتصال‌های جدید TCP را بین تانل‌های انتخابی پخش کنید."],
   balGroup:["TCP balancing group","گروه توزیع بار TCP"],
   "balance-auto":["Create automatic group","ساخت خودکار گروه"],
   "balance-join":["Join automatic group","پیوستن به گروه خودکار"],
-  "balance-autoDesc":["Tests supported forwarding modes across DaggerConnect, Backhaul, BrokenNode, paqet-plus, C-Tunnel and GRE/IPsec. The two highest-scoring healthy paths share one public TCP inbound.","حالت‌های فوروارد سازگار در DaggerConnect، Backhaul، BrokenNode، paqet-plus، C-Tunnel و GRE/IPsec تست می‌شوند. دو مسیر سالم برتر از یک ورودی عمومی TCP استفاده می‌کنند."],
+  "balance-autoDesc":["Tests supported forwarding modes across DaggerConnect, Backhaul, BrokenNode, paqet-plus, C-Tunnel and GRE/IPsec. The five highest-scoring healthy paths (or up to eight chosen manually) share one public TCP inbound.","حالت‌های فوروارد سازگار در DaggerConnect، Backhaul، BrokenNode، paqet-plus، C-Tunnel و GRE/IPsec تست می‌شوند. تا پنج مسیر برتر خودکار انتخاب می‌شوند یا مسیرها را دستی انتخاب کن."],
   "balance-joinDesc":["On the exit server open Load Balancing → Join automatic group and paste this private link.","روی سرور خارج وارد توزیع بار ← پیوستن به گروه خودکار شوید و این لینک خصوصی را بچسبانید."],
   balanceAutoStart:["Start on entry server","شروع روی سرور ورودی"], balanceJoinStart:["Join on exit server","پیوستن روی سرور خارج"],
   balancePair:["Pair servers","اتصال دو سرور"],
@@ -1936,6 +1988,8 @@ Object.assign(translations, {
   balMaintenance:["Applying change…","در حال اعمال تغییر…"],
   balReason_timeout:["Probe timed out","مهلت تست تمام شد"],
   balReason_refused:["Connection refused","اتصال رد شد"],
+  balReason_probe_refused:["Probe forward refused connection","اتصال به فوروارد تست رد شد"],
+  balReason_traffic_refused:["Traffic forward refused connection","اتصال به فوروارد ترافیک رد شد"],
   balReason_incomplete:["Invalid or incomplete probe","تست نامعتبر یا ناقص"],
   balReason_dial:["Traffic connection failed","اتصال ترافیک ناموفق بود"],
   balReason_pending:["Waiting for probe","در انتظار تست"],
@@ -2000,7 +2054,7 @@ function balanceRouteCard(route,current,preview = false) {
 }
 
 function balancePolicy() {
-  return Object.fromEntries([...balancePolicyFields.querySelectorAll("input,select")].map(field =>
+  return Object.fromEntries([...balancePolicyFields.querySelectorAll("input:not([type=radio]),input[type=radio]:checked")].map(field =>
     [field.name,field.name === "strategy" ? field.value : Number(field.value)]));
 }
 
@@ -2012,10 +2066,11 @@ function renderBalanceRoutes(view) {
     const enabled = make("input", {type:"checkbox"});
     enabled.checked = !!saved;
     const selectors = [["traffic","balTraffic"], ["probe","balProbe"]].map(([key,label]) => {
-      const field = make("select", {"data-port":key, "aria-label":t(label)}, tunnel.ports.map(row =>
-        make("option", {value:row.bind}, row.bind + " → " + row.target)));
-      field.value = saved ? saved[key] : tunnel.ports[key === "traffic" ? 0 : 1]?.bind ?? "";
-      return make("label", {}, make("span", {"data-text":label}, t(label)), field);
+      const value = saved ? saved[key] : tunnel.ports[key === "traffic" ? 0 : 1]?.bind ?? "";
+      const field = wizardField(t(label),tunnel.ports.map(row => [row.bind, row.bind + " → " + row.target]),
+                               value,"bal-" + tunnel.name + "-" + key,() => {});
+      field.dataset.port = key;
+      return field;
     });
     balFields.append(make("fieldset", {"data-tunnel":tunnel.name},
       make("legend", {}, make("label", {}, enabled, " " + tunnel.name + " · " + tunnel.engine + "/" + tunnel.transport)),
@@ -2025,8 +2080,11 @@ function renderBalanceRoutes(view) {
   $("balance-port").value = view.listenPort ?? 2053;
   $("balance-probe-port").value = view.probePort ?? 29500;
   for (const [key,value] of Object.entries(view.policy)) {
-    const field = [...balancePolicyFields.querySelectorAll("input,select")].find(input => input.name === key);
-    if (field) field.value = value;
+    for (const input of balancePolicyFields.querySelectorAll("input")) {
+      if (input.name !== key) continue;
+      if (input.type === "radio") input.checked = input.value === value;
+      else input.value = value;
+    }
   }
 }
 
@@ -2088,9 +2146,9 @@ async function changeBalance(data, control) {
 }
 
 function balanceRequest(action) {
-  const routes = [...balFields.querySelectorAll("fieldset")].filter(row => row.querySelector("input").checked)
-    .map(row => ({name:row.dataset.tunnel,traffic:Number(row.querySelector('[data-port="traffic"]').value),
-                  probe:Number(row.querySelector('[data-port="probe"]').value)}));
+  const routes = [...balFields.querySelectorAll("[data-tunnel]")].filter(row => row.querySelector("legend input").checked)
+    .map(row => ({name:row.dataset.tunnel,traffic:Number(row.querySelector('[data-port="traffic"] input:checked')?.value),
+                  probe:Number(row.querySelector('[data-port="probe"] input:checked')?.value)}));
   return {mode:"entry",action,routes,policy:balancePolicy(),address:$("balance-address").value.trim(),
           port:Number($("balance-port").value),key:$("balance-key").value.trim()};
 }

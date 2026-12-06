@@ -1,4 +1,4 @@
-# Kerov Tunnel v2.3.24
+# Kerov Tunnel v2.3.25
 
 Multi-core tunnel manager & smart benchmark CLI for Ubuntu 22.04+ (amd64 / arm64).
 
@@ -53,7 +53,7 @@ successful download results with separate download and upload bars.
 On the entry use **11 → 9 Create automatic group**, or **Load balancing →
 Create automatic group** in the web panel. On the exit use **11 → 10 Join
 automatic group**, or its web equivalent, and paste the private pairing link.
-Both servers need v2.3.24. Allow the pairing port (TCP 49150 by default)
+Both servers need v2.3.25. Allow the pairing port (TCP 49150 by default)
 on entry and temporary TCP/UDP 49200–49263 between the two servers during
 testing. The encrypted pairing link pins the server certificate.
 
@@ -73,16 +73,22 @@ without restarting StrongSwan. The GRE member does not consume an ordinary
 carrier port. Kerov skips GRE when it detects an existing GRE/IPsec path for
 the same IPv4 pair. Only a group that also has a second healthy path can start.
 
-After ranking by measured throughput, RTT, jitter and echo success, Kerov
-asks for a first carrier port, a single public TCP inbound, and a destination
-service port. The service must listen on loopback or all IPv4 interfaces on
-exit. Kerov selects a second available carrier port when both paths need one and allocates separate
-internal forwarding ports. C-Tunnel, Backhaul and BrokenNode require IPv4 and
-IPv6 iptables on entry to block external access to group-only forwards.
-paqet-plus needs iptables and compatible Ethernet/raw networking on exit.
-Allow the chosen carrier ports on their listening servers and the public TCP
-listener on entry. The group is activated after both permanent paths pass
-the entry-to-exit health check.
+After ranking by measured throughput, RTT, jitter and echo success, use the
+automatic selection for up to five paths or manually select two to eight
+responding paths. Only paths that delivered data in both directions are
+eligible. The setup asks for the first carrier port, a public TCP inbound and
+the real destination service port. The destination port must accept TCP on
+127.0.0.1 on the exit server (a wildcard IPv4 listener also works). If it
+refuses the connection, correct the port or start the destination and retry
+within the same setup. The benchmark results stay available.
+
+Kerov starts the listening sides before the dialing sides and checks every
+selected permanent route before activation. It assigns additional carrier
+ports as needed and separate internal forwarding ports. C-Tunnel, Backhaul
+and BrokenNode require IPv4 and IPv6 iptables on entry to block external
+access to group-only forwards. paqet-plus needs iptables and compatible
+Ethernet/raw networking on exit. Allow the chosen carrier ports on their
+listening servers and the public TCP listener on entry.
 
 ### Bring existing tunnels
 
@@ -166,8 +172,8 @@ update the CLI and install the bundled cores without downloading packages or
 restarting existing tunnels.
 
 ```bash
-unzip Kerov-Tunnel-v2.3.24-Panel.zip -d kerov-v2.3.24
-cd kerov-v2.3.24/kerov-tunnel
+unzip Kerov-Tunnel-v2.3.25-Panel.zip -d kerov-v2.3.25
+cd kerov-v2.3.25/kerov-tunnel
 sudo bash kerov-install.sh --offline
 sudo kerov
 ```

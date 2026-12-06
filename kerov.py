@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Kerov Tunnel v2.3.24 — Multi-Core Tunnel Manager & Smart Benchmark CLI
+Kerov Tunnel v2.3.25 — Multi-Core Tunnel Manager & Smart Benchmark CLI
 Engines:
   [Reverse] BrokenNode (12 transports incl. ip-spoofing)
             DaggerConnect v4.3.1 (13 transports)
@@ -409,7 +409,7 @@ def _sample_net_mbps(interval: float = 0.25):
 
 
 UI_MAX_W = 112
-KEROV_VERSION = "v2.3.24"
+KEROV_VERSION = "v2.3.25"
 if console.color_system in ("256", "truecolor"):
     ACCENT, DIVIDER = "#ff7861", "#785a50"
     CREAM, MUTED = "#f3eee7", "#b5ada4"
@@ -2432,8 +2432,6 @@ def _measure_echo(dial, key, on_progress=None, on_echo_error=None):
                 on_echo_error(error)
         if on_progress:
             on_progress("ECHO", len(rtts))
-        if lost >= 2 and not rtts:
-            break
         time.sleep(0.08)
     return rtts, lost
 
@@ -2577,8 +2575,9 @@ def _probe_local_port(port: int, *, dial=None, key=None, on_progress=None, on_ec
                 ul_mbps = rate
                 if on_speed is not None:
                     on_speed(phase, rate, 1)
-        except (OSError, EOFError):
-            continue
+        except (OSError, EOFError) as error:
+            if on_echo_error:
+                on_echo_error(error)
 
     return {
         "rtt": statistics.mean(rtts), "jitter": statistics.stdev(rtts) if len(rtts) > 1 else 0.0,
@@ -3223,6 +3222,13 @@ def _bench_echo_listener(address, port, key, *, device=None):
         listener.listen(8)
         listener.settimeout(0.25)
         stop = threading.Event()
+        slots = threading.BoundedSemaphore(8)
+
+        def handle(conn):
+            try:
+                _handle_bench_echo(conn, key)
+            finally:
+                slots.release()
 
         def echo():
             while not stop.is_set():
@@ -3232,7 +3238,10 @@ def _bench_echo_listener(address, port, key, *, device=None):
                     continue
                 except OSError:
                     return
-                _handle_bench_echo(conn, key)
+                if slots.acquire(blocking=False):
+                    threading.Thread(target=handle, args=(conn,), daemon=True).start()
+                else:
+                    conn.close()
 
         worker = threading.Thread(target=echo, daemon=True)
         worker.start()
@@ -3542,22 +3551,27 @@ def _probe_temporary_bench(cfg, side, fport, key, progress, on_echo_error=None):
         def dial(timeout):
             return socket.create_connection((address, fport), timeout=timeout)
 
-    deadline = time.monotonic() + (35 if engine == "kerov-udp" else 25)
+    if not _await_benchmark_echo(dial, key, 35 if engine == "kerov-udp" else 25, on_echo_error):
+        return None
+    return _probe_local_port(fport, dial=dial, key=key, on_progress=progress,
+                             on_echo_error=on_echo_error)
+
+
+def _await_benchmark_echo(dial, key, seconds, on_error=None):
+    deadline = time.monotonic() + seconds
     while True:
         try:
-            with dial(3) as conn:
+            with dial(min(3, max(0.1, deadline - time.monotonic()))) as conn:
                 _bench_request(conn, b"PING", key)
                 if _bench_read_exact(conn, 4) != b"PONG":
                     raise OSError("Unexpected benchmark echo reply.")
-            break
+            return True
         except (OSError, EOFError) as error:
             if time.monotonic() >= deadline:
-                if on_echo_error:
-                    on_echo_error(error)
-                return None
+                if on_error:
+                    on_error(error)
+                return False
             time.sleep(0.25)
-    return _probe_local_port(fport, dial=dial, key=key, on_progress=progress,
-                             on_echo_error=on_echo_error)
 
 
 def _send_bench_message(conn, payload):
@@ -3970,6 +3984,46 @@ def _run_ctunnel_peer_test(link):
     return result.stdout.strip()[:48000]
 
 
+def parse_selection(value, options, minimum, maximum):
+    picked = list(dict.fromkeys(part.strip() for part in value.split(",") if part.strip()))
+    if minimum <= len(picked) <= maximum and all(key in options for key in picked):
+        return picked
+    raise ValueError(f"Select {minimum} to {maximum} of the listed options.")
+
+
+def choose_many(label, options, *, defaults=(), minimum=1, maximum=None):
+    choices = {str(i): key for i, (key, _, _) in enumerate(options, 1)}
+    for (number, _), (_, title, detail) in zip(choices.items(), options):
+        console.print(_menu_cell(number, title, detail))
+    default = ",".join(number for number, key in choices.items() if key in defaults)
+    while True:
+        value = Prompt.ask(f"{label} (comma-separated numbers)", default=default)
+        try:
+            return [choices[number] for number in parse_selection(value, choices, minimum, maximum or len(choices))]
+        except ValueError as error:
+            console.print(Text(str(error), style=BAD_C))
+
+
+def _custom_benchmark_cases():
+    directions = [("both", "Direct and Reverse", ""), ("reverse", "Reverse Only", ""), ("direct", "Direct Only", "")]
+    _print_cli_options("CUSTOM BENCHMARK · DIRECTION", directions)
+    direction = Prompt.ask("Custom benchmark direction", choices=[item[0] for item in directions], default="both")
+    cases = [case for case in MATRIX_BENCH_CASES if direction in ("both", case[2])]
+    cores = list(dict.fromkeys(engine for engine, _, _ in cases))
+    if direction == "both":
+        cores.append("ctunnel")
+    selected = choose_many("Select benchmark cores", [(key, key, "Native Direct and Reverse suite" if key == "ctunnel" else "")
+                                                      for key in cores], defaults=("backhaul", "brokennode"))
+    candidates = [case for case in cases if case[0] in selected]
+    if candidates:
+        modes = [("all","All matching transports",""),("choose","Choose transports","")]
+        _print_cli_options("CUSTOM BENCHMARK · TRANSPORTS", modes)
+        if Prompt.ask("Custom benchmark transports", choices=["all","choose"], default="all") == "choose":
+            candidates = choose_many("Select benchmark transports",
+                                     [(case, f"{case[0]} / {case[1]}", case[2]) for case in candidates])
+    return candidates, "ctunnel" in selected
+
+
 def benchmark_menu():
     render_header()
     console.print(Rule(_section_title("SMART BENCHMARK"), style=DIVIDER, align="left"))
@@ -4023,12 +4077,7 @@ def benchmark_menu():
             bench_cases = [x for x in MATRIX_BENCH_CASES if x[2] == "direct"]
         elif mode_c == "5":
             mode_name = "custom"
-            picks = Prompt.ask("Enter cores (brokennode,dagger,backhaul,paqet,kerov-udp,icmp,ctunnel)", default="backhaul,brokennode")
-            wanted = {x.strip().lower() for x in picks.split(",")}
-            run_ctunnel_bench = "ctunnel" in wanted
-            bench_cases = [x for x in MATRIX_BENCH_CASES if x[0] in wanted]
-            if not bench_cases and not run_ctunnel_bench:
-                bench_cases = list(MATRIX_BENCH_CASES)
+            bench_cases, run_ctunnel_bench = _custom_benchmark_cases()
         elif mode_c == "6":
             mode_name = "ctunnel"
             bench_cases = []
@@ -4047,7 +4096,8 @@ def benchmark_menu():
             carriers = [x.strip().lower() for x in carriers_raw.split(",") if x.strip().lower() in ("udp", "tcp", "icmp", "gre")]
             if w1 and w2 and carriers:
                 spoof_opts = {"w1": _added_ipv4(w1), "w2": _added_ipv4(w2)}
-                directions = ("reverse", "direct") if mode_c in ("2", "5") else (mode_name,)
+                directions = (tuple(dict.fromkeys(case[2] for case in bench_cases if case[0] == "brokennode"))
+                              if mode_c == "5" else ("reverse", "direct") if mode_c == "2" else (mode_name,))
                 for direction in directions:
                     for carrier in dict.fromkeys(carriers):
                         bench_cases.append(("brokennode", f"spoof/{carrier}", direction))

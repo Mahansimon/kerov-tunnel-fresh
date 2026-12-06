@@ -44,6 +44,9 @@ class Journal:
         global reported_failure
         for line in value.splitlines():
             if line.strip():
+                if line.strip().startswith("Exit service 127.0.0.1:"):
+                    emit("notice", text=line.strip()[:400])
+                    continue
                 error = any(phrase in line for phrase in ("Deployment failed:", "Sync setup failed:", "Invalid sync link:",
                                                          "Invalid test link:", "Benchmark failed:", "Timed out waiting"))
                 reported_failure |= error
@@ -53,20 +56,27 @@ class Journal:
         pass
 
 
-def question(label, *, default=None, choices=None, kind="text", sensitive=False, aliases=None):
+def question(label, *, default=None, choices=None, kind="text", sensitive=False, aliases=None, minimum=1, maximum=None):
     global choices_for_prompt
     known = {str(key): title for key, title in (aliases or choices_for_prompt)}
     choices_for_prompt = []
     while True:
         emit("prompt", label=plain(label), default="" if sensitive else default,
              has_default=default is not None, choices=[{"id": str(key), "title": known.get(str(key), str(key))}
-                                                      for key in (choices or ())], kind=kind, sensitive=sensitive)
+                                                      for key in (choices or ())], kind=kind, sensitive=sensitive,
+             minimum=minimum, maximum=maximum)
         raw = sys.stdin.readline(400_000)
         if not raw:
             raise EOFError
         value = json.loads(raw).strip()
         if not value and default is not None:
             value = str(default)
+        if kind == "multi":
+            try:
+                return kerov.parse_selection(value, choices, minimum, maximum)
+            except ValueError as error:
+                emit("log", text=str(error))
+                continue
         if choices and value not in tuple(str(option) for option in choices):
             emit("log", text="Select one of the listed options.")
             continue
@@ -129,6 +139,16 @@ def menu_options(title, options):
 
 def select_transport(label, options, default):
     return question(label, default=default, choices=options)
+
+
+def choose_many(label, options, *, defaults=(), minimum=1, maximum=None):
+    numbered = [(str(i), key, title, detail) for i, (key, title, detail) in enumerate(options, 1)]
+    menu_options(label, [(number, title, detail) for number, _, title, detail in numbered])
+    picked = question(label, default=",".join(number for number, key, _, _ in numbered if key in defaults),
+                      choices=[number for number, _, _, _ in numbered], kind="multi", minimum=minimum,
+                      maximum=maximum or len(numbered))
+    keys = {number:key for number, key, _, _ in numbered}
+    return [keys[number] for number in picked]
 
 
 def show_link(title, link, hint):
@@ -350,6 +370,7 @@ def main(flow, measurement=None):
     kerov.pause = lambda: None
     kerov._print_cli_options = menu_options
     kerov._select_transport = select_transport
+    kerov.choose_many = choose_many
     kerov.print_copyable_link = show_link
     kerov.read_sync_link = read_link
     kerov.decode_link = safe_link

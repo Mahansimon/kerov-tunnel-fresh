@@ -1145,3 +1145,10 @@ dialog.modal::backdrop { backdrop-filter:none;background:#050505ab }
 .balance-auto-tools { grid-template-columns:repeat(2,minmax(0,1fr)); margin-bottom:12px }
 #balance-workflow:not(:empty) { margin-bottom:14px }
 @media(max-width:620px) { .balance-auto-tools { grid-template-columns:1fr } }
+
+.wizard-fieldset { border:0;padding:0;margin:0;min-width:0 }
+.wizard-fieldset legend { font-weight:700;margin-bottom:10px }
+.wizard-choice-grid .wizard-choice { display:flex;align-items:flex-start;gap:9px;min-height:44px;cursor:pointer }
+.wizard-choice input[type=radio],.wizard-choice input[type=checkbox] { width:16px;height:16px;min-height:0;margin:2px 0 0;flex:none }
+.wizard-choice:has(input:checked) { border-color:var(--primary);background:var(--surface-3,var(--surface-2)) }
+.wizard-choice:focus-within { outline:2px solid currentColor;outline-offset:2px }

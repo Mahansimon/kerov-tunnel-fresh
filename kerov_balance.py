@@ -332,9 +332,21 @@ class Responder:
         await writer.drain()
 
 
+class ForwardRefused(ConnectionRefusedError):
+    def __init__(self, stage):
+        self.stage = stage
+
+
+async def connect_forward(port, stage):
+    try:
+        return await asyncio.open_connection(LOOPBACK, port)
+    except ConnectionRefusedError as error:
+        raise ForwardRefused(stage) from error
+
+
 async def probe_path(route, key, speed):
     started = time.monotonic()
-    reader, writer = await asyncio.open_connection(LOOPBACK, route.probe_port)
+    reader, writer = await connect_forward(route.probe_port, "probe_refused")
     try:
         nonce = await reader.readexactly(16)
         rtt = (time.monotonic() - started) * 1000
@@ -350,7 +362,7 @@ async def probe_path(route, key, speed):
     finally:
         await close(writer)
     if not speed:
-        _, service = await asyncio.open_connection(LOOPBACK, route.traffic)
+        _, service = await connect_forward(route.traffic, "traffic_refused")
         await close(service)
     return rtt, mbps
 
@@ -382,8 +394,8 @@ class Route:
             self.failures += 1
             if isinstance(error, asyncio.TimeoutError):
                 self.reason = "timeout"
-            elif isinstance(error, ConnectionRefusedError):
-                self.reason = "refused"
+            elif isinstance(error, ForwardRefused):
+                self.reason = error.stage
             else:
                 self.reason = "incomplete"
             if self.failures >= 2:

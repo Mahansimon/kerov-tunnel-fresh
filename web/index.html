@@ -24,7 +24,7 @@
   <div id="panel" class="layout" hidden>
     <div class="workspace">
       <header class="topbar">
-        <a class="brand" href="#" data-page="overview"><span class="brand-mark" aria-hidden="true">⌁</span><strong>Kerov</strong><small>v2.3.24</small></a>
+        <a class="brand" href="#" data-page="overview"><span class="brand-mark" aria-hidden="true">⌁</span><strong>Kerov</strong><small>v2.3.25</small></a>
         <nav class="panel-nav" aria-label="Panel navigation" data-aria="panelNav">
           <button type="button" class="nav-item" data-page="overview" data-text="overview">Overview</button>
           <button type="button" class="nav-item" data-page="tunnels" data-text="tunnels">Tunnels</button>
@@ -166,7 +166,13 @@
             <div id="balance-status" aria-live="polite"></div>
             <form id="balance-policy">
               <div class="balance-policy-grid">
-                <label><span data-text="balStrategy">Strategy</span><select name="strategy"><option value="balanced" data-text="balWeighted">Weighted Balance</option><option value="best" data-text="balBest">Best Path</option></select></label>
+                <fieldset class="wizard-fieldset">
+                  <legend data-text="balStrategy">Strategy</legend>
+                  <div class="choice-grid wizard-choice-grid">
+                    <label class="choice wizard-choice"><input type="radio" name="strategy" value="balanced" checked><span data-text="balWeighted">Weighted Balance</span></label>
+                    <label class="choice wizard-choice"><input type="radio" name="strategy" value="best"><span data-text="balBest">Best Path</span></label>
+                  </div>
+                </fieldset>
                 <label><span data-text="balCheckInterval">Health check interval (s)</span><input name="checkInterval" type="number" value="5" min="2" max="60" required></label>
                 <label><span data-text="balSpeedInterval">Speed sample interval (s)</span><input name="speedInterval" type="number" value="180" min="30" max="1800" required></label>
                 <label><span data-text="balMargin">Best Path improvement (%)</span><input name="switchMargin" type="number" value="15" min="0" max="100" required></label>
