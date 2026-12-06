@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Kerov Tunnel v2.3.15 — Multi-Core Tunnel Manager & Smart Benchmark CLI
+Kerov Tunnel v2.3.20 — Multi-Core Tunnel Manager & Smart Benchmark CLI
 Engines:
   [Reverse] BrokenNode (12 transports incl. ip-spoofing)
             DaggerConnect v4.3.1 (13 transports)
@@ -17,6 +17,7 @@ import hashlib
 import hmac
 import ipaddress
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
 from datetime import datetime
 import json
@@ -380,7 +381,7 @@ def _sample_net_mbps(interval: float = 0.25):
 
 
 UI_MAX_W = 112
-KEROV_VERSION = "v2.3.15"
+KEROV_VERSION = "v2.3.20"
 if console.color_system in ("256", "truecolor"):
     ACCENT, DIVIDER = "#ff7861", "#785a50"
     CREAM, MUTED = "#f3eee7", "#b5ada4"
@@ -2285,6 +2286,7 @@ BENCH_PEER_WAIT = 300
 BENCH_CONTROL_TIMEOUT = 300
 BENCH_IO_TIMEOUT = 25
 BENCH_TRANSFER_LIMIT = 100
+TIMED_BLOCK = 4 * BENCH_CHUNK
 
 
 def _bench_transfer_timeout(conn, deadline):
@@ -2313,10 +2315,10 @@ def _bench_request(conn, command, key):
         conn.sendall(command + nonce + digest)
 
 
-def _handle_bench_echo(conn, key=None):
+def _handle_bench_echo(conn, key=None, *, timed_stop=None):
     with conn:
         try:
-            conn.settimeout(BENCH_IO_TIMEOUT)
+            conn.settimeout(4 if timed_stop is not None else BENCH_IO_TIMEOUT)
             command = _bench_read_exact(conn, 4)
             if key is not None:
                 nonce = _bench_read_exact(conn, 16)
@@ -2326,6 +2328,14 @@ def _handle_bench_echo(conn, key=None):
             deadline = time.monotonic() + BENCH_TRANSFER_LIMIT
             if command == b"PING":
                 conn.sendall(b"PONG")
+            elif timed_stop is not None and key is not None and command == b"TDWN":
+                conn.sendall(secrets.token_bytes(TIMED_BLOCK))
+            elif timed_stop is not None and key is not None and command == b"TUPL":
+                _bench_read_exact(conn, TIMED_BLOCK)
+                conn.sendall(b"DONE")
+            elif timed_stop is not None and key is not None and command == b"STOP":
+                timed_stop.set()
+                conn.sendall(b"DONE")
             elif command == b"BULK":
                 chunk = b"K" * BENCH_CHUNK
                 for _ in range(BENCH_PAYLOAD_SIZE // BENCH_CHUNK):
@@ -2356,11 +2366,7 @@ def _start_echo_sink(port: int, stop_ev: threading.Event):
                 continue
 
 
-def _probe_local_port(port: int, *, dial=None, key=None, on_progress=None, on_echo_error=None):
-    if dial is None:
-        def dial(timeout):
-            return socket.create_connection(("127.0.0.1", port), timeout=timeout)
-
+def _measure_echo(dial, key, on_progress=None, on_echo_error=None):
     rtts = []
     lost = 0
     if on_progress:
@@ -2380,8 +2386,109 @@ def _probe_local_port(port: int, *, dial=None, key=None, on_progress=None, on_ec
         if on_progress:
             on_progress("ECHO", len(rtts))
         if lost >= 2 and not rtts:
-            return None
+            break
         time.sleep(0.08)
+    return rtts, lost
+
+
+def speed_measurement(data):
+    if not isinstance(data, dict) or set(data) - {"mode", "duration", "streams"}:
+        raise ValueError("Invalid throughput settings.")
+    if data.get("mode") == "classic":
+        return None
+    duration = data.get("duration", 10)
+    streams = data.get("streams", 8)
+    if (data.get("mode", "timed") != "timed" or type(duration) is not int or not 5 <= duration <= 30
+            or type(streams) is not int or not 1 <= streams <= 32):
+        raise ValueError("Select 5–30 seconds and 1–32 connections.")
+    return duration, streams
+
+
+def _timed_benchmark_phase(dial, key, phase, seconds, streams, on_speed):
+    command = b"TDWN" if phase == "DOWNLOAD" else b"TUPL"
+    started = time.monotonic()
+    stop_at = started + seconds
+    warm_until = started + min(3, seconds / 4)
+    mutex = threading.Lock()
+    total = observed = 0
+    payload = secrets.token_bytes(TIMED_BLOCK) if command == b"TUPL" else None
+
+    def transfer():
+        nonlocal total, observed
+        while (remaining := stop_at - time.monotonic()) > 0.02:
+            block_started = time.monotonic()
+            try:
+                with dial(min(3, remaining)) as conn:
+                    _bench_transfer_timeout(conn, stop_at)
+                    _bench_request(conn, command, key)
+                    if payload is None:
+                        _bench_read_exact(conn, TIMED_BLOCK)
+                    else:
+                        conn.sendall(payload)
+                        _bench_transfer_timeout(conn, stop_at)
+                        if _bench_read_exact(conn, 4) != b"DONE":
+                            raise OSError("Unacknowledged upload block.")
+                now = time.monotonic()
+                if now <= stop_at:
+                    with mutex:
+                        observed += TIMED_BLOCK
+                        if block_started >= warm_until:
+                            total += TIMED_BLOCK
+            except (OSError, EOFError):
+                if time.monotonic() >= stop_at:
+                    break
+                time.sleep(0.08)
+
+    with ThreadPoolExecutor(max_workers=streams) as pool:
+        transfers = [pool.submit(transfer) for _ in range(streams)]
+        previous, last = 0, started
+        while (remaining := stop_at - time.monotonic()) > 0:
+            time.sleep(min(0.4, remaining))
+            now = time.monotonic()
+            with mutex:
+                sample = observed
+            if on_speed is not None:
+                on_speed(phase, 8e-6 * (sample - previous) / max(0.001, now - last),
+                         min(1, (now - started) / seconds), now < warm_until)
+            previous, last = sample, now
+        for future in transfers:
+            future.result()
+    return 8e-6 * total / (stop_at - warm_until) if total else None
+
+
+def _probe_timed(dial, key, measurement, *, on_progress=None, on_speed=None, on_echo_error=None):
+    duration, streams = measurement
+    try:
+        rtts, lost = _measure_echo(dial, key, on_progress, on_echo_error)
+        if not rtts:
+            return None
+        if on_progress:
+            on_progress("DOWNLOAD", len(rtts))
+        down = _timed_benchmark_phase(dial, key, "DOWNLOAD", duration, streams, on_speed)
+        if on_progress:
+            on_progress("UPLOAD", len(rtts), down)
+        up = _timed_benchmark_phase(dial, key, "UPLOAD", duration, streams, on_speed)
+        return {"rtt": statistics.mean(rtts), "jitter": statistics.stdev(rtts) if len(rtts) > 1 else 0,
+                "loss": lost * 20.0, "mbps": down or 0, "ul_mbps": up or 0,
+                "duration": duration, "streams": streams,
+                **({"reason": "Timed data transfer did not complete in both directions."} if down is None or up is None else {})}
+    finally:
+        try:
+            with dial(2) as conn:
+                _bench_request(conn, b"STOP", key)
+                _bench_read_exact(conn, 4)
+        except (OSError, EOFError):
+            pass
+
+
+def _probe_local_port(port: int, *, dial=None, key=None, on_progress=None, on_echo_error=None, on_speed=None):
+    if dial is None:
+        def dial(timeout):
+            return socket.create_connection(("127.0.0.1", port), timeout=timeout)
+
+    rtts, lost = _measure_echo(dial, key, on_progress, on_echo_error)
+    if not rtts:
+        return None
 
     dl_mbps = 0.0
     ul_mbps = 0.0
@@ -2396,9 +2503,18 @@ def _probe_local_port(port: int, *, dial=None, key=None, on_progress=None, on_ec
                 _bench_transfer_timeout(conn, deadline)
                 _bench_request(conn, command, key)
                 if command == b"BULK":
-                    for _ in range(BENCH_PAYLOAD_SIZE // BENCH_CHUNK):
+                    last_sample = time.perf_counter()
+                    last_bytes = 0
+                    for offset in range(BENCH_CHUNK, BENCH_PAYLOAD_SIZE + 1, BENCH_CHUNK):
                         _bench_transfer_timeout(conn, deadline)
                         _bench_read_exact(conn, BENCH_CHUNK)
+                        if on_speed is not None:
+                            sampled = time.perf_counter()
+                            elapsed = sampled - last_sample
+                            if elapsed >= 0.25 or offset == BENCH_PAYLOAD_SIZE:
+                                mbps = (offset - last_bytes) * 8 / (max(0.001, elapsed) * 1_000_000)
+                                on_speed(phase, mbps, offset / BENCH_PAYLOAD_SIZE)
+                                last_bytes, last_sample = offset, sampled
                 else:
                     payload = b"U" * BENCH_CHUNK
                     for _ in range(BENCH_PAYLOAD_SIZE // BENCH_CHUNK):
@@ -2412,6 +2528,8 @@ def _probe_local_port(port: int, *, dial=None, key=None, on_progress=None, on_ec
                 dl_mbps = rate
             else:
                 ul_mbps = rate
+                if on_speed is not None:
+                    on_speed(phase, rate, 1)
         except (OSError, EOFError):
             continue
 
@@ -2932,9 +3050,13 @@ def _serve_managed_benchmark(cfg):
         if cfg.get("echo_iface"):
             _bind_bench_device(server, cfg["echo_iface"])
         server.bind((str(address), port))
-        server.listen(8)
+        timed = cfg.get("timed") is True
+        server.listen(64 if timed else 8)
         console.print(f"[green]Peer echo ready on {address}:{port}.[/] Waiting up to 5 minutes.")
         deadline = time.monotonic() + BENCH_PEER_WAIT
+        if timed:
+            _serve_timed_echo(server, key, deadline)
+            return
         while (remaining := deadline - time.monotonic()) > 0:
             server.settimeout(remaining)
             try:
@@ -2945,6 +3067,31 @@ def _serve_managed_benchmark(cfg):
                 console.print("[green]Benchmark traffic complete. Results are on the probing server.[/]")
                 return
         console.print("[yellow]Peer echo session expired.[/]")
+
+
+def _serve_timed_echo(server, key, deadline):
+    stop = threading.Event()
+    slots = threading.BoundedSemaphore(36)
+
+    def serve(conn):
+        try:
+            _handle_bench_echo(conn, key, timed_stop=stop)
+        finally:
+            slots.release()
+
+    server.settimeout(0.25)
+    with ThreadPoolExecutor(max_workers=36) as pool:
+        while not stop.is_set() and time.monotonic() < deadline:
+            try:
+                conn, _ = server.accept()
+            except socket.timeout:
+                continue
+            if slots.acquire(blocking=False):
+                pool.submit(serve, conn)
+            else:
+                conn.close()
+    console.print("[green]Benchmark traffic complete.[/]" if stop.is_set()
+                  else "[yellow]Peer echo session expired.[/]")
 
 
 ADDED_BENCH_CASES = [("icmp", "icmp", "direct")]
@@ -3644,16 +3791,28 @@ def _render_bench_results(results, title="BENCHMARK RESULTS"):
         console.print(Text(f"{count} case(s) · {reason}", style=MUTED))
 
 
-def _benchmark_managed_tunnel():
-    tunnels = [item for item in list_tunnels() if item["status"] == "active"
-               and (item["engine"] in (*ADDED_ENGINES, "ctunnel")
-                    or (item["engine"] == "dagger" and item["transport"] == "tun"))]
+def _managed_bench_eligible(tunnel):
+    if tunnel["status"] != "active":
+        return False
+    engine = tunnel["engine"]
+    if engine == "icmp":
+        return tunnel["role"] == "client"
+    if engine == "ctunnel":
+        return tunnel["transport"] not in CTUNNEL_L4 or tunnel["role"] == "iran"
+    return engine == "dagger" and tunnel["transport"] == "tun"
+
+
+def _benchmark_managed_tunnel(measurement=None):
+    tunnels = [item for item in list_tunnels() if _managed_bench_eligible(item)]
     if not tunnels:
         console.print("[yellow]Start a Dagger TUN, ICMP or C-Tunnel instance first.[/]")
         pause()
         return
-    for number, tunnel in enumerate(tunnels, 1):
-        console.print(Text(f"  {number}. {tunnel['name']} · {tunnel['engine']} / {tunnel['transport']} ({tunnel['role']})"))
+    if options := getattr(console, "benchmark_choices", None):
+        options(tunnels)
+    else:
+        for number, tunnel in enumerate(tunnels, 1):
+            console.print(Text(f"  {number}. {tunnel['name']} · {tunnel['engine']} / {tunnel['transport']} ({tunnel['role']})"))
     choices = [str(i) for i in range(len(tunnels) + 1)]
     selection = Prompt.ask("Select running tunnel (0 = Back)", choices=choices, default="0")
     if selection == "0":
@@ -3670,6 +3829,8 @@ def _benchmark_managed_tunnel():
         address, port, dial = _managed_bench_path(tunnel, cfg, dagger_tun=dagger_tun)
         key = secrets.token_hex(32)
         payload = {"kind": "managed", "echo_ip": address, "echo_port": port, "secret": key}
+        if measurement is not None:
+            payload["timed"] = True
         if dagger_tun is not None:
             payload["echo_iface"] = dagger_tun["name"]
         link = encode_link("kerov-test", payload)
@@ -3680,9 +3841,12 @@ def _benchmark_managed_tunnel():
         case = (tunnel["engine"], transport, tunnel["direction"])
         echo_errors = []
         with BenchmarkBoard(f"MANAGED TEST · {tunnel['name']}", [case]) as board:
-            metrics = _probe_local_port(port, dial=dial, key=bytes.fromhex(key),
-                                        on_progress=lambda *event: board.probe(0, *event),
-                                        on_echo_error=echo_errors.append)
+            hooks = dict(on_progress=lambda *event: board.probe(0, *event),
+                         on_echo_error=echo_errors.append, on_speed=getattr(board, "speed", None))
+            if measurement is None:
+                metrics = _probe_local_port(port, dial=dial, key=bytes.fromhex(key), **hooks)
+            else:
+                metrics = _probe_timed(dial, bytes.fromhex(key), measurement, **hooks)
             board.mark(0, _bench_outcome(metrics) if metrics else "NO ECHO", **(metrics or {}))
         if metrics is None:
             console.print("[red]No authenticated echo response from the peer listener.[/]")
@@ -3931,7 +4095,7 @@ def benchmark_menu():
             auth_expected += " MX1"
         if test_payload.get("kerov_udp_matrix"):
             if hmac.compare_digest(auth_line, auth_expected):
-                console.print("[red]Update Foreign to Kerov v2.3.15 for the real WireGuard benchmark.[/]")
+                console.print("[red]Update Foreign to Kerov v2.3.14 or later for the real WireGuard benchmark.[/]")
                 conn.close()
                 pause()
                 return
@@ -4596,6 +4760,8 @@ def uninstall_kerov():
     if (SYSTEMD_DIR / "kerov-web.service").exists():
         from kerov_web import remove_panel
         remove_panel()
+    from kerov_balance import remove_services
+    remove_services()
     for t in list_tunnels(include_retired=True):
         _cleanup_tunnel(t)
     run_cmd(["systemctl", "daemon-reload"])
@@ -4618,6 +4784,110 @@ def uninstall_kerov():
 # ==============================================================================
 #  MAIN MENU LOOP
 # ==============================================================================
+
+def load_balancing_menu():
+    import kerov_balance
+
+    _print_cli_options("TCP LOAD BALANCING", (
+        ("1", "View group status", "Latency, sample speed and successful checks"),
+        ("2", "Start balancing", "Select local TCP tunnel forwards"),
+        ("3", "Stop balancing", ""),
+        ("4", "Start exit probe responder", "Loopback only"),
+        ("5", "Stop exit probe responder", ""),
+        ("6", "Generate probe key", "Use the same key at entry and exit"),
+        ("7", "Change strategy and probe settings", "Apply without restarting"),
+        ("8", "Drain or resume a path", "Keep current connections"),
+    ))
+    action = Prompt.ask("Select", choices=["0", "1", "2", "3", "4", "5", "6", "7", "8"], default="0")
+    if action == "0":
+        return
+    try:
+        if action == "1":
+            view = kerov_balance.overview(include_catalog=False)
+            console.print(Text(f"Group: {'running' if view['active'] else 'stopped'} · "
+                               f"Exit probe: {'running' if view['probeActive'] else 'stopped'}"))
+            console.print(Text(
+                f"Strategy: {view['appliedStrategy'] or view['policy']['strategy']} · "
+                f"Preferred: {view['preferred'] or '—'} · Rejected connections: {view['rejected']}"
+            ))
+            for route in view["routes"]:
+                status = "draining" if route.get("draining") else route.get("reason", "unavailable")
+                console.print(Text(
+                    f"{route['name']} · {status} · {route['latency']} ms · {route['speed']} Mbps · "
+                    f"{route['success']}% · score {route.get('score', '—')} · "
+                    f"{route['active']} active / {route['total']} total"
+                ))
+        elif action == "6":
+            console.print(Text(secrets.token_hex(32)))
+        elif action == "7":
+            view = kerov_balance.overview(include_catalog=False)
+            if not view["active"]:
+                raise ValueError("Start a balancing group first.")
+            kerov_balance.change({"mode": "entry", "action": "policy",
+                                  "policy": _balance_policy_prompt(view["policy"])})
+            console.print("Routing policy updated.")
+        elif action == "8":
+            view = kerov_balance.overview(include_catalog=False)
+            if not view["active"] or not view["configured"]:
+                raise ValueError("Start a balancing group first.")
+            rows = view["configured"]
+            for index, row in enumerate(rows, 1):
+                state = "draining" if row.get("draining") else "enabled"
+                console.print(Text(f"{index}. {row['name']} · {state}"))
+            choice = Prompt.ask("Select path", choices=[str(i) for i in range(1, len(rows) + 1)])
+            row = rows[int(choice) - 1]
+            kerov_balance.change({"mode": "entry", "action": "drain", "route": row["name"],
+                                  "drain": not row.get("draining", False)})
+            console.print("Path updated.")
+        elif action in {"3", "5"}:
+            kerov_balance.change({"mode": "entry" if action == "3" else "probe", "action": "stop"})
+            console.print("Service stopped.")
+        elif action == "4":
+            kerov_balance.change({"mode": "probe", "action": "start",
+                                  "port": IntPrompt.ask("Exit loopback probe port", default=29500),
+                                  "key": Prompt.ask("Shared probe key", password=True)})
+            console.print("Exit probe responder started.")
+        else:
+            _start_balancing_group(kerov_balance)
+    except (ValueError, KeyError, OSError, RuntimeError, subprocess.TimeoutExpired) as error:
+        console.print(Text(str(error), style=BAD_C))
+    pause()
+
+
+def _balance_policy_prompt(previous):
+    return {
+        "strategy": Prompt.ask("Policy (balanced = weighted, best = best path)",
+                               choices=["balanced", "best"], default=previous["strategy"]),
+        "checkInterval": IntPrompt.ask("Health check interval (seconds)", default=previous["checkInterval"]),
+        "speedInterval": IntPrompt.ask("Speed sample interval (seconds)", default=previous["speedInterval"]),
+        "switchMargin": IntPrompt.ask("Best Path improvement margin (%)", default=previous["switchMargin"]),
+        "switchChecks": IntPrompt.ask("Best Path consecutive better checks", default=previous["switchChecks"]),
+    }
+
+
+def _start_balancing_group(balance):
+    options = balance.catalog()
+    if len(options) < 2:
+        raise ValueError("Set up at least two supported tunnels with TCP port mappings on this server.")
+    for i, row in enumerate(options, 1):
+        maps = ", ".join(f"{m['bind']} → {m['target']}" for m in row["ports"])
+        console.print(Text(f"{i}. {row['name']} · {row['engine']}/{row['transport']} · {maps}"))
+    picks = Prompt.ask("Select tunnel numbers separated by commas").split(",")
+    routes = []
+    for pick in picks:
+        index = int(pick.strip())
+        if not 1 <= index <= len(options):
+            raise ValueError("Select tunnel numbers from the list.")
+        routes.append({"name": options[index - 1]["name"],
+                       "traffic": IntPrompt.ask(f"User traffic mapping for {options[index - 1]['name']}"),
+                       "probe": IntPrompt.ask(f"Probe mapping for {options[index - 1]['name']}")})
+    policy = _balance_policy_prompt(balance.DEFAULT_POLICY)
+    balance.change({"mode": "entry", "action": "start", "routes": routes, "policy": policy,
+                    "address": Prompt.ask("Public IPv4 bind address", default="0.0.0.0"),
+                    "port": IntPrompt.ask("Public TCP port", default=2053),
+                    "key": Prompt.ask("Shared probe key", password=True)})
+    console.print("Load balancing started. View group status to see the preflight results.")
+
 
 def update_menu():
     _print_cli_options("UPDATE KEROV", ())
@@ -4649,6 +4919,7 @@ MAIN_MENU_RIGHT = (
     ("08", "Uninstall", ""),
     ("09", "Web Panel", "Install, stop or remove the HTTPS panel"),
     ("10", "Update Kerov", "Get the latest version from GitHub"),
+    ("11", "Load Balancing", "Optional adaptive TCP distribution"),
 )
 
 
@@ -4747,7 +5018,7 @@ def main():
         "5": "5", "w": "5",
         "6": "6", "t": "6",
         "7": "7", "s": "7",
-        "8": "8", "9": "9", "10": "10",
+        "8": "8", "9": "9", "10": "10", "11": "11",
         "0": "0", "q": "0",
     }
     actions = {
@@ -4761,6 +5032,7 @@ def main():
         "8": uninstall_kerov,
         "9": _web_panel_menu,
         "10": update_menu,
+        "11": load_balancing_menu,
     }
 
     while True:

@@ -1,4 +1,4 @@
-# Kerov Tunnel v2.3.15
+# Kerov Tunnel v2.3.20
 
 Multi-core tunnel manager & smart benchmark CLI for Ubuntu 22.04+ (amd64 / arm64).
 
@@ -15,6 +15,87 @@ Multi-core tunnel manager & smart benchmark CLI for Ubuntu 22.04+ (amd64 / arm64
 - Kerov-UDP — udp2raw FakeTCP + WireGuard
 - ICMP Tunnel — IPv4 ICMP with a local SOCKS5 listener (amd64, separate core)
 - C-Tunnel — native direct transports
+
+## Web panel appearance
+
+The panel uses a charcoal and orange interface inspired by the
+[MIT-licensed NeoTunnel panel](https://github.com/neoauroraproject/neotunnel).
+Vazirmatn and Unbounded are bundled for offline use. The top bar switches the
+language, light or dark theme, and live monitoring. The overview shows measured
+interface traffic for the paths displayed. The Statistics page charts up to
+two minutes of samples collected while the panel is open.
+
+Create Tunnel opens a wizard over the current page. For an Iran-side
+configuration it separates destination, protocol, security and ports, then
+forwarding and creation. The foreign role imports a Kerov sync link.
+Tunnel cards expand a detail panel below the list. The panel displays
+measured download, upload and observed traffic for today, this month and
+the tracking lifetime when a dedicated interface or C-Tunnel counter is
+available. Traffic is collected while the panel service runs and preserved
+across normal restarts. A peer ping is an on-demand diagnostic.
+The Speed Test page uses the Kerov managed test and peer agent. Timed mode
+runs for 5–30 seconds per direction with 1–32 concurrent TCP connections.
+It excludes a warm-up of up to three seconds, samples both directions and
+counts upload blocks after the peer acknowledges them. Timed mode needs
+v2.3.20 on both ends. Classic mode retains the fixed-size protocol for older
+peers. The comparison wizard guides the existing Kerov benchmark and ranks
+successful download results with separate download and upload bars.
+
+## Optional adaptive TCP load balancing
+
+Open **11 Load Balancing** in the CLI or **Load balancing** in the web panel.
+The web wizard separates the listener, member tunnels, strategy and preflight.
+It verifies the selected TCP forwards and peer probe before offering to
+activate the group.
+Single tunnels are managed as usual when the balancer is off. Set up Kerov
+v2.3.20 on the entry and destination servers. Use two or more supported
+managed tunnels with TCP port forwards on the entry server. This covers
+BrokenNode, Dagger and Backhaul in reverse port-forward mode, paqet-plus
+forward mode and C-Tunnel Layer 4 forwarding.
+
+1. On the destination, generate and copy a shared probe key. Start the exit
+   probe responder on an unused port, such as TCP 29500. It listens on
+   `127.0.0.1`. Repeat at each destination using the same port and key if
+   the tunnels terminate on different hosts.
+2. On the entry, give each tunnel two distinct TCP forwards. For example,
+   tunnel A has `31001 → 2053` and `32001 → 29500`. Tunnel B has
+   `31002 → 2053` and `32002 → 29500`. Port 2053 on the destination is
+   your own service. Use your firewall to restrict these internal entry
+   forwards to local traffic if the tunnel engine listens on all interfaces.
+3. In the entry's load balancing screen, select both tunnels and specify the
+   corresponding user and test forwards. Set the public TCP port, for example
+   2053, and paste the probe key. The public port must be free on the entry
+   server and separate from the individual tunnel forwards.
+4. Choose **Weighted Balance** to share new connections between healthy
+   paths, or **Best Path** to send them to the highest scoring eligible path.
+   Start the group. Every path is tested end to end before it accepts traffic.
+5. The default health and latency check runs every 5 seconds and the 256 KiB
+   download sample runs every 180 seconds per path. You can tune both
+   intervals. A failed speed sample clears the speed reading and does not
+   by itself remove a path.
+6. In Best Path mode, the active route is replaced immediately on confirmed
+   failure. When both paths are healthy, the challenger must score at least
+   15% higher for 3 consecutive health checks by default. You can tune both
+   thresholds. Weighted Balance spreads new connections while giving stronger
+   paths a larger share.
+7. Change the policy live using **7 Change strategy and probe settings**, or
+   the policy form in the web panel. Use **8 Drain or resume a path** to stop
+   sending new connections to a tunnel during maintenance. Connections
+   already open on a drained path can finish normally. If a carrier goes
+   down, sessions already going through it must reconnect.
+
+Status shows the preferred path, sampled speed, latency, success rate, score,
+current connections, transferred bytes and reasons for failed checks. Counters
+start over when the balancer service restarts.
+
+If the v2.3.16 balancer was running during a package update, restart it once
+with `sudo systemctl restart kerov-balance` when you can interrupt its TCP
+connections. Existing policy and port settings are preserved. The probe
+responder wire protocol is compatible with v2.3.16.
+
+Stopping the group stops its public listener and its proxied connections.
+It does not stop or change the underlying Kerov tunnel instances. Configure
+UDP, TUN-only and SOCKS-only tunnels separately.
 
 ## Update from the CLI
 
@@ -40,8 +121,8 @@ update the CLI and install the bundled cores without downloading packages or
 restarting existing tunnels.
 
 ```bash
-unzip Kerov-Tunnel-v2.3.15-Slim.zip -d kerov-v2.3.15
-cd kerov-v2.3.15/kerov-tunnel
+unzip Kerov-Tunnel-v2.3.20-Panel.zip -d kerov-v2.3.20
+cd kerov-v2.3.20/kerov-tunnel
 sudo bash kerov-install.sh --offline
 sudo kerov
 ```

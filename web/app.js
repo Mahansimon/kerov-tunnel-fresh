@@ -122,13 +122,15 @@ const persianPrompts = new Map(Object.entries({
 }));
 
 const $ = id => document.getElementById(id);
-const state = {lang: localStorage.getItem("kerov-language") === "fa" ? "fa" : "en", page:"overview", samples:[], range:120,
-  snapshot:{metrics:{},tunnels:[]}, tunnelSeries:new Map(), history:[], cores:{}, job:null, tunnel:null, status:"loading", tableKey:""};
+const state = {lang: localStorage.getItem("kerov-language") === "en" ? "en" : "fa", live:true, page:"overview", samples:[], range:120,
+  snapshot:{metrics:{},tunnels:[]}, tunnelSeries:new Map(), tunnelPings:new Map(), history:[], cores:{}, job:null, tunnel:null, status:"loading", tableKey:""};
 const t = key => translations[key]?.[state.lang === "fa" ? 1 : 0] ?? key;
 const tr = text => state.lang === "fa" ? persianPrompts.get(text) ?? text : text;
 const num = (value, digits = 0) => Number.isFinite(value)
   ? new Intl.NumberFormat(state.lang, {maximumFractionDigits:digits}).format(value) : "—";
 const rate = value => num(value, value < 1 ? 3 : 1);
+const displayNumber = (value, digits = 1) => Number.isFinite(value)
+  ? new Intl.NumberFormat("en-US",{maximumFractionDigits:digits}).format(value) : "—";
 const ltr = value => make("bdi", {dir:"ltr"}, value ?? "—");
 const setText = (id, value) => { $(id).textContent = value; };
 
@@ -199,6 +201,12 @@ function updateLanguage() {
     element.textContent = state.lang === "fa" ? "English" : "فارسی";
   });
   renderPageHeader();
+  if (state.page === "statistics") renderStatistics();
+  if (state.page === "speed") {
+    updateSpeedChoices(true);
+    if (state.job?.flow === "managed") renderWorkflow(true);
+    else renderSpeedMeter();
+  }
   updateStatus();
   renderOverview();
   renderTunnels(true);
@@ -208,19 +216,25 @@ function updateLanguage() {
   if ($("modal").open && state.job && state.job.flow !== "provision") renderWorkflow(true);
   if (state.page === "tunnelDetail") renderTunnelModal();
   if (state.page === "create") renderCreation();
+  if (state.page === "bench" && benchFlow(state.job?.flow)) renderWorkflow(true);
+  if (state.page === "balance" && balanceView) {
+    renderBalanceStatus(balanceView);
+    if ($("balance-dialog").open) renderBalanceWizard();
+  }
   updatePasswordToggle();
   if ($("jump-dialog").open) renderJumpResults();
 }
 
 function renderPageHeader() {
-  setText("page-title", state.page === "tunnelDetail" && state.tunnel ? state.tunnel.name : t(state.page));
-  setText("crumb", t(state.page));
-  setText("page-summary", t(state.page + "Desc"));
-  setText("page-emblem", pageSymbols[state.page] || "⇄");
-  $("create-button").hidden = !["overview","tunnels"].includes(state.page);
-  document.querySelectorAll(".page").forEach(section => { section.hidden = section.id !== state.page; });
-  document.querySelectorAll(".nav-item[data-page]").forEach(item => {
-    if (item.dataset.page === state.page || (item.dataset.page === "tunnels" && ["create","tunnelDetail"].includes(state.page))) item.setAttribute("aria-current", "page");
+  const page = state.page === "create" ? state.createFrom : state.page === "tunnelDetail" ? "tunnels" : state.page;
+  setText("page-title",t(page));
+  setText("page-summary",t(page + "Desc"));
+  $("create-button").hidden = !["overview","tunnels"].includes(page);
+  document.querySelectorAll(".page").forEach(section => {
+    section.hidden = section.id !== page && !(section.id === "tunnelDetail" && state.page === "tunnelDetail");
+  });
+  document.querySelectorAll(".panel-nav [data-page]").forEach(item => {
+    if (item.dataset.page === page) item.setAttribute("aria-current", "page");
     else item.removeAttribute("aria-current");
   });
 }
@@ -234,7 +248,10 @@ function updatePasswordToggle() {
 function updateStatus() {
   const badge = $("live-badge");
   badge.classList.toggle("offline", state.status === "stale");
-  badge.querySelector("span").textContent = t(state.status);
+  badge.querySelector("span").textContent = t(state.live ? state.status : "livePaused");
+  const liveToggle = $("live-toggle");
+  liveToggle.setAttribute("aria-label",t(state.live ? "pauseLive" : "resumeLive"));
+  liveToggle.setAttribute("aria-pressed",String(!state.live));
 }
 
 function showLogin() {
@@ -244,17 +261,25 @@ function showLogin() {
   clearTimeout(state.jobTimer);
   localStorage.removeItem("kerov-job");
   state.job = null;
+  state.speedSelection = null;
+  $("speed-workflow").replaceChildren();
+  $("benchmark-workflow").replaceChildren();
+  if ($("balance-dialog").open) $("balance-dialog").close();
+  renderSpeedMeter();
   state.tunnel = null;
   state.create = newCreation();
   state.loadingCatalog = false;
   state.catalog = null;
+  state.cachedServerIp = null;
   state.page = "overview";
   state.samples = [];
   state.tunnelSeries.clear();
+  state.tunnelPings = new Map();
   state.snapshot = {metrics:{},tunnels:[]};
   $("panel").hidden = true;
   $("login").hidden = false;
   if ($("modal").open) $("modal").close();
+  if ($("creation-dialog").open) $("creation-dialog").close();
   $("password").value = "";
   $("password").type = "password";
   updatePasswordToggle();
@@ -278,16 +303,35 @@ function showPanel() {
 }
 
 async function navigate(page) {
-  if (!["overview","tunnels","bench","tools","cores","settings","create","tunnelDetail"].includes(page)) return;
+  if (!["overview","tunnels","statistics","speed","bench","tools","cores","settings","balance","create","tunnelDetail"].includes(page)) return;
+  if (page === "create" && state.page !== "create") {
+    state.createFrom = state.page === "tunnelDetail" ? "tunnels" : state.page;
+  }
   if (page !== "tunnelDetail") { state.tunnel = null; clearTimeout(state.logTimer); }
   if (state.page === "settings" && page !== "settings") clearPasswordSettings();
+  if (state.page === "balance" && page !== "balance") {
+    clearTimeout(balanceTimer);
+    $("balance-key").value = "";
+    $("balance-probe-key").value = "";
+  }
   state.page = page;
+  if (page !== "create" && $("creation-dialog").open) $("creation-dialog").close();
   renderPageHeader();
   if (page === "create") openCreation();
-  if (page === "tunnelDetail") renderTunnelModal();
+  if (page === "tunnelDetail") {renderTunnels(true);renderTunnelModal();}
   if (page === "overview") renderOverview();
+  if (page === "statistics") renderStatistics();
+  if (page === "speed") {
+    updateSpeedChoices();
+    renderSpeedMeter();
+    if (state.job?.flow === "managed") renderWorkflow();
+  }
   if (page === "tunnels") renderTunnels(true);
-  if (page === "bench") await refreshHistory();
+  if (page === "bench") {
+    if (benchFlow(state.job?.flow)) renderWorkflow();
+    await refreshHistory();
+  }
+  if (page === "balance") await loadBalance();
   if (page === "cores") {
     try {
       state.cores = await api("/api/cores");
@@ -300,6 +344,7 @@ async function navigate(page) {
 
 async function poll() {
   clearTimeout(state.poll);
+  if (!state.live) return;
   try {
     const snapshot = await api("/api/snapshot");
     if (snapshot.metrics.sample && state.samples.at(-1)?.sample !== snapshot.metrics.sample) {
@@ -318,15 +363,16 @@ async function poll() {
     state.snapshot = snapshot;
     state.status = snapshot.metrics.sample
       ? (Date.now() / 1000 - snapshot.metrics.sample < 20 ? "live" : "stale") : "loading";
-    setText("hostname", snapshot.metrics.host || "—");
     if (state.page === "overview") renderOverview();
-    if (state.page === "tunnels") renderTunnels();
+    if (state.page === "statistics") renderStatistics();
+    if (state.page === "speed") updateSpeedChoices();
+    if (state.page === "tunnels" || state.page === "tunnelDetail") renderTunnels();
     if (state.page === "tunnelDetail") refreshTunnelHeader();
   } catch {
     state.status = "stale";
   } finally {
     updateStatus();
-    if (!$("panel").hidden) state.poll = setTimeout(poll, 2000);
+    if (!$("panel").hidden && state.live) state.poll = setTimeout(poll, 2000);
   }
 }
 
@@ -339,13 +385,17 @@ function uptime(seconds) {
   return num(Math.floor(seconds / 60)) + " " + t("mins");
 }
 
+function shade(token) {
+  return getComputedStyle(document.documentElement).getPropertyValue(token).trim();
+}
+
 function drawRing(canvas, ratio, color) {
   canvas.width = canvas.height = 120;
   const ctx = canvas.getContext("2d");
   const radius = 48;
   ctx.lineWidth = 10;
   ctx.lineCap = "round";
-  ctx.strokeStyle = "#293656";
+  ctx.strokeStyle = shade("--chart-grid");
   ctx.beginPath();
   ctx.arc(60,60,radius,0,Math.PI * 2);
   ctx.stroke();
@@ -356,7 +406,8 @@ function drawRing(canvas, ratio, color) {
   ctx.stroke();
 }
 
-function drawChart(canvas = $("traffic-chart"), samples = state.samples, span = state.range) {
+function drawChart(canvas = $("traffic-chart"), samples = state.samples, span = state.range,
+                   keys = ["tx","rx"], ceiling = null) {
   const rect = canvas.getBoundingClientRect();
   if (!rect.width || !rect.height) return;
   const dpr = Math.min(devicePixelRatio, 2);
@@ -367,13 +418,13 @@ function drawChart(canvas = $("traffic-chart"), samples = state.samples, span = 
   const left = 38, top = 7, bottom = rect.height - 24, right = rect.width - 17;
   const last = samples.at(-1)?.sample;
   const visible = Number.isFinite(last) ? samples.filter(sample => sample.sample >= last - span) : [];
-  const maxSeen = Math.max(0.1, ...visible.map(sample => Math.max(sample.rx || 0, sample.tx || 0)));
+  const maxSeen = Math.max(0.1, ...visible.flatMap(sample => keys.map(key => sample[key] || 0)));
   const interval = 10 ** Math.floor(Math.log10(maxSeen)) / 2;
-  const max = Math.ceil(maxSeen / interval) * interval;
+  const max = ceiling ?? Math.ceil(maxSeen / interval) * interval;
   ctx.lineWidth = 1;
-  ctx.font = "10px Kerov Sans, sans-serif";
-  ctx.fillStyle = "#a8b8d8";
-  ctx.strokeStyle = "#8094c238";
+  ctx.font = "11px Vazirmatn, sans-serif";
+  ctx.fillStyle = shade("--muted");
+  ctx.strokeStyle = shade("--chart-grid");
   for (let i = 0; i < 4; i++) {
     const y = top + (bottom - top) * i / 3;
     ctx.beginPath();
@@ -394,7 +445,9 @@ function drawChart(canvas = $("traffic-chart"), samples = state.samples, span = 
     ctx.stroke();
   }
   if (!visible.length) return;
-  for (const [key, color, fill] of [["tx","#ae79ff","#ae79ff48"],["rx","#5ddafd","#5ddafd37"]]) {
+  for (const key of keys) {
+    const color = shade(key === "tx" ? "--chart-tx" : "--chart-rx");
+    const fill = key === "tx" ? "rgba(133,128,134,.12)" : "rgba(255,95,31,.16)";
     const points = visible.filter(sample => Number.isFinite(sample[key])).map(sample => [
       right - (right - left) * (last - sample.sample) / span,
       bottom - (bottom - top) * sample[key] / max
@@ -405,7 +458,7 @@ function drawChart(canvas = $("traffic-chart"), samples = state.samples, span = 
     ctx.strokeStyle = color;
     ctx.lineWidth = 2;
     ctx.shadowColor = color;
-    ctx.shadowBlur = 9;
+    ctx.shadowBlur = 0;
     ctx.stroke();
     ctx.shadowBlur = 0;
     ctx.lineTo(points.at(-1)[0],bottom);
@@ -413,7 +466,7 @@ function drawChart(canvas = $("traffic-chart"), samples = state.samples, span = 
     ctx.closePath();
     const gradient = ctx.createLinearGradient(0,top,0,bottom);
     gradient.addColorStop(0,fill);
-    gradient.addColorStop(1,"#10204100");
+    gradient.addColorStop(1,"transparent");
     ctx.fillStyle = gradient;
     ctx.fill();
     ctx.beginPath();
@@ -448,22 +501,22 @@ function sparkline(canvas, key, color, ceiling) {
 function renderOverview() {
   const {metrics:m,tunnels:rows} = state.snapshot;
   const summaries = [
-    ["cpu",m.cpu,"#b692ff",t("cap"),"▥","violet"],
-    ["ram",m.ram,"#62dfd1",m.memory ? num(m.memory[0] / 2**30,1) + " / " + num(m.memory[1] / 2**30,1) + " GiB" : "—","▰","teal"],
-    ["disk",m.disk,"#ffc28c",m.storage ? num(m.storage[0] / 2**30,1) + " / " + num(m.storage[1] / 2**30,1) + " GiB" : "—","⬡","amber"],
-    ["uptime",m.uptime,"#68c8ff",t("since"),"◷","cyan"]
+    ["cpu",m.cpu,shade("--chart-rx"),t("cap"),"▥","violet"],
+    ["ram",m.ram,shade("--chart-tx"),m.memory ? num(m.memory[0] / 2**30,1) + " / " + num(m.memory[1] / 2**30,1) + " GiB" : "—","▰","teal"],
+    ["disk",m.disk,shade("--chart-rx"),m.storage ? num(m.storage[0] / 2**30,1) + " / " + num(m.storage[1] / 2**30,1) + " GiB" : "—","⬡","amber"],
+    ["uptime",m.uptime,shade("--chart-tx"),t("since"),"◷","cyan"]
   ];
   $("gauges").replaceChildren(...summaries.map(([key,value,color,hint,symbol,tone]) => {
     const trend = make("canvas",{className:"metric-spark","aria-hidden":"true"});
     sparkline(trend,key,color,key === "uptime" ? null : 100);
     return make("article",{className:"card metric luminous-metric "+tone},
       make("div",{className:"metric-info"},make("span",{className:"metric-caption"},make("i"),t(key)),
-        make("strong",{},key === "uptime" ? uptime(value) : Number.isFinite(value) ? num(value,1) + "%" : "—"),
+        make("strong",{},key === "uptime" ? uptime(value) : Number.isFinite(value) ? displayNumber(value) + "%" : "—"),
         make("small",{},hint)),
       make("span",{className:"metric-symbol","aria-hidden":"true"},symbol),trend);
   }));
-  setText("rate-rx",rate(m.rx));
-  setText("rate-tx",rate(m.tx));
+  setText("rate-rx",displayNumber(m.rx));
+  setText("rate-tx",displayNumber(m.tx));
   setText("overview-hostname",m.host || "—");
   setText("overview-sample",Number.isFinite(m.sample)
     ? t("lastSample") + " " + new Intl.DateTimeFormat(state.lang,{hour:"numeric",minute:"2-digit",second:"2-digit"}).format(m.sample * 1000) : t("waitingSamples"));
@@ -471,12 +524,16 @@ function renderOverview() {
   setText("fleet-total",num(rows.length));
   setText("fleet-active",num(active));
   setText("fleet-other",num(rows.length - active));
-  drawRing($("fleet-canvas"),rows.length ? active / rows.length : 0,"#65e7d1");
+  drawRing($("fleet-canvas"),rows.length ? active / rows.length : 0,shade("--chart-rx"));
   const fleet = [...rows].sort((first,second) => Number(second.status === "failed") - Number(first.status === "failed")).slice(0,3);
   $("fleet-tunnels").replaceChildren(...fleet.map(row =>
     button(make("span",{className:"fleet-row-inner"},make("bdi",{},row.name),serviceStatus(row.status)),
       {className:"fleet-row",onclick:() => openTunnel(row.name)})));
   $("overview-table").replaceChildren(tunnelTable(rows.slice(0,5),true));
+  const bbr = $("server-bbr");
+  bbr.textContent = m.bbr == null ? "BBR —" : "BBR · " + t(m.bbr ? "active" : "inactive");
+  bbr.classList.toggle("good",m.bbr === true);
+  renderTrafficFlow(rows);
   updateChartRange();
 }
 
@@ -531,21 +588,33 @@ function renderTunnels(always = false) {
   }
   const rows = tunnels.filter(row => [row.name,row.engine,row.transport,row.endpoint].join(" ").toLowerCase().includes(query)
     && (!status.value || status.value === row.status) && (!engine.value || engine.value === row.engine));
-  const key = JSON.stringify([rows,query,status.value,engine.value]);
-  if (!always && key === state.tableKey) return;
-  state.tableKey = key;
-  $("tunnels-table").replaceChildren(tunnelTable(rows,false));
+  const key = JSON.stringify([state.lang,state.tunnel?.name,rows.map(row =>
+    [row.name,row.engine,row.transport,row.direction,row.role,row.status,row.endpoint,row.peer,row.speedTest])]);
+  if (always || key !== state.tableKey) {
+    state.tableKey = key;
+    $("tunnels-table").replaceChildren(rows.length
+      ? make("div",{className:"tunnel-cards"},rows.map(tunnelCard))
+      : message(t(tunnels.length ? "noMatch" : "noTunnels")));
+  }
+  $("tunnels-table").querySelectorAll("[data-tunnel-card]").forEach((card,index) => {
+    const row = rows[index];
+    if (!row) return;
+    card.querySelector('[data-live="rx"]').textContent = metricRate(row.throughput?.[0]);
+    card.querySelector('[data-live="tx"]').textContent = metricRate(row.throughput?.[1]);
+    card.querySelector('[data-live="today"]').textContent = volume(sumTraffic(row.traffic?.today));
+    card.querySelector('[data-live="ping"]').textContent = pingLabel(row);
+  });
 }
 
 function renderActions() {
   const specs = [
-    ["benchmark-actions",[["coordinator","◴"],["peer","⇥"],["managed","⇄"]]],
+    ["benchmark-actions",[["coordinator","◴"],["peer","⇥"],["speed","◉"]]],
     ["tool-actions",[["watchdog","⌁"],["mtu","↔"],["tune","⌘"],["backup","↓"],["restore","↑"]]]
   ];
   for (const [target, cards] of specs) {
     $(target).replaceChildren(...cards.map(([key,icon]) => make("article",{className:"card tool-card"},
       make("span",{className:"node-icon","aria-hidden":"true"},icon), make("h2",{},t(key)),make("p",{},t(key + "Desc")),
-      button(t("toolOpen"),{onclick:() => openFlow(key)}))));
+      button(t("toolOpen"),{onclick:() => key === "speed" ? navigate("speed") : openFlow(key)}))));
   }
 }
 
@@ -583,9 +652,138 @@ function closeModal() {
   if ($("modal").open) $("modal").close();
 }
 
-function openTunnel(name) {
+function managedSpeedCompatible(row) {
+  return row.speedTest === true;
+}
+
+function startTunnelSpeed(name) {
+  state.speedSelection = name;
+  openFlow("managed");
+}
+
+async function changeCardService(row, action, control) {
+  if (action === "stop" && !window.confirm(t("confirmStop"))) return;
+  control.disabled = true;
+  try {
+    await api("/api/tunnel/" + encodeURIComponent(row.name) + "/" + action,{});
+    await poll();
+    if (!state.live) toast(t("controlApplied"));
+  } catch (error) {
+    toast(tr(error.message),true);
+  } finally {
+    control.disabled = false;
+  }
+}
+
+function volume(value) {
+  if (!Number.isFinite(value)) return "—";
+  const units = ["B","KiB","MiB","GiB","TiB","PiB"];
+  const index = Math.min(units.length - 1,Math.floor(Math.log(Math.max(1,value)) / Math.log(1024)));
+  return displayNumber(value / 1024 ** index) + " " + units[index];
+}
+
+function sumTraffic(pair) {
+  return pair ? pair[0] + pair[1] : null;
+}
+
+function metricRate(value) {
+  return Number.isFinite(value) ? displayNumber(value,value && value < 1 ? 3 : 1) + " Mbps" : "—";
+}
+
+function pingLabel(row) {
+  const ping = state.tunnelPings.get(row.name);
+  if (!ping || !row.peer || row.status !== "active") return "—";
+  const label = Number.isFinite(ping.latency) ? displayNumber(ping.latency) + " ms" : t("noPeerReply");
+  return Number.isFinite(ping.loss) && ping.loss > 0 ? label + " · " + displayNumber(ping.loss) + "%" : label;
+}
+
+function tunnelCard(row) {
+  const expanded = state.tunnel?.name === row.name;
+  const stat = (title, key, extra = "") => make("div",{className:"tunnel-stat " + extra},
+    make("small",{},t(title)),make("strong",{dir:"ltr","data-live":key},"—"));
+  return make("article",{className:"card tunnel-card" + (expanded ? " expanded" : "") + (row.status === "inactive" ? " stopped" : ""),
+      "data-tunnel-card":row.name},
+    make("button",{type:"button",className:"tunnel-main","aria-expanded":String(expanded),"aria-controls":"tunnelDetail",
+      onclick:() => openTunnel(row.name,true)},
+      make("div",{className:"card-top"},serviceStatus(row.status),
+        make("span",{className:"muted",dir:"auto","data-live":"ping",title:t("lastProbe")},"—")),
+      make("div",{className:"tunnel-title-row"},make("bdi",{className:"tunnel-name"},row.name),
+        make("span",{className:"tunnel-subhead"},ltr(row.engine + " · " + row.transport))),
+      make("div",{className:"tunnel-endpoint"},make("span",{"aria-hidden":"true"},"▤")," ",ltr(row.peer || row.endpoint || "—")),
+      make("div",{className:"tunnel-metrics"},stat("rx","rx","accent-number"),stat("tx","tx"),stat("trafficToday","today")),
+      make("div",{className:"tunnel-tags"},tag(t(row.direction)),tag(t(row.role)))),
+    make("footer",{className:"tunnel-card-footer"},managedSpeedCompatible(row) ?
+      button("◉ " + t("speed"),{onclick:() => startTunnelSpeed(row.name)}) : null,
+      row.engine === "manual-ip" ? null : [
+        button("↻ " + t("restart"),{disabled:row.status !== "active" ? "" : null,
+          onclick:event => changeCardService(row,"restart",event.currentTarget)}),
+        button("⏻ " + t(row.status === "active" ? "stop" : "start"),
+          {onclick:event => changeCardService(row,row.status === "active" ? "stop" : "start",event.currentTarget)},
+          row.status === "active" ? "ghost" : "primary")
+      ],
+      button(expanded ? "⌃" : "⌄",{className:"button ghost tunnel-expand","aria-label":t(expanded ? "close" : "inspect"),
+        "aria-expanded":String(expanded),"aria-controls":"tunnelDetail",onclick:() => openTunnel(row.name,true)})));
+}
+
+function renderStatistics() {
+  setText("stats-rx",rate(state.snapshot.metrics.rx));
+  setText("stats-tx",rate(state.snapshot.metrics.tx));
+  drawChart($("stats-network"),state.samples,120);
+  drawChart($("stats-cpu"),state.samples,120,["cpu"],100);
+  drawChart($("stats-ram"),state.samples,120,["ram"],100);
+}
+
+function renderTrafficFlow(rows) {
+  const root = $("traffic-flow");
+  if (!root || state.page !== "overview") return;
+  const items = [...rows].sort((a,b) => flowRate(b) - flowRate(a)).slice(0,5);
+  setText("flow-count",num(rows.filter(row => row.status === "active").length) + " / " + num(rows.length));
+  if (!items.length) {
+    root.replaceChildren(message(t("noTunnels")));
+    return;
+  }
+  const canvas = make("canvas",{className:"flow-ribbons","aria-hidden":"true"});
+  const width = 300, height = items.length * 52;
+  canvas.width = width * 2;
+  canvas.height = height * 2;
+  const ctx = canvas.getContext("2d");
+  ctx.scale(2,2);
+  if (state.lang === "fa") { ctx.translate(width,0); ctx.scale(-1,1); }
+  const total = items.reduce((sum,row) => sum + flowRate(row),0);
+  const max = Math.max(1,...items.map(flowRate));
+  items.forEach((row,index) => {
+    const y = index * 52 + 26;
+    const accent = flowRate(row) > 0;
+    const gradient = ctx.createLinearGradient(0,0,width,0);
+    gradient.addColorStop(0,shade("--chart-grid"));
+    gradient.addColorStop(0.52,shade(accent ? "--flow-mid" : "--chart-grid"));
+    gradient.addColorStop(1,shade(accent ? "--chart-rx" : "--chart-grid"));
+    ctx.strokeStyle = gradient;
+    ctx.lineWidth = accent ? 4 + 22 * flowRate(row) / max : 2;
+    ctx.beginPath();
+    ctx.moveTo(0,height / 2);
+    ctx.bezierCurveTo(width * .45,height / 2,width * .62,y,width,y);
+    ctx.stroke();
+  });
+  root.replaceChildren(make("div",{className:"flow-grid"},
+    make("div",{className:"flow-source"},make("small",{},t("visiblePaths")),
+      make("strong",{dir:"ltr"},items.some(row => row.throughput) ? displayNumber(total) : "—"),make("small",{},"Mbps")),
+    canvas,
+    make("div",{className:"flow-paths"},items.map(row => button(
+      make("span",{},make("bdi",{},row.name),
+        make("small",{dir:"ltr"},row.throughput ? rate(flowRate(row)) + " Mbps" : row.engine)),
+      {className:"flow-path",onclick:() => openTunnel(row.name)})))));
+}
+
+function flowRate(row) {
+  return (row.throughput?.[0] ?? 0) + (row.throughput?.[1] ?? 0);
+}
+
+function openTunnel(name, toggle = false) {
+  if (toggle && state.tunnel?.name === name) {navigate("tunnels");return;}
   state.tunnel = {name, tab:"health", views:{}, filter:"", follow:false, confirm:false, errors:""};
   navigate("tunnelDetail");
+  $("tunnelDetail").scrollIntoView({block:"start",behavior:"auto"});
 }
 
 function renderTunnelModal() {
@@ -594,18 +792,22 @@ function renderTunnelModal() {
   if (!tunnel) { navigate("tunnels"); return; }
   const tabs = tunnel.engine === "manual-ip" ? ["health"] : ["health","logs","config","link"];
   const root = $("tunnel-detail");
-  root.replaceChildren(
-    make("article",{className:"card tunnel-hero"},
-      make("div",{className:"hero-left"},make("div",{className:"tunnel-kite","aria-hidden":"true"},"⇄"),
-        make("div",{},make("h2",{},ltr(tunnel.name)),make("p",{className:"muted"},ltr(tunnel.engine + " / " + tunnel.transport)),
-          make("div",{className:"inline-actions",id:"tunnel-hero-status"}))),
-      make("div",{className:"inline-actions"},
-        tunnel.engine !== "manual-ip" ? ["start","stop","restart"].map(action => button(t(action),{onclick:() => tunnelRequest(action)},action === "start" ? "primary" : "ghost")) : null,
-        button("‹ " + t("back"),{onclick:() => navigate("tunnels")}))),
+  root.replaceChildren(make("article",{className:"card tunnel-expanded"},
+    make("header",{className:"tunnel-expanded-head"},make("h2",{},ltr(tunnel.name)),
+      make("p",{className:"muted"},ltr(tunnel.engine + " / " + tunnel.transport)),
+      button("×",{className:"button ghost icon-button","aria-label":t("close"),onclick:() => navigate("tunnels")})),
+    make("div",{className:"tunnel-expanded-tools"},
+      managedSpeedCompatible(tunnel) ? button("◉ " + t("speed"),{onclick:() => startTunnelSpeed(tunnel.name)}) : null,
+      tunnel.peer && tunnel.engine !== "manual-ip" ? button("⌁ " + t("runPing"),{onclick:() => tunnelRequest("ping")}) : null,
+      tunnel.engine !== "manual-ip" ? button("↻ " + t("restart"),{onclick:() => tunnelRequest("restart")}) : null,
+      tunnel.engine !== "manual-ip" ? button(t(tunnel.status === "active" ? "stop" : "start"),{onclick:() => {
+        if (tunnel.status !== "active" || window.confirm(t("confirmStop"))) tunnelRequest(tunnel.status === "active" ? "stop" : "start");
+      }},tunnel.status === "active" ? "ghost" : "primary") : null,
+      make("div",{className:"inline-actions",id:"tunnel-hero-status"})),
     make("div",{className:"detail-tabs",role:"group","aria-label":t("tunnelDetail")},tabs.map(id => button(t(id),{
       "aria-pressed":String(view.tab === id), onclick:() => switchTunnelTab(id)
     }))),
-    make("div",{id:"detail-contents",className:"form-main"}));
+    make("div",{id:"detail-contents",className:"form-main"})));
   refreshTunnelHeader();
   renderTunnelDetails();
 }
@@ -614,8 +816,14 @@ function refreshTunnelHeader() {
   const tunnel = state.snapshot.tunnels.find(item => item.name === state.tunnel?.name);
   if (!tunnel) return;
   $("tunnel-hero-status")?.replaceChildren(serviceStatus(tunnel.status),tag(t(tunnel.direction)),tag(t(tunnel.role)));
-  setTextIfPresent("detail-rx",rate(tunnel.throughput?.[0]));
-  setTextIfPresent("detail-tx",rate(tunnel.throughput?.[1]));
+  setTextIfPresent("detail-rx",metricRate(tunnel.throughput?.[0]));
+  setTextIfPresent("detail-tx",metricRate(tunnel.throughput?.[1]));
+  for (const key of ["today","thisMonth","total"]) {
+    const pair = tunnel.traffic?.[key];
+    setTextIfPresent("traffic-" + key,volume(sumTraffic(pair)));
+    setTextIfPresent("traffic-split-" + key,pair ? "↓ " + volume(pair[0]) + "  ·  ↑ " + volume(pair[1]) : "—");
+  }
+  setTextIfPresent("detail-ping",pingLabel(tunnel));
   setTextIfPresent("detail-device",tunnel.device || "—");
   if ($("tunnel-chart")) drawChart($("tunnel-chart"), state.tunnelSeries.get(tunnel.name) || [],120);
 }
@@ -645,19 +853,23 @@ function renderTunnelDetails() {
   if (view.errors) children.push(make("p",{className:"error details-error",role:"alert"},tr(view.errors)));
   if (view.tab === "health") {
     const ping = view.views.ping;
-    children.push(make("div",{className:"detail-grid"},
+    children.push(make("div",{className:"traffic-periods"},[["today","trafficToday"],["thisMonth","trafficMonth"],["total","trafficTotal"]].map(([key,label]) =>
+      make("div",{className:"tunnel-stat"},make("small",{},t(label)),make("strong",{id:"traffic-" + key,dir:"ltr"},"—"),
+        make("small",{id:"traffic-split-" + key,dir:"ltr"},"—")))));
+    children.push(make("div",{className:"tunnel-data-grid"},
+      formCard(t("health"),make("div",{className:"traffic-live-grid"},[["rx","↓"],["tx","↑"]].map(([side,icon]) =>
+        make("div",{className:"transfer-tile " + (side === "rx" ? "accent-number" : "")},
+          make("span",{},icon + " " + t(side)),make("strong",{id:"detail-" + side,dir:"ltr"},"—")))),
+        make("canvas",{id:"tunnel-chart",role:"img","aria-label":t("traffic")}),
+        tunnel.throughput ? null : make("p",{className:"muted"},t("trafficNoData"))),
       formCard(t("details"),make("dl",{className:"detail-list"},[[t("endpoint"),tunnel.endpoint],
         [t("localEndpoint"),tunnel.peer],[t("routeInterface"),tunnel.device]].map(([label,content],index) =>
         make("div",{},make("dt",{},label),make("dd",{id:index === 2 ? "detail-device" : null},ltr(content || "—"))))),
         tunnel.endpoint ? button(t("endpointCopy"),{onclick:() => copyText(tunnel.endpoint)}) : null),
-      formCard(t("health"),make("div",{className:"transfer-grid"},[["rx","↓"],["tx","↑"]].map(([side,icon],index) =>
-        make("div",{className:"transfer-tile"},make("span",{},icon + " " + t(side)),
-          make("strong",{id:"detail-" + side,dir:"ltr"},rate(tunnel.throughput?.[index])),make("small",{},"Mbps")))),
-        make("canvas",{id:"tunnel-chart",role:"img","aria-label":t("traffic")}),
-        tunnel.throughput ? null : make("p",{className:"muted"},t("trafficNoData")))));
-    if (tunnel.engine !== "manual-ip") children.push(formCard(t("lastProbe"),
-      button(t("runPing"),{disabled:view.busy || !tunnel.peer ? "" : null,onclick:() => tunnelRequest("ping")} ),
-      ping ? outputBlock(ping.text) : null));
+      tunnel.engine !== "manual-ip" ? formCard(t("lastProbe"),
+        make("strong",{id:"detail-ping",dir:"auto"},"—"),
+        button(t("runPing"),{disabled:view.busy || !tunnel.peer ? "" : null,onclick:() => tunnelRequest("ping")}),
+        ping ? outputBlock(ping.text) : null) : null));
     const deletion = view.confirm ? deleteForm(view) : button(t("delete"),{onclick:() => {view.confirm = true; renderTunnelDetails();}},"danger");
     children.push(formCard(t("destruction"),make("p",{className:"muted"},t("deleteHintShort")),deletion));
   } else if (view.tab === "logs") {
@@ -734,6 +946,10 @@ async function tunnelRequest(action, data = {}, follow = false) {
       poll();
     } else {
       view.views[action] = result;
+      if (action === "ping") {
+        state.tunnelPings.set(view.name,result);
+        renderTunnels();
+      }
       if (follow && view.tab === "logs") updateLogText();
     }
   } catch (error) {
@@ -763,26 +979,73 @@ function copyLink(value,label) {
   }}));
 }
 
+function benchFlow(flow) { return flow === "coordinator" || flow === "peer"; }
+
+function workflowPage(flow) {
+  return flow === "managed" ? "speed" : benchFlow(flow) ? "bench" : null;
+}
+
+function workflowHost(flow) {
+  return $(flow === "managed" ? "speed-workflow" : benchFlow(flow) ? "benchmark-workflow" : "modal-body");
+}
+
+function updateSpeedChoices(force = false) {
+  const selector = $("speed-tunnel");
+  const eligible = state.snapshot.tunnels.filter(managedSpeedCompatible);
+  const key = JSON.stringify([state.lang,eligible.map(row => [row.name,row.engine,row.transport])]);
+  if (force || key !== state.speedChoicesKey) {
+    const current = selector.value;
+    state.speedChoicesKey = key;
+    selector.replaceChildren(...eligible.map(row => make("option",{value:row.name},row.name + " · " + row.engine + "/" + row.transport)));
+    if (eligible.some(row => row.name === current)) selector.value = current;
+    if (!eligible.length) selector.append(make("option",{value:""},t("noSpeedTunnels")));
+  }
+  $("speed-start").disabled = !eligible.length || Boolean(state.launchingFlow);
+}
+
+function speedSettings() {
+  const mode = $("measure-mode").value;
+  return {mode,duration:Number($("measure-duration").value),streams:Number($("measure-streams").value)};
+}
+
 async function openFlow(flow) {
+  if (state.launchingFlow) return;
   if (state.job && !state.job.finished) {
     if (state.job.flow === "provision") navigate("create");
+    else if (workflowPage(state.job.flow)) navigate(workflowPage(state.job.flow));
     else renderWorkflow(true);
     return;
   }
-  showModal(t(flow));
-  $("modal-body").replaceChildren(message(t("loading")));
+  state.launchingFlow = true;
+  const page = workflowPage(flow);
+  if (flow === "managed") {
+    state.speedSelection ||= $("speed-tunnel").value || null;
+    await navigate("speed");
+  } else if (page) {
+    await navigate(page);
+  } else {
+    showModal(t(flow));
+  }
+  const host = workflowHost(flow);
+  host.replaceChildren(message(t("loading")));
   try {
-    const {id} = await api("/api/job",{flow});
-    readExistingJob({id,flow});
+    const measurement = flow === "managed" ? speedSettings() : undefined;
+    const {id} = await api("/api/job",{flow,measurement});
+    readExistingJob({id,flow,measurement});
+    if (page && state.page !== page) return;
     renderWorkflow(true);
+    if (page) host.scrollIntoView({block:"nearest"});
   } catch (error) {
-    $("modal-body").replaceChildren(message(tr(error.message),"error"));
+    host.replaceChildren(message(tr(error.message),"error"));
+  } finally {
+    state.launchingFlow = false;
+    updateSpeedChoices();
   }
 }
 
-function readExistingJob({id,flow}) {
-  state.job = {id,flow,seq:0,prompt:null,logs:[],links:[],board:null,results:null,finished:false};
-  localStorage.setItem("kerov-job",JSON.stringify({id,flow}));
+function readExistingJob({id,flow,measurement}) {
+  state.job = {id,flow,measurement,seq:0,prompt:null,promptCount:0,logs:[],links:[],board:null,results:null,finished:false};
+  localStorage.setItem("kerov-job",JSON.stringify({id,flow,measurement}));
   pollJob();
 }
 
@@ -797,7 +1060,7 @@ async function pollJob() {
     if (state.job !== job) return;
     for (const event of result.events) {
       job.seq = event.seq;
-      if (event.type === "prompt") job.prompt = event;
+      if (event.type === "prompt") { job.prompt = event; job.promptCount++; }
       if (event.type === "accepted") job.prompt = null;
       if (event.type === "options") job.options = event;
       if (event.type === "log" || event.type === "error") job.logs.push(event.text);
@@ -810,6 +1073,7 @@ async function pollJob() {
         job.board.completed = event.completed;
       }
       if (event.type === "results") job.results = event.rows;
+      if (event.type === "speed") (job.speed ??= []).push(event);
       if (event.type === "done") {
         job.finished = true;
         job.code = event.code;
@@ -822,12 +1086,16 @@ async function pollJob() {
     job.logs = job.logs.slice(-100);
     updateWorkflowBadge();
     if (job.flow === "provision" && result.events.length) { renderDeployment(); renderCreationSummary(); }
-    if (job.flow !== "provision" && result.events.length && $("modal").open) renderWorkflow();
+    if (workflowPage(job.flow) && result.events.length && state.page === workflowPage(job.flow)) renderWorkflow();
+    else if (job.flow !== "provision" && !workflowPage(job.flow) && result.events.length && $("modal").open) renderWorkflow();
   } catch (error) {
     if (state.job === job && /not found/i.test(error.message)) {
       state.job = null;
       localStorage.removeItem("kerov-job");
-      if ($("modal").open) $("modal-body").replaceChildren(message(tr(error.message),"error"));
+      if (workflowPage(job.flow) && state.page === workflowPage(job.flow)) {
+        workflowHost(job.flow).replaceChildren(message(tr(error.message),"error"));
+        if (job.flow === "managed") renderSpeedMeter();
+      } else if ($("modal").open) $("modal-body").replaceChildren(message(tr(error.message),"error"));
       updateWorkflowBadge();
       return;
     }
@@ -845,22 +1113,36 @@ function updateWorkflowBadge() {
   if (!quick) {
     quick = button(t("openWorkflow"),{id:"resume-workflow",onclick:() => {
       if (state.job.flow === "provision") navigate("create");
-      else { renderWorkflow(true); }
+      else if (workflowPage(state.job.flow)) navigate(workflowPage(state.job.flow));
+      else renderWorkflow(true);
     }});
     $("live-badge").after(quick);
   }
   quick.textContent = t("openWorkflow");
 }
 
+async function cancelWorkflow(job) {
+  try {
+    await api("/api/job/" + job.id + "/cancel",{});
+    pollJob();
+  } catch (error) {
+    toast(tr(error.message),true);
+  }
+}
+
 function renderWorkflow(force = false) {
   const job = state.job;
   if (!job) return;
-  showModal(t(job.flow));
-  const modal = $("modal-body");
+  const inline = Boolean(workflowPage(job.flow));
+  if (!inline) showModal(t(job.flow));
+  if (job.flow === "managed") renderSpeedMeter();
+  const modal = workflowHost(job.flow);
+  if ($("workflow") && !$("workflow").parentElement.isSameNode(modal)) $("workflow").remove();
   let target = $("workflow");
   if (force || !target) {
-    target = make("div",{id:"workflow",className:"progress-section"},
+    target = make("div",{id:"workflow",className:"progress-section" + (inline ? " card form-card" : "")},
       make("div",{id:"workflow-header",className:"inline-actions"}),
+      make("div",{id:"workflow-stage"}),
       make("div",{id:"workflow-links",className:"progress-section"}),
       make("div",{id:"workflow-board",className:"progress-section"}),
       make("div",{id:"workflow-prompt-slot"}),
@@ -868,16 +1150,15 @@ function renderWorkflow(force = false) {
         make("pre",{className:"tech-output workflow-output"})));
     modal.replaceChildren(target);
   }
-  const header = [tag(t(job.finished ? (job.code ? "workflowError" : "workflowDone") : "workflowActive"),job.finished && job.code ? "bad" : "good")];
-  if (!job.finished) header.push(button(t("cancel"),{onclick:async () => {
-    try { await api("/api/job/" + job.id + "/cancel",{}); pollJob(); }
-    catch (error) { toast(tr(error.message),true); }
-  }},"danger"));
+  const header = [make("h2",{className:"workflow-heading"},t(job.flow)),tag(t(job.finished ? (job.code ? "workflowError" : "workflowDone") : "workflowActive"),job.finished && job.code ? "bad" : "good")];
+  if (!job.finished && job.flow !== "managed") header.push(button(t("cancel"),{onclick:() => cancelWorkflow(job)},"danger"));
   $("workflow-header").replaceChildren(...header);
+  $("workflow-stage").replaceChildren(...(inline ? [benchStepper(job)] : []));
   $("workflow-links").replaceChildren(...job.links.map(item => {
     if (item.type === "download") return make("div",{className:"workflow-prompt"},make("p",{className:"muted"},t("backupNotice")),
       make("a",{href:"/api/backup/" + encodeURIComponent(item.filename),className:"button primary"},t("download")));
     return make("section",{className:"progress-section"},make("h3",{},t(item.value.startsWith("kerov-test") ? "bench" : "link")),
+      item.value.startsWith("kerov-test") ? make("p",{className:"muted"},t("peerGuide")) : null,
       copyLink(item.value,"link"));
   }));
   $("workflow-board").replaceChildren(...benchmarkBoard(job));
@@ -905,6 +1186,11 @@ function promptForm(job) {
       (choice.id === "" ? t("back") : choice.id === "d" ? tr("D") : tr(choice.title)))));
     if (prompt.default !== null) input.value = prompt.default;
     if (!input.value && !prompt.choices.some(choice => choice.id === "")) input.selectedIndex = 0;
+    if (job.flow === "managed" && state.speedSelection && prompt.label.startsWith("Select running tunnel")) {
+      const match = prompt.choices.find(choice => choice.title.startsWith(state.speedSelection + " · "));
+      if (match) input.value = match.id;
+      state.speedSelection = null;
+    }
   } else if (prompt.kind === "link") {
     input = make("textarea",{...field,spellcheck:"false",autocomplete:"off"});
   } else {
@@ -933,9 +1219,23 @@ function promptForm(job) {
   }},make("label",{for:field.id},translated,input),info,submit);
 }
 
+function stepStrip(labels,active) {
+  return labels.map((label,i) => make("li",{className:i < active ? "done" : i === active ? "current" : "",
+    "aria-current":i === active ? "step" : null},
+    make("i",{"aria-hidden":"true"},i < active ? "✓" : num(i + 1)),make("span",{},t(label))));
+}
+
+function benchStepper(job) {
+  const stages = job.flow === "peer" ? ["peer","testMeasure","results"] :
+    ["testConfigure","peer","testMeasure","results"];
+  const active = job.finished ? stages.length - 1 : job.board ? stages.length - 2 :
+    job.links.length || (job.flow === "peer" && job.promptCount > 1) ? 1 : 0;
+  return make("ol",{className:"wizard-steps workflow-steps","aria-label":t("testSteps")},stepStrip(stages,active));
+}
+
 function benchmarkBoard(job) {
   const sections = [];
-  if (job.board) {
+  if (job.board && (!job.finished || !(job.results?.length))) {
     const {cases,rows,completed} = job.board;
     sections.push(make("h3",{},t("cases") + " · " + num(completed) + " / " + num(cases.length)),
       make("progress",{max:Math.max(1,cases.length),value:completed,"aria-label":t("complete")}),
@@ -946,16 +1246,163 @@ function benchmarkBoard(job) {
       })));
   }
   if (job.results?.length) {
-    sections.push(make("h3",{},t("results")),table(["transport","status","throughput","rtt","jitter","loss"].map(t),job.results.map(row => [
-      ltr(row.engine + " / " + row.transport),tag(row.display_status,row.display_status === "OK" ? "good" : ""),
-      ltr(rate(row.mbps) + " / " + rate(row.ul_mbps)),ltr(num(row.rtt,1)),ltr(num(row.jitter,1)),ltr(num(row.loss,1) + "%")
-    ])));
+    sections.push(make("h3",{},t("results")),comparisonRows(job.results,job.flow === "coordinator"));
+  } else if (job.finished && job.board) {
+    sections.push(message(t("testNoResult")));
   }
   return sections;
 }
 
+function comparisonRows(rows, comparison = false) {
+  const max = Math.max(1,...rows.flatMap(row => [Number(row.mbps) || 0,Number(row.ul_mbps) || 0]));
+  const bar = (value,sense) => make("div",{className:"bench-bar " + sense},
+    make("progress",{max,value:Number.isFinite(value) ? Math.max(0,value) : 0,"aria-label":t(sense === "down" ? "rx" : "tx")}),
+    make("strong",{dir:"ltr"},Number.isFinite(value) ? rate(value) + " Mbps" : "—"));
+  const passed = rows.filter(row => row.display_status === "OK" && row.mbps > 0).sort((a,b) => b.mbps - a.mbps);
+  const best = passed[0];
+  return make("div",{className:"compare-results"},
+    comparison ? make("div",{className:"compare-summary"},
+      make("div",{},make("small",{},t("testSuccess")),make("b",{},num(passed.length) + " / " + num(rows.length))),
+      best ? make("div",{},make("small",{},t("testFastest")),make("b",{dir:"ltr"},best.engine + " / " + best.transport),
+        make("span",{dir:"ltr"},metricRate(best.mbps)),
+        button(t("testUseRoute"),{onclick:() => createFromBenchmark(best)},"primary")) : null) : null,
+    make("div",{className:"compare-legend"},make("span",{},t("rx")),make("span",{},t("tx"))),
+    [...rows].sort((a,b) => (b.mbps || 0) - (a.mbps || 0)).map(row =>
+      make("article",{className:"compare-row" + (comparison && row === best ? " fastest" : "")},
+        make("div",{className:"compare-route"},
+          make("strong",{},ltr(row.engine + " / " + row.transport)),tag(row.display_status || "—",row.display_status === "OK" ? "good" : ""),
+          row.direction ? tag(t(row.direction)) : null,
+          make("small",{},[t("rtt") + " " + num(row.rtt,1) + " ms",t("jitter") + " " + num(row.jitter,1) + " ms",
+             t("loss") + " " + num(row.loss,1) + "%"].join(" · ")),
+          row.reason ? make("small",{},tr(row.reason)) : null),
+        make("div",{className:"bench-bars"},bar(row.mbps,"down"),bar(row.ul_mbps,"up")))));
+}
+
+function renderSpeedMeter() {
+  const job = state.job?.flow === "managed" ? state.job : null;
+  const samples = job?.speed || [];
+  const sample = samples.at(-1), result = job?.results?.[0], row = job?.board?.rows?.[0];
+  const chartPhase = result && job.chartPhase || (sample?.phase === "UPLOAD" && !result ? "UPLOAD" : "DOWNLOAD");
+  const phase = result ? "rx" : (row?.status === "UPLOAD" || sample?.phase === "UPLOAD") ? "tx" : (row?.status === "DOWNLOAD" || sample?.phase === "DOWNLOAD") ? "rx" : "rtt";
+  const speed = (result ? (chartPhase === "UPLOAD" ? result.ul_mbps : result.mbps) : null) ?? (phase === "rx" && sample?.phase === "DOWNLOAD" ? sample.mbps :
+    phase === "tx" && sample?.phase === "UPLOAD" ? sample.mbps : null);
+  const ceiling = Math.max(1000,10 ** Math.ceil(Math.log10(Math.max(1,speed || 0))));
+  const root = $("speed-meter");
+  const dial = make("canvas",{"aria-hidden":"true",className:"speed-dial"});
+  const trail = make("canvas",{"aria-hidden":"true",className:"speed-trail"});
+  const datum = (key,value,unit) => make("div",{},make("strong",{dir:"ltr"},Number.isFinite(value) ? displayNumber(value) + " " + unit : "—"),
+    make("small",{},t(key)));
+  root.replaceChildren(...[make("div",{className:"card-heading"},make("h2",{},t("speed")),
+      job ? tag(t(job.finished ? "results" : "workflowActive"),job.finished ? "" : "good") : null),
+    make("div",{className:"speed-display"},dial,
+      make("div",{className:"speed-reading"},make("strong",{dir:"ltr"},displayNumber(speed)),
+        make("small",{},"Mbps"),make("span",{},t(result && chartPhase === "UPLOAD" ? "tx" : phase)))),
+    sample?.warming && !result ? make("div",{className:"meter-warm"},t("measureWarming")) : null,
+    trail,
+    samples.length ? make("div",{className:"meter-time"},
+      make("span",{},"0"),
+      make("span",{},job.measurement?.mode === "timed" ? job.measurement.duration + " s" : "100%")) : null,
+    result && samples.length ? make("div",{className:"meter-controls"},["DOWNLOAD","UPLOAD"].map(direction =>
+      button(t(direction === "DOWNLOAD" ? "rx" : "tx"),{"aria-pressed":String(chartPhase === direction),onclick:() => {
+        job.chartPhase = direction;
+        renderSpeedMeter();
+      }}))) : null,
+    make("div",{className:"speed-metrics"},datum("rx",result?.mbps ?? row?.data?.mbps,"Mbps"),
+      datum("tx",result?.ul_mbps,"Mbps"),datum("rtt",result?.rtt,"ms"),
+      datum("jitter",result?.jitter,"ms"),datum("loss",result?.loss,"%")),
+    job && !job.finished ? make("div",{className:"meter-controls"},button(t("cancel"),{onclick:() => cancelWorkflow(job)},"danger")) : null].filter(Boolean));
+  drawSpeedDial(dial,speed,ceiling);
+  drawSpeedTrail(trail,samples.filter(item => item.phase === chartPhase));
+}
+
+function drawSpeedDial(canvas,speed,ceiling) {
+  canvas.width = 600;
+  canvas.height = 490;
+  const ctx = canvas.getContext("2d");
+  ctx.scale(2,2);
+  const start = Math.PI * .76, span = Math.PI * 1.48;
+  const ticks = ceiling > 1000 ? [0,10,50,100,250,1000,ceiling / 2,ceiling] : [0,1,10,50,100,250,500,1000];
+  ctx.lineWidth = 13;
+  ctx.lineCap = "round";
+  ctx.strokeStyle = shade("--chart-grid");
+  ctx.beginPath();
+  ctx.arc(150,133,98,start,start + span);
+  ctx.stroke();
+  if (speed > 0) {
+    ctx.strokeStyle = shade("--chart-rx");
+    ctx.beginPath();
+    ctx.shadowColor = shade("--chart-rx");
+    ctx.shadowBlur = 15;
+    const upper = ticks.findIndex(tick => tick >= speed);
+    const proportion = upper < 1 ? 1 :
+      (upper - 1 + (speed - ticks[upper - 1]) / (ticks[upper] - ticks[upper - 1])) / (ticks.length - 1);
+    ctx.arc(150,133,98,start,start + span * proportion);
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+  }
+  ctx.fillStyle = shade("--muted");
+  ctx.font = "9px Unbounded, sans-serif";
+  ctx.textAlign = "center";
+  ticks.forEach((value,i) => {
+    const angle = start + span * i / (ticks.length - 1);
+    ctx.fillText(value >= 1000 ? displayNumber(value / 1000,1) + "G" : displayNumber(value,0),
+      150 + Math.cos(angle) * 124,136 + Math.sin(angle) * 124);
+  });
+}
+
+function drawSpeedTrail(canvas,samples) {
+  canvas.width = 600;
+  canvas.height = 96;
+  if (!samples.length) return;
+  const ctx = canvas.getContext("2d");
+  ctx.scale(2,2);
+  const warmed = samples.filter(item => item.warming).at(-1)?.progress || 0;
+  if (warmed) {
+    ctx.fillStyle = shade("--chart-grid");
+    ctx.fillRect(0,0,warmed * 300,48);
+  }
+  const max = Math.max(1,...samples.map(item => item.mbps));
+  ctx.beginPath();
+  ctx.moveTo(0,48);
+  for (const item of samples) ctx.lineTo(item.progress * 300,46 - 41 * item.mbps / max);
+  ctx.strokeStyle = shade("--chart-rx");
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.lineTo(samples.at(-1).progress * 300,48);
+  ctx.closePath();
+  ctx.fillStyle = "rgba(255,95,31,.14)";
+  ctx.fill();
+}
+
 Object.assign(translations, {
-  createDesc:["Configure both ends and launch the tunnel from one form.","نقش سرور و تنظیمات تونل را یک‌جا انتخاب و اعمال کنید."],
+  statistics:["Statistics","آمار"], statisticsDesc:["Network and server resources in this session.","ترافیک و منابع سرور در این نشست."],
+  statsWindow:["Last two minutes of this session","دو دقیقهٔ اخیر این نشست"],
+  speed:["Speed test","تست سرعت"], speedDesc:["Throughput, latency, jitter and loss over a managed tunnel.","سرعت، پینگ، جیتر و افت در خود تونل."],
+  startSpeed:["Run speed test","شروع تست سرعت"], noSpeedTunnels:["No eligible running tunnels","تونل فعال سازگار پیدا نشد"],
+  measureSettings:["Measurement","اندازه‌گیری"], measureDuration:["Duration per direction","مدت هر جهت"],
+  measureStreams:["Concurrent TCP connections","اتصال‌های هم‌زمان TCP"], measureMode:["Test mode","حالت تست"],
+  measureTimed:["Timed test","تست زمان‌دار"], measureClassic:["Classic peer-compatible test","تست کلاسیک برای همتای قدیمی"],
+  measureHint:["Timed tests exclude the first quarter of each direction (up to 3 seconds). Update both peers first.","در تست زمان‌دار، یک‌چهارم اول هر جهت، حداکثر ۳ ثانیه، در نتیجه حساب نمی‌شود. ابتدا هر دو سرور را به‌روزرسانی کنید."],
+  measureWarming:["TCP warm-up","گرم‌شدن TCP"], testConfigure:["Configure test","تنظیم تست"],
+  testSteps:["Test stages","مراحل تست"], testMeasure:["Measure","اندازه‌گیری"],
+  testSuccess:["Passed paths","مسیرهای موفق"], testFastest:["Fastest successful download","سریع‌ترین دانلود موفق"],
+  testUseRoute:["Open tunnel wizard","باز کردن ویزارد ساخت"],
+  peerGuide:["Copy this private link into Peer Agent on the other server, then start the test.","این لینک خصوصی را در بخش همتا روی سرور مقابل وارد کنید و سپس تست را شروع کنید."],
+  testNoResult:["No complete measurements were returned.","نتیجهٔ کامل اندازه‌گیری دریافت نشد."], flow:["Traffic flow","جریان ترافیک"],
+  flowHint:["Measured download and upload on tunnel interfaces","دانلود و آپلود اندازه‌گیری‌شده روی رابط تونل‌ها"],
+  visiblePaths:["Shown paths","مسیرهای نمایش‌داده‌شده"],
+  panelNav:["Panel navigation","منوی پنل"], theme:["Switch light or dark theme","تغییر تم روشن و تیره"],
+  pauseLive:["Pause live updates","توقف به‌روزرسانی زنده"], resumeLive:["Resume live updates","ادامهٔ به‌روزرسانی زنده"],
+  livePaused:["Paused","متوقف"], confirmStop:["Stop this tunnel?","این تونل متوقف شود؟"],
+  controlApplied:["Service action applied.","عملیات سرویس انجام شد."],
+  createDesc:["Configure a Kerov tunnel step by step.","تونل Kerov را مرحله‌به‌مرحله تنظیم کنید."],
+  wizardSteps:["Tunnel setup steps","مراحل ساخت تونل"], wizardDestination:["Destination","مقصد"],
+  wizardProtocol:["Protocol","پروتکل"], wizardSecurity:["Security and port","امنیت و پورت"],
+  wizardFinish:["Forward and create","فوروارد و ساخت"], wizardImport:["Apply sync link","اعمال لینک همگام‌سازی"],
+  wizardProtocolHelp:["Choose a Kerov transport. Open Benchmark to compare tested paths.","ترنسپورت Kerov را انتخاب کنید. برای مقایسهٔ مسیرها از بنچمارک استفاده کنید."],
+  wizardNext:["Next","بعدی"], wizardPrevious:["Back","قبلی"],
+  trafficToday:["Today","امروز"], trafficMonth:["This month","این ماه"], trafficTotal:["Observed total","کل ثبت‌شده"],
+  noPeerReply:["No reply","بدون پاسخ"],
   tunnelDetail:["Tunnel management","مدیریت تونل"], tunnelDetailDesc:["Live health, diagnostics and service controls.","وضعیت زنده، عیب‌یابی و کنترل سرویس."],
   roleSection:["Server role","نقش این سرور"], iranRole:["Iran server","سرور ایران"], foreignRole:["Foreign server","سرور خارج"], iranDesc:["Create a tunnel and generate the peer link","ساخت تونل و تولید لینک همگام‌سازی"],
   foreignDesc:["Apply a sync link from the Iran server","وارد کردن لینک همگام‌سازی سرور ایران"],
@@ -1004,6 +1451,7 @@ function creationData() {
   return {role:state.create.role, ...state.create.draft};
 }
 async function openCreation() {
+  if (!$("creation-dialog").open) $("creation-dialog").showModal();
   const draft = state.create;
   if (!state.catalog && !state.loadingCatalog) {
     state.loadingCatalog = true;
@@ -1012,18 +1460,29 @@ async function openCreation() {
       const response = await api("/api/tunnel-form");
       if (state.create !== draft) return;
       state.catalog = response.directions;
+      state.cachedServerIp = response.serverIp;
       state.create.draft.iranIp ||= response.serverIp;
     } catch (error) {
       if (state.create === draft) state.create.error = error.message;
     } finally { if (state.create === draft) state.loadingCatalog = false; }
   }
+  if (!state.create.draft.iranIp && state.cachedServerIp) state.create.draft.iranIp = state.cachedServerIp;
+  if (state.catalog && state.createCandidate) {
+    const row = state.createCandidate;
+    const engine = state.catalog[row.direction]?.find(item => item.id === row.engine);
+    state.createCandidate = null;
+    if (engine?.transports.some(item => item.id === row.transport)) {
+      Object.assign(state.create.draft,{direction:row.direction,engine:row.engine,transport:row.transport});
+    }
+  }
   renderCreation();
-  if (state.catalog && state.create.role === "iran" && !state.create.schema && !state.create.loading) loadSettings();
+  if (state.catalog && state.create.step >= 2 && state.create.role === "iran" && !state.create.schema && !state.create.loading) loadSettings(true);
 }
 function chooseCreation(changes) {
   const c = state.create, d = c.draft;
-  if (Object.hasOwn(changes,"role")) c.role = changes.role;
+  if (Object.hasOwn(changes,"role")) { if (c.role === changes.role) return; c.role = changes.role; }
   else {
+    if (Object.entries(changes).every(([key,value]) => d[key] === value)) return;
     Object.assign(d,changes);
     const engines = state.catalog[d.direction];
     if (!engines.some(item => item.id === d.engine)) d.engine = engines[0].id;
@@ -1037,7 +1496,7 @@ function chooseCreation(changes) {
   c.revision++;
   c.loading = false;
   renderCreation();
-  if (c.role === "iran") loadSettings();
+  if (c.step >= 2 && c.role === "iran") loadSettings(true);
 }
 async function loadSettings(partial = false) {
   const c = state.create, draft = c.draft, revision = ++c.revision;
@@ -1065,54 +1524,97 @@ async function loadSettings(partial = false) {
     }
   }
 }
+function wizardAddress(key, required = false, family) {
+  const d = state.create.draft;
+  const iran = key === "iranIp";
+  return controlField(t(iran ? "endpointIr" : "endpointForeign"),
+    make("input",{dir:"ltr",name:key,value:d[key],required:required ? "" : null,
+      inputmode:"text",spellcheck:"false",placeholder:family === 6 ? (iran ? "2001:db8::1" : "2001:db8::2") : (iran ? "192.0.2.1" : "192.0.2.2"),
+      oninput:event => {d[key] = event.target.value.trim();}}));
+}
+
+function wizardDestination(c) {
+  const d = c.draft;
+  return make("div",{className:"wizard-stack"},
+    make("h3",{},t("roleSection")),
+    formOptions([["iran",t("iranRole"),t("iranDesc"),"↗"],["foreign",t("foreignRole"),t("foreignDesc"),"⇥"]],
+      c.role,role => chooseCreation({role}),"roleSection"),
+    c.role === "iran" ? make("div",{className:"field-grid"},
+      controlField(t("tunnelName"),make("input",{dir:"ltr",name:"name",value:d.name,placeholder:"edge-tunnel",maxlength:32,
+        required:"",pattern:"[A-Za-z0-9_\\-]{1,32}",oninput:event => {d.name = event.target.value;}})),
+      wizardAddress("iranIp",true),wizardAddress("foreignIp")) : null);
+}
+
+function wizardProtocols(c) {
+  const d = c.draft;
+  const engines = state.catalog[d.direction];
+  const engine = engines.find(item => item.id === d.engine);
+  return make("div",{className:"wizard-stack"},
+    make("h3",{},t("topology")),
+    formOptions([["reverse",t("reverse"),tr("Iran listens · Foreign connects"),"⇠"],
+      ["direct",t("direct"),tr("Foreign listens · Iran connects"),"⇢"]],
+      d.direction,direction => chooseCreation({direction}),"direction"),
+    make("div",{className:"wizard-guide"},
+      make("div",{},make("strong",{},t("selectEngine")),make("p",{},t("wizardProtocolHelp"))),
+      button(t("bench"),{onclick:() => navigate("bench")})),
+    make("div",{className:"engine-pills",role:"group","aria-label":t("engine")},engines.map(item =>
+      button(item.title,{"aria-pressed":String(d.engine === item.id),onclick:() => chooseCreation({engine:item.id})}))),
+    make("div",{className:"protocol-grid",role:"group","aria-label":t("transport")},engine.transports.map(item =>
+      make("button",{type:"button",className:"protocol-card","aria-pressed":String(d.transport === item.id),
+        onclick:() => chooseCreation({transport:item.id})},
+        make("strong",{dir:"ltr"},item.id),
+        item.description ? make("small",{dir:"auto"},item.description) : null))));
+}
+
 function renderCreation() {
   const root = $("creation-root");
-  if (!root || state.page !== "create") return;
+  if (state.page !== "create") return;
   const c = state.create, d = c.draft;
   if (!state.catalog) {
-    root.replaceChildren(formCard(t("create"),make("p",{className:c.error ? "error" : "muted"},c.error || t("waitSetup")),
+    root.replaceChildren(make("div",{className:"wizard-body"},
+      make("p",{className:c.error ? "error" : "muted"},c.error || t("waitSetup")),
       c.error ? button(t("setupRetry"),{onclick:openCreation}) : null));
     return;
   }
-  const engines = state.catalog[d.direction], engine = engines.find(item => item.id === d.engine);
-  const column = make("div",{className:"form-main"},
-    formCard(t("roleSection"),formOptions([
-      ["iran",t("iranRole"),t("iranDesc"),"↗"],
-      ["foreign",t("foreignRole"),t("foreignDesc"),"⇥"]
-    ],c.role,role => chooseCreation({role}),"roleSection")));
-  if (c.role === "iran") {
-    const needsForeign = c.schema?.requiresForeign ?? d.direction === "direct";
-    const family = c.schema?.ipVersion;
-    column.append(formCard(t("topology"),formOptions([
-      ["reverse",t("reverse"),tr("Iran listens · Foreign connects"),"⇠"],
-      ["direct",t("direct"),tr("Foreign listens · Iran connects"),"⇢"]
-    ],d.direction,direction => chooseCreation({direction}),"direction"),
-    make("div",{className:"field-grid"},
-      controlField(t("tunnelName"),make("input",{dir:"ltr",name:"name",value:d.name,placeholder:"edge-tunnel",maxLength:32,
-        required:"",pattern:"[A-Za-z0-9_\\-]{1,32}",oninput:event => {d.name = event.target.value; renderCreationSummary();}})),
-      controlField(t("endpointIr"),make("input",{dir:"ltr",name:"iranIp",value:d.iranIp,placeholder:family === 6 ? "2001:db8::1" : "192.0.2.1",
-        required:"",oninput:event => {d.iranIp = event.target.value;}})),
-      needsForeign ? controlField(t("endpointForeign"),make("input",{dir:"ltr",name:"foreignIp",value:d.foreignIp,placeholder:family === 6 ? "2001:db8::2" : "192.0.2.2",
-        required:"",oninput:event => {d.foreignIp = event.target.value;}})) : null,
-      family ? make("small",{},t(family === 6 ? "ipv6Note" : "ipv4Note")) : null)),
-    formCard(t("selectEngine"),make("div",{className:"field-grid"},
-      controlField(t("engine"),selectField(engines.map(item => [item.id,item.title]),d.engine,{dir:"ltr",onchange:event => chooseCreation({engine:event.target.value})})),
-      controlField(t("transport"),selectField(engine.transports.map(item => [item.id,item.id]),d.transport,{dir:"ltr",onchange:event => chooseCreation({transport:event.target.value})}))),
-    state.lang === "en" && engine.transports.find(item => item.id === d.transport)?.description
-      ? make("p",{className:"muted"},engine.transports.find(item => item.id === d.transport).description) : null),
-    make("div",{id:"dynamic-settings",className:"form-main"}));
-  } else {
-    column.append(formCard(t("link"),controlField(t("link"),make("textarea",{dir:"ltr",required:"",rows:5,value:d.link,
+  const stages = c.role === "iran" ? ["wizardDestination","wizardProtocol","wizardSecurity","wizardFinish"]
+                                   : ["wizardDestination","wizardImport"];
+  const steps = make("ol",{className:"wizard-steps","aria-label":t("wizardSteps")},
+    stages.map((label,i) => make("li",{className:i < c.step ? "done" : i === c.step ? "current" : "",
+      "aria-current":i === c.step ? "step" : null},
+        make("i",{"aria-hidden":"true"},i < c.step ? "✓" : num(i + 1)),make("span",{},t(label)))));
+  const form = make("form",{id:"wizard-form",onsubmit:advanceCreation});
+  const body = make("div",{className:"wizard-body"});
+  if (c.step === 0) body.append(wizardDestination(c));
+  else if (c.role === "foreign") body.append(make("div",{className:"wizard-stack"},
+    make("h3",{},t("link")),controlField(t("link"),make("textarea",{dir:"ltr",required:"",rows:5,value:d.link,
       placeholder:"kerov://…",spellcheck:"false",oninput:event => {d.link = event.target.value;}})),
-      make("p",{className:"muted"},t("trustedLink"))));
-  }
-  const form = make("form",{className:"creation-layout",onsubmit:submitCreation},column,
-    make("aside",{id:"create-summary",className:"creation-sidebar"}));
-  root.replaceChildren(form,make("div",{id:"deployment-result",className:"deployment-result"}));
+    make("p",{className:"muted"},t("trustedLink"))));
+  else if (c.step === 1) body.append(wizardProtocols(c));
+  else body.append(make("div",{id:"dynamic-settings",className:"wizard-stack"}),
+    c.step === 3 ? make("div",{id:"create-summary"}) : null);
+  body.append(make("div",{id:"deployment-result",className:"deployment-result"}));
+  form.append(body,make("footer",{className:"wizard-footer"}));
+  root.replaceChildren(steps,form);
   renderSettings();
   renderCreationSummary();
   renderDeployment();
 }
+
+function advanceCreation(event) {
+  event.preventDefault();
+  const c = state.create;
+  const last = c.role === "iran" ? 3 : 1;
+  if (c.step === last) {
+    submitCreation(event);
+    return;
+  }
+  if (c.role === "iran" && c.step === 2 && (!c.schema || c.loading || c.error)) return;
+  c.step++;
+  renderCreation();
+  if (c.role === "iran" && c.step === 2 && !c.schema && !c.loading) loadSettings(true);
+  $("wizard-form")?.querySelector("input,button,select")?.focus({preventScroll:true});
+}
+
 function workingValue(field) {
   return state.create.draft.values[field.id] ?? field.value ?? "";
 }
@@ -1129,11 +1631,16 @@ function renderSettings() {
     return;
   }
   if (!schema) {
-    target.replaceChildren(formCard(t("advanced"),make("p",{className:"muted","aria-live":"polite"},t("waitSetup"))));
+    target.replaceChildren(make("p",{className:"muted","aria-live":"polite"},t("waitSetup")));
     renderCreationSummary();
     return;
   }
   if (c.loading && target.childElementCount) {
+    renderCreationSummary();
+    return;
+  }
+  if (c.step === 3) {
+    target.replaceChildren(schema.ports ? portSection(schema.ports) : make("p",{className:"muted"},t("noForward")));
     renderCreationSummary();
     return;
   }
@@ -1156,8 +1663,11 @@ function renderSettings() {
       required:field.required ? "" : null,placeholder:field.secret ? t("skip") : "",
       oninput:event => {d.values[field.id] = event.target.value;}}));
   });
-  target.replaceChildren(formCard(t("advanced"),inputs.length ? make("div",{className:"field-grid"},inputs) : make("p",{className:"muted"},t("noSetup"))));
-  if (schema.ports) target.append(portSection(schema.ports));
+  target.replaceChildren(make("h3",{},t("wizardSecurity")),
+    schema.requiresForeign || schema.ipVersion ? make("div",{className:"field-grid"},
+      schema.ipVersion ? wizardAddress("iranIp",true,schema.ipVersion) : null,
+      wizardAddress("foreignIp",schema.requiresForeign,schema.ipVersion)) : null,
+    inputs.length ? make("div",{className:"field-grid"},inputs) : make("p",{className:"muted"},t("noSetup")));
   if (currentField) [...target.querySelectorAll("[data-field]")].find(element => element.dataset.field === currentField)?.focus();
   renderCreationSummary();
 }
@@ -1179,18 +1689,33 @@ function portSection(settings) {
     }}));
 }
 function renderCreationSummary() {
-  const root = $("create-summary");
-  if (!root || !state.catalog) return;
-  const {role,draft,schema,error,loading,submitting} = state.create;
-  const content = [[t("roleSection"),t(role + "Role")]];
-  if (role === "iran") content.push([t("name"),draft.name || "—"],[t("direction"),t(draft.direction)],
-    [t("engine"),state.catalog[draft.direction].find(item => item.id === draft.engine)?.title],[t("transport"),draft.transport]);
-  const locked = submitting || (state.job && !state.job.finished) || (role === "iran" && (!schema || loading || error));
-  root.replaceChildren(formCard(t("summary"),make("dl",{className:"detail-list"},content.map(([key,value]) =>
-    make("div",{},make("dt",{},key),make("dd",{},make("bdi",{},value))))),
-    make("button",{className:"button primary launch",disabled:locked ? "" : null},t(role === "iran" ? "launch" : "applyLink")),
-    button(t("back"),{onclick:() => navigate("tunnels")})));
+  const footer = $("wizard-form")?.querySelector(".wizard-footer"), summary = $("create-summary");
+  if (!footer) return;
+  const c = state.create, d = c.draft;
+  const finishedStep = c.step === (c.role === "iran" ? 3 : 1);
+  const job = state.job;
+  const complete = job?.flow === "provision" && job.finished && job.code === 0;
+  const locked = c.submitting || (job && !job.finished && finishedStep) || (c.role === "iran" &&
+    c.step >= 2 && (!c.schema || c.loading || c.error));
+  if (summary) {
+    const content = [[t("roleSection"),t(c.role + "Role")],[t("name"),d.name],
+      [t("direction"),t(d.direction)],[t("engine"),state.catalog[d.direction].find(item => item.id === d.engine)?.title],
+      [t("transport"),d.transport]];
+    summary.replaceChildren(make("div",{className:"wizard-review"},make("h3",{},t("summary")),
+      make("dl",{className:"detail-list"},content.map(([key,value]) =>
+        make("div",{},make("dt",{},key),make("dd",{},make("bdi",{},value || "—")))))));
+  }
+  footer.replaceChildren(
+    c.step > 0 && !complete ? button(t("wizardPrevious"),{onclick:() => {c.step--;renderCreation();}}) :
+      button(t("close"),{onclick:() => navigate(state.createFrom || "overview")}),
+    complete && finishedStep ? button(t("create"),{onclick:() => {
+      state.job = null;
+      state.create = newCreation();
+      openCreation();
+    }},"primary") : make("button",{type:"submit",className:"button primary",disabled:locked ? "" : null},
+      t(finishedStep ? (c.role === "iran" ? "launch" : "applyLink") : "wizardNext")));
 }
+
 async function submitCreation(event) {
   event.preventDefault();
   const c = state.create;
@@ -1228,8 +1753,14 @@ function renderDeployment() {
     ...(job?.links || []).filter(item => item.type === "link").map(item => copyLink(item.value,"link")),
     job?.finished ? button(t("resultsReceiver"),{onclick:() => navigate("tunnels")}) : null));
 }
+function createFromBenchmark(row) {
+  state.create = newCreation();
+  state.createCandidate = row;
+  navigate("create");
+}
+
 function newCreation() {
-  return {role:"iran",schema:null,loading:false,revision:0,error:"",submitting:false,resultError:"",
+  return {role:"iran",step:0,schema:null,loading:false,revision:0,error:"",submitting:false,resultError:"",
     draft:{direction:"reverse",engine:"dagger",transport:"tcp",name:"",iranIp:"",foreignIp:"",link:"",values:{},ports:[]}};
 }
 
@@ -1252,6 +1783,324 @@ Object.assign(translations, {
 function clearPasswordSettings() {
   $("password-settings").reset();
   setText("password-message","");
+}
+
+Object.assign(translations, {
+  balance:["Load balancing","توزیع بار"],
+  balanceDesc:["Distribute new TCP connections across selected tunnels.","اتصال‌های جدید TCP را بین تانل‌های انتخابی پخش کنید."],
+  balGroup:["TCP balancing group","گروه توزیع بار TCP"],
+  balanceCreate:["New balancing group","ساخت گروه توزیع بار"],
+  balanceEntry:["Listener and probe","ورودی و تست مقصد"], balanceMembers:["Member tunnels","تانل‌های عضو"],
+  balancePreview:["Preflight results","نتیجهٔ تست اولیه"], balanceRetest:["Test again","تست دوباره"],
+  balanceSelectError:["Choose between 2 and 8 different tunnels.","بین ۲ تا ۸ تونل متفاوت انتخاب کنید."],
+  balancePreviewError:["No path passed. Check the probe key, responder and TCP forwards.","هیچ مسیر سالمی پیدا نشد. کلید، پاسخ‌دهنده و فورواردهای TCP را بررسی کنید."],
+  balanceStopConfirm:["Stop this group and disconnect its open connections?","گروه متوقف و اتصال‌های باز آن قطع شوند؟"],
+  balPick:["Select 2–8 tunnels with separate TCP forwards for user traffic and tests.","برای هرکدام از ۲ تا ۸ تانل، دو پورت مجزا برای ترافیک و تست انتخاب کنید."],
+  balBind:["Bind IPv4","آدرس IPv4 ورودی"],
+  balPublic:["Public TCP port","پورت عمومی TCP"],
+  balKey:["Shared probe key","کلید مشترک تست"],
+  balStart:["Start and test","شروع و تست مسیرها"],
+  balStop:["Stop balancing","توقف توزیع بار"],
+  balExit:["Exit probe responder","پاسخ‌دهندهٔ تست در سرور مقصد"],
+  balExitHelp:["Start the responder at the destination first. Copy the key before starting, then use it at the entry.","کلید را کپی کنید و پاسخ‌دهنده را در مقصد روشن کنید. در سرور ورودی همان کلید را بزنید."],
+  balTestPort:["Destination probe port","پورت تست در مقصد"],
+  balGenerate:["Generate key","ساخت کلید"],
+  balStartProbe:["Start responder","روشن کردن پاسخ‌دهنده"],
+  balStopProbe:["Stop responder","توقف پاسخ‌دهنده"],
+  balTraffic:["Traffic forwarding port","پورت عبور ترافیک"],
+  balProbe:["Test forwarding port","پورت عبور تست"],
+  balNoTunnels:["No eligible TCP tunnel forwards found.","تانلی با پورت TCP سازگار پیدا نشد."],
+  balOn:["Running","فعال"],
+  balOff:["Stopped","متوقف"],
+  balHealthy:["Healthy","سالم"],
+  balDown:["Unavailable","در دسترس نیست"],
+  balSample:["Sample speed","سرعت نمونه"],
+  balReliability:["Successful checks","تست‌های موفق"],
+  balActive:["Active connections","اتصال‌های فعال"],
+  balLatency:["Latency","تأخیر"],
+  balState:["Status","وضعیت"],
+  balTunnel:["Tunnel","تانل"],
+  balWait:["Testing and starting…","در حال آزمایش و راه‌اندازی…"],
+  balStrategy:["Strategy","روش انتخاب مسیر"],
+  balWeighted:["Weighted Balance","توزیع وزن‌دار"],
+  balBest:["Best Path","بهترین مسیر"],
+  balCheckInterval:["Health check interval (s)","فاصلهٔ تست سلامت (ثانیه)"],
+  balSpeedInterval:["Speed sample interval (s)","فاصلهٔ تست سرعت (ثانیه)"],
+  balMargin:["Best Path improvement (%)","حداقل بهبود برای سوییچ (٪)"],
+  balSwitchChecks:["Consecutive better checks","تعداد تست بهتر پیاپی"],
+  balApply:["Apply policy live","اعمال زندهٔ تنظیمات"],
+  balPreferred:["Preferred path","مسیر ترجیحی"],
+  balNoPath:["Waiting for a healthy path","در انتظار مسیر سالم"],
+  balRejected:["Rejected connections","اتصال‌های ناموفق"],
+  balScore:["Score","امتیاز"],
+  balWeight:["Weight","وزن"],
+  balFlow:["Download / Upload","دانلود / آپلود"],
+  balAction:["Action","عملیات"],
+  balDrain:["Drain","خارج‌کردن از چرخه"],
+  balDraining:["Draining","در حال تخلیه"],
+  balResume:["Resume","بازگرداندن مسیر"],
+  balMaintenance:["Applying change…","در حال اعمال تغییر…"],
+  balReason_timeout:["Probe timed out","مهلت تست تمام شد"],
+  balReason_refused:["Connection refused","اتصال رد شد"],
+  balReason_incomplete:["Invalid or incomplete probe","تست نامعتبر یا ناقص"],
+  balReason_dial:["Traffic connection failed","اتصال ترافیک ناموفق بود"],
+  balReason_pending:["Waiting for probe","در انتظار تست"],
+  balReason_recovering:["Confirming recovery","در حال تأیید بازیابی"]
+});
+
+let balanceView, balanceTimer, balanceRevision = 0;
+const balFields = $("balance-routes");
+const balancePolicyFields = $("balance-policy").querySelector(".balance-policy-grid");
+let balanceStep = 0, balancePreview, balanceWizardRevision = 0, balanceWizardBusy = false;
+
+function formatBalanceBytes(bytes) {
+  if (bytes == null) return "—";
+  if (bytes < 1024) return bytes + " B";
+  if (bytes < 1024 ** 2) return (bytes / 1024).toFixed(1) + " KiB";
+  return (bytes / 1024 ** 2).toFixed(1) + " MiB";
+}
+
+function renderBalanceStatus(view) {
+  $("balance-add").hidden = view.active;
+  $("balance-stop").hidden = !view.active;
+  $("balance-policy").hidden = !view.active;
+  $("balance-policy-save").hidden = !view.active;
+  $("balance-probe").hidden = view.probeActive;
+  $("balance-probe-stop").hidden = !view.probeActive;
+  $("balance-probe-status").textContent = t(view.probeActive ? "balOn" : "balOff");
+  const status = $("balance-status");
+  status.replaceChildren(make("p", {}, t(view.active ? "balOn" : "balOff") +
+    (view.active ? " · " + view.listenAddress + ":" + view.listenPort : "")));
+  if (!view.active) return;
+  status.append(make("div",{className:"balance-summary"},
+    balanceMetric("balStrategy",t(view.appliedStrategy === "best" ? "balBest" : "balWeighted")),
+    balanceMetric("balPreferred",view.preferred || t("balNoPath")),
+    balanceMetric("balActive",num(view.routes.reduce((sum,row) => sum + (row.active || 0),0))),
+    balanceMetric("balRejected",num(view.rejected))));
+  if (view.routes.length) status.append(make("div",{className:"balance-route-grid"},view.routes.map(route =>
+    balanceRouteCard(route,view.configured.find(row => row.name === route.name)))));
+}
+
+function balanceMetric(label,value) {
+  return make("div",{className:"tunnel-stat"},make("small",{},t(label)),make("strong",{dir:"auto"},value));
+}
+
+function balanceRouteCard(route,current,preview = false) {
+  const draining = Boolean(current?.draining);
+  const stateLabel = draining ? "balDraining" : route.healthy ? "balHealthy" : "balDown";
+  const reason = route.reason && route.reason !== "ready" ? t("balReason_" + route.reason) : null;
+  const unit = (value,suffix) => Number.isFinite(value) ? displayNumber(value) + suffix : "—";
+  return make("article",{className:"card balance-route" + (route.preferred ? " preferred" : "")},
+    make("header",{},make("h3",{dir:"auto"},route.name),tag(t(stateLabel),route.healthy && !draining ? "good" : "bad"),
+      route.preferred ? tag(t("balPreferred"),"good") : null),
+    make("div",{className:"balance-route-metrics"},balanceMetric("balSample",unit(route.speed," Mbps")),
+      balanceMetric("balLatency",unit(route.latency," ms")),balanceMetric("balReliability",unit(route.success,"%"))),
+    !preview ? make("div",{className:"balance-route-metrics"},
+      balanceMetric("balScore",unit(route.score,route.weight ? " · " + t("balWeight") + " " + route.weight : "")),
+      balanceMetric("balActive",num(route.active) + " / " + num(route.total)),
+      balanceMetric("balFlow",volume(route.downloaded) + " / " + volume(route.uploaded))) : null,
+    reason ? make("small",{className:"balance-reason"},reason) : null,
+    !preview ? button(t(draining ? "balResume" : "balDrain"),{onclick:event => changeBalance(
+      {mode:"entry",action:"drain",route:route.name,drain:!draining},event.currentTarget)}) : null);
+}
+
+function balancePolicy() {
+  return Object.fromEntries([...balancePolicyFields.querySelectorAll("input,select")].map(field =>
+    [field.name,field.name === "strategy" ? field.value : Number(field.value)]));
+}
+
+function renderBalanceRoutes(view) {
+  balFields.replaceChildren();
+  if (!view.catalog.length) balFields.append(message(t("balNoTunnels")));
+  for (const tunnel of view.catalog) {
+    const saved = view.configured.find(route => route.name === tunnel.name);
+    const enabled = make("input", {type:"checkbox"});
+    enabled.checked = !!saved;
+    const selectors = [["traffic","balTraffic"], ["probe","balProbe"]].map(([key,label]) => {
+      const field = make("select", {"data-port":key, "aria-label":t(label)}, tunnel.ports.map(row =>
+        make("option", {value:row.bind}, row.bind + " → " + row.target)));
+      field.value = saved ? saved[key] : tunnel.ports[key === "traffic" ? 0 : 1]?.bind ?? "";
+      return make("label", {}, make("span", {"data-text":label}, t(label)), field);
+    });
+    balFields.append(make("fieldset", {"data-tunnel":tunnel.name},
+      make("legend", {}, make("label", {}, enabled, " " + tunnel.name + " · " + tunnel.engine + "/" + tunnel.transport)),
+      selectors));
+  }
+  $("balance-address").value = view.listenAddress ?? "0.0.0.0";
+  $("balance-port").value = view.listenPort ?? 2053;
+  $("balance-probe-port").value = view.probePort ?? 29500;
+  for (const [key,value] of Object.entries(view.policy)) {
+    const field = [...balancePolicyFields.querySelectorAll("input,select")].find(input => input.name === key);
+    if (field) field.value = value;
+  }
+}
+
+async function loadBalance() {
+  const request = ++balanceRevision;
+  clearTimeout(balanceTimer);
+  try {
+    const view = await api("/api/balance");
+    if (state.page !== "balance" || request !== balanceRevision) return;
+    balanceView = view;
+    renderBalanceRoutes(view);
+    renderBalanceStatus(view);
+    balanceTimer = setTimeout(refreshBalance, 4000);
+  } catch (error) {
+    if (state.page === "balance") toast(tr(error.message), true);
+  }
+}
+
+async function refreshBalance() {
+  const request = balanceRevision;
+  if (state.page !== "balance") return;
+  try {
+    const view = await api("/api/balance/status");
+    if (state.page !== "balance" || request !== balanceRevision) return;
+    balanceView = view;
+    renderBalanceStatus(view);
+  } catch {
+    // The next poll retries a transient status error.
+  }
+  if (state.page === "balance" && request === balanceRevision) balanceTimer = setTimeout(refreshBalance,4000);
+}
+
+async function changeBalance(data, control) {
+  control.disabled = true;
+  try {
+    if (data.mode === "entry" && data.action === "stop" && !window.confirm(t("balanceStopConfirm"))) return;
+    if (data.mode === "entry" && data.action === "start") setText("balance-wizard-error","");
+    toast(t(data.action === "start" ? "balWait" : "balMaintenance"));
+    const view = await api("/api/balance",data);
+    if (data.action === "start") {
+      if (data.mode === "entry") $("balance-dialog").close();
+      $("balance-key").value = "";
+      $("balance-probe-key").value = "";
+    }
+    if (state.page === "balance") {
+      if (data.action === "drain" || data.action === "policy") {
+        balanceView = view;
+        renderBalanceStatus(view);
+      } else {
+        await loadBalance();
+      }
+    }
+  } catch (error) {
+    if ($("balance-dialog").open) setText("balance-wizard-error",tr(error.message));
+    else toast(tr(error.message),true);
+  } finally {
+    control.disabled = false;
+  }
+}
+
+function balanceRequest(action) {
+  const routes = [...balFields.querySelectorAll("fieldset")].filter(row => row.querySelector("input").checked)
+    .map(row => ({name:row.dataset.tunnel,traffic:Number(row.querySelector('[data-port="traffic"]').value),
+                  probe:Number(row.querySelector('[data-port="probe"]').value)}));
+  return {mode:"entry",action,routes,policy:balancePolicy(),address:$("balance-address").value.trim(),
+          port:Number($("balance-port").value),key:$("balance-key").value.trim()};
+}
+
+function renderBalanceWizard() {
+  $("balance-steps").replaceChildren(...stepStrip(["balanceEntry","balanceMembers","balStrategy","balancePreview"],balanceStep));
+  $("balance-entry").querySelectorAll(".balance-stage").forEach(stage => {
+    stage.hidden = Number(stage.dataset.step) !== balanceStep;
+  });
+  setText("balance-back",t(balanceStep ? "wizardPrevious" : "close"));
+  setText("balance-next",t(balanceStep === 3 ? "balStart" : "wizardNext"));
+  $("balance-next").disabled = balanceWizardBusy || (balanceStep === 3 && !balancePreview?.routes.some(row => row.healthy));
+  $("balance-retest").disabled = balanceWizardBusy;
+  if (balanceStep === 3) {
+    const data = balanceRequest("preview");
+    $("balance-review").replaceChildren(make("div",{className:"balance-summary"},
+      balanceMetric("balPublic",data.address + ":" + data.port),
+      balanceMetric("balanceMembers",num(data.routes.length)),
+      balanceMetric("balStrategy",t(data.policy.strategy === "best" ? "balBest" : "balWeighted"))));
+    $("balance-preview").replaceChildren(balanceWizardBusy ? message(t("balWait")) :
+      balancePreview ? make("div",{className:"balance-route-grid"},balancePreview.routes.map(row => balanceRouteCard(row,null,true))) : "");
+  }
+}
+
+async function testBalanceWizard() {
+  const serial = ++balanceWizardRevision;
+  balanceWizardBusy = true;
+  balancePreview = null;
+  setText("balance-wizard-error","");
+  renderBalanceWizard();
+  try {
+    const result = await api("/api/balance",balanceRequest("preview"));
+    if (serial !== balanceWizardRevision || balanceStep !== 3 || !$("balance-dialog").open) return;
+    balancePreview = result;
+    if (!result.routes.some(row => row.healthy)) setText("balance-wizard-error",t("balancePreviewError"));
+  } catch (error) {
+    if (serial === balanceWizardRevision && $("balance-dialog").open) setText("balance-wizard-error",tr(error.message));
+  } finally {
+    if (serial === balanceWizardRevision && $("balance-dialog").open) {
+      balanceWizardBusy = false;
+      renderBalanceWizard();
+    }
+  }
+}
+
+$("balance-add").addEventListener("click",() => {
+  balanceStep = 0;
+  balancePreview = null;
+  balanceWizardBusy = false;
+  $("balance-wizard-policy").append(balancePolicyFields);
+  setText("balance-wizard-error","");
+  renderBalanceWizard();
+  $("balance-dialog").showModal();
+});
+$("balance-back").addEventListener("click",() => {
+  if (!balanceStep) { $("balance-dialog").close(); return; }
+  balanceStep--;
+  balanceWizardRevision++;
+  balanceWizardBusy = false;
+  setText("balance-wizard-error","");
+  renderBalanceWizard();
+});
+$("balance-retest").addEventListener("click",testBalanceWizard);
+$("balance-dialog").addEventListener("close",() => {
+  balanceWizardRevision++;
+  balanceWizardBusy = false;
+  $("balance-key").value = "";
+  $("balance-policy").prepend(balancePolicyFields);
+});
+$("balance-entry").addEventListener("submit",event => {
+  event.preventDefault();
+  if (balanceWizardBusy) return;
+  setText("balance-wizard-error","");
+  const stage = $("balance-entry").querySelector('.balance-stage[data-step="' + balanceStep + '"]');
+  for (const field of stage.querySelectorAll("input,select")) if (!field.reportValidity()) return;
+  if (balanceStep === 1) {
+    const count = balanceRequest("preview").routes.length;
+    if (count < 2 || count > 8) { setText("balance-wizard-error",t("balanceSelectError")); return; }
+  }
+  if (balanceStep === 3) {
+    if (balancePreview?.routes.some(row => row.healthy)) {
+      changeBalance(balanceRequest("start"),event.submitter);
+    }
+    return;
+  }
+  balanceStep++;
+  if (balanceStep === 3) testBalanceWizard();
+  else renderBalanceWizard();
+});
+$("balance-policy").addEventListener("submit",event => {
+  event.preventDefault();
+  if (balanceView?.active) changeBalance({mode:"entry",action:"policy",policy:balancePolicy()},event.submitter);
+});
+$("balance-probe").addEventListener("submit",event => {
+  event.preventDefault();
+  changeBalance({mode:"probe",action:"start",port:Number($("balance-probe-port").value),
+                 key:$("balance-probe-key").value.trim()}, event.submitter);
+});
+$("balance-keygen").addEventListener("click",() => {
+  $("balance-probe-key").value = [...crypto.getRandomValues(new Uint8Array(32))]
+    .map(byte => byte.toString(16).padStart(2,"0")).join("");
+  $("balance-probe-key").select();
+});
+for (const [id,mode] of [["balance-stop","entry"],["balance-probe-stop","probe"]]) {
+  $(id).addEventListener("click",event => changeBalance({mode,action:"stop"},event.currentTarget));
 }
 
 $("password-settings").addEventListener("submit", async event => {
@@ -1298,11 +2147,11 @@ Object.assign(translations,{
   lastSample:["Last sample","آخرین نمونه"],
   waitingSamples:["Waiting for data","در انتظار داده"]
 });
-const pageSymbols = {overview:"▥",tunnels:"⇄",bench:"◴",tools:"⌘",cores:"⬡",settings:"⚙",create:"＋"};
-const jumpPages = ["overview","tunnels","create","bench","tools","cores","settings"];
+const pageSymbols = {overview:"▥",tunnels:"⇄",statistics:"▥",speed:"◉",bench:"◴",balance:"⤨",tools:"⌘",cores:"⬡",settings:"⚙",create:"＋"};
+const jumpPages = ["overview","tunnels","create","statistics","speed","bench","balance","tools","cores","settings"];
 
 function openJumpSearch() {
-  if ($("panel").hidden || $("modal").open || $("jump-dialog").open) return;
+  if ($("panel").hidden || $("modal").open || $("creation-dialog").open || $("balance-dialog").open || $("jump-dialog").open) return;
   $("jump-query").value = "";
   renderJumpResults();
   $("jump-dialog").showModal();
@@ -1358,7 +2207,7 @@ $("sign-in").addEventListener("submit",async event => {
 document.addEventListener("click",async event => {
   const control = event.target.closest("[data-act],[data-page],[data-flow]");
   if (!control) return;
-  if (control.dataset.page) navigate(control.dataset.page);
+  if (control.dataset.page) { if (control.tagName === "A") event.preventDefault(); navigate(control.dataset.page); }
   if (control.dataset.flow) openFlow(control.dataset.flow);
   switch (control.dataset.act) {
     case "language":
@@ -1371,8 +2220,24 @@ document.addEventListener("click",async event => {
       try { await api("/api/logout",{}); showLogin(); }
       catch (error) { toast(tr(error.message),true); }
       break;
+    case "theme":
+      document.documentElement.dataset.theme = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+      localStorage.setItem("kerov-display-theme",document.documentElement.dataset.theme);
+      if (state.page === "overview") renderOverview();
+      if (state.page === "statistics") renderStatistics();
+      if (state.page === "speed") renderSpeedMeter();
+      if (state.page === "tunnelDetail") refreshTunnelHeader();
+      break;
+    case "pause":
+      state.live = !state.live;
+      if (state.live) poll();
+      else clearTimeout(state.poll);
+      updateStatus();
+      break;
     case "search": openJumpSearch(); break;
     case "close-search": $("jump-dialog").close(); break;
+    case "close-create": navigate(state.createFrom || "overview"); break;
+    case "balance-close": $("balance-dialog").close(); break;
     case "reveal": {
       $("password").type = $("password").type === "password" ? "text" : "password";
       updatePasswordToggle();
@@ -1381,11 +2246,24 @@ document.addEventListener("click",async event => {
     case "close": closeModal(); break;
   }
 });
+$("creation-dialog").addEventListener("close",() => {
+  if (state.page === "create" && !$("creation-dialog").open) navigate(state.createFrom || "overview");
+});
 $("modal").addEventListener("close",() => {
   $("modal-body").replaceChildren();
 });
+$("measure-mode").addEventListener("change",() => {
+  const classic = $("measure-mode").value === "classic";
+  $("measure-duration").disabled = classic;
+  $("measure-streams").disabled = classic;
+});
 $("tunnel-search").addEventListener("input",() => renderTunnels(true));
 for (const id of ["status-filter","engine-filter"]) $(id).addEventListener("change",() => renderTunnels(true));
-new ResizeObserver(() => { if (state.page === "overview") drawChart(); }).observe($("traffic-chart"));
+const chartObserver = new ResizeObserver(() => {
+  if (state.page === "overview") drawChart();
+  if (state.page === "statistics") renderStatistics();
+});
+for (const id of ["traffic-chart","stats-network"]) chartObserver.observe($(id));
+document.documentElement.dataset.theme = localStorage.getItem("kerov-display-theme") === "light" ? "light" : "dark";
 updateLanguage();
 api("/api/session").then(showPanel).catch(showLogin);

@@ -3,14 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#0a1026">
+  <meta name="theme-color" content="#121214">
   <title>Kerov Tunnel</title>
   <link rel="stylesheet" href="/style.css">
   <script src="/app.js" defer></script>
 </head>
 <body>
   <section id="login" class="login" hidden>
-    <div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
     <button type="button" class="button ghost language login-language" data-act="language"></button>
     <form id="sign-in" class="sign-in">
       <div class="login-glyph" aria-hidden="true">K</div>
@@ -23,31 +22,44 @@
   </section>
 
   <div id="panel" class="layout" hidden>
-    <aside class="sidebar">
-      <div class="brand"><span class="brand-mark" aria-hidden="true">K</span><div><strong>Kerov Tunnel</strong><small data-text="control">Tunnel control center</small></div></div>
-      <nav aria-label="Panel navigation">
-        <p class="nav-label" data-text="workspace">WORKSPACE</p>
-        <button type="button" class="nav-item" data-page="overview"><span class="nav-icon" aria-hidden="true">◫</span><span data-text="overview">Overview</span></button>
-        <button type="button" class="nav-item" data-page="tunnels"><span class="nav-icon" aria-hidden="true">⇄</span><span data-text="tunnels">Tunnels</span></button>
-        <button type="button" class="nav-item" data-page="bench"><span class="nav-icon" aria-hidden="true">◴</span><span data-text="bench">Benchmark</span></button>
-        <p class="nav-label" data-text="system">SYSTEM</p>
-        <button type="button" class="nav-item" data-page="tools"><span class="nav-icon" aria-hidden="true">⌘</span><span data-text="tools">Server tools</span></button>
-        <button type="button" class="nav-item" data-page="cores"><span class="nav-icon" aria-hidden="true">⬡</span><span data-text="cores">Core status</span></button>
-        <button type="button" class="nav-item" data-page="settings"><span class="nav-icon" aria-hidden="true">⚙</span><span data-text="settings">Settings</span></button>
-      </nav>
-      <div class="sidebar-footer">
-        <div class="node-label"><span class="node-icon" aria-hidden="true">⌁</span><div><small data-text="node">Server node</small><strong id="hostname">—</strong></div></div>
-        <button type="button" class="nav-item logout" data-act="logout"><span class="nav-icon" aria-hidden="true">↪</span><span data-text="logout">Sign out</span></button>
-      </div>
-    </aside>
     <div class="workspace">
-      <header class="topbar"><span class="breadcrumb"><span data-text="workspace">Workspace</span><span aria-hidden="true">/</span><strong id="crumb"></strong></span>
-        <button id="open-search" type="button" class="quick-search" data-act="search" aria-keyshortcuts="Control+K Meta+K"><span aria-hidden="true">⌕</span><span data-text="jumpSearch">Search pages or tunnels</span><kbd aria-hidden="true">Ctrl K</kbd></button>
-        <div class="header-controls"><span id="live-badge" class="online"><i></i><span>—</span></span><button type="button" class="button ghost language" data-act="language"></button><button type="button" class="avatar" title="Sign out" aria-label="Sign out" data-act="logout">A</button></div>
+      <header class="topbar">
+        <a class="brand" href="#" data-page="overview"><span class="brand-mark" aria-hidden="true">⌁</span><strong>Kerov</strong><small>v2.3.20</small></a>
+        <nav class="panel-nav" aria-label="Panel navigation" data-aria="panelNav">
+          <button type="button" class="nav-item" data-page="overview" data-text="overview">Overview</button>
+          <button type="button" class="nav-item" data-page="tunnels" data-text="tunnels">Tunnels</button>
+          <button type="button" class="nav-item" data-page="statistics" data-text="statistics">Statistics</button>
+          <button type="button" class="nav-item" data-page="speed" data-text="speed">Speed test</button>
+          <button type="button" class="nav-item" data-page="bench" data-text="bench">Benchmark</button>
+          <button type="button" class="nav-item" data-page="balance" data-text="balance">Load balancing</button>
+          <button type="button" class="nav-item" data-page="tools" data-text="tools">Server tools</button>
+          <button type="button" class="nav-item" data-page="cores" data-text="cores">Core status</button>
+          <button type="button" class="nav-item" data-page="settings" data-text="settings">Settings</button>
+        </nav>
+        <div class="header-controls">
+          <span id="live-badge" class="online"><i></i><span>—</span></span>
+          <button type="button" class="button icon-button" data-act="pause" id="live-toggle" data-aria="pauseLive" aria-pressed="false">◉</button>
+          <button type="button" class="button icon-button" data-act="theme" data-aria="theme">☼</button>
+          <button type="button" class="button icon-button" data-act="search" data-aria="jumpSearch" aria-keyshortcuts="Control+K Meta+K">⌕</button>
+          <button type="button" class="button ghost language" data-act="language"></button>
+          <button type="button" class="button icon-button primary" data-page="create" data-aria="create">+</button>
+          <button type="button" class="button icon-button" data-act="logout" data-aria="logout">↪</button>
+        </div>
       </header>
       <main id="main">
-        <header class="page-header"><div class="page-heading"><span id="page-emblem" class="page-emblem" aria-hidden="true">◫</span><div><h1 id="page-title"></h1><p id="page-summary"></p></div></div><button class="button primary" type="button" data-page="create" id="create-button"><span aria-hidden="true">＋</span> <span data-text="create">Create tunnel</span></button></header>
+        <header class="page-header"><div class="page-heading"><div><h1 id="page-title"></h1><p id="page-summary"></p></div></div><button class="button primary" type="button" data-page="create" id="create-button"><span aria-hidden="true">＋</span> <span data-text="create">Create tunnel</span></button></header>
         <section id="overview" class="page">
+          <div class="overview-lead">
+            <article class="card flow-card">
+              <div class="card-heading"><div><h2 class="display-heading" data-text="flow">Traffic flow</h2><p data-text="flowHint">Live tunnel throughput</p></div><span class="tag" id="flow-count"></span></div>
+              <div id="traffic-flow"></div>
+            </article>
+            <article class="card node-summary">
+              <div class="card-heading"><div><h2 data-text="node">Server node</h2><strong id="overview-hostname" dir="ltr">—</strong></div><span id="server-bbr" class="tag"></span></div>
+              <div class="server-unit" aria-hidden="true"><div><i></i><i></i><i></i><b></b></div><div><i></i><i></i><i></i><b></b></div><div><i></i><i></i><i></i><b></b></div></div>
+              <div class="card-heading"><span id="overview-sample" class="muted"></span><button type="button" class="button ghost" data-page="tools" data-text="tools">Server tools</button></div>
+            </article>
+          </div>
           <div class="overview-grid" id="gauges"></div>
           <div class="dashboard-grid">
             <article class="card network">
@@ -74,19 +86,12 @@
               <div class="card-heading"><div><h2 data-text="recent">Managed tunnels</h2><p data-text="recentHint">Service state and interface throughput</p></div><button type="button" class="button ghost" data-page="tunnels" data-text="viewAll">View all</button></div>
               <div id="overview-table"></div>
             </article>
-            <article class="card node-summary">
-              <div class="node-orb" aria-hidden="true"><i></i><i></i><i></i></div>
-              <h2 data-text="node">Server node</h2>
-              <strong id="overview-hostname" dir="ltr">—</strong>
-              <span id="overview-sample" class="muted"></span>
-              <button type="button" class="button ghost" data-page="tools" data-text="tools">Server tools</button>
-            </article>
+
           </div>
         </section>
         <section id="tunnels" class="page" hidden>
           <div id="tunnel-stats" class="overview-grid"></div>
-          <article class="card table-card">
-            <div class="card-heading"><div><h2 data-text="recent">Managed tunnels</h2><p data-text="recentHint">Service state and interface throughput</p></div></div>
+          <article class="tunnel-list">
             <div class="tunnel-toolbar">
               <input id="tunnel-search" class="search" type="search" data-placeholder="search" aria-label="Search tunnels">
               <select id="status-filter" aria-label="Filter by status"></select>
@@ -94,15 +99,85 @@
             </div>
             <div id="tunnels-table"></div>
           </article>
+          <section id="tunnelDetail" class="page" hidden><div id="tunnel-detail"></div></section>
         </section>
-        <section id="create" class="page" hidden><div id="creation-root"></div></section>
-        <section id="tunnelDetail" class="page" hidden><div id="tunnel-detail"></div></section>
+        <section id="statistics" class="page" hidden>
+          <article class="card chart-panel">
+            <div class="card-heading"><div><h2 data-text="traffic">Network traffic</h2><p data-text="statsWindow">Last two minutes of this session</p></div></div>
+            <div class="chart-stats"><span class="receive"><span data-text="rx">Download</span><strong id="stats-rx">—</strong><small>Mbps</small></span><span class="transmit"><span data-text="tx">Upload</span><strong id="stats-tx">—</strong><small>Mbps</small></span></div>
+            <canvas id="stats-network" role="img" data-aria="traffic"></canvas>
+          </article>
+          <div class="statistics-grid">
+            <article class="card chart-panel"><div class="card-heading"><h2 data-text="cpu">CPU</h2></div><canvas id="stats-cpu" role="img" data-aria="cpu"></canvas></article>
+            <article class="card chart-panel"><div class="card-heading"><h2 data-text="ram">Memory</h2></div><canvas id="stats-ram" role="img" data-aria="ram"></canvas></article>
+          </div>
+        </section>
+        <section id="speed" class="page" hidden>
+          <div class="speed-layout">
+            <div class="speed-tools">
+              <article class="card form-card speed-launcher">
+                <h2 data-text="measureSettings">Measurement</h2>
+                <form id="speed-settings">
+                  <div class="field-grid">
+                    <label class="form-field"><span data-text="measureDuration">Duration per direction</span>
+                      <select id="measure-duration" dir="ltr"><option value="5">5 s</option><option value="10" selected>10 s</option><option value="20">20 s</option><option value="30">30 s</option></select></label>
+                    <label class="form-field"><span data-text="measureStreams">Concurrent TCP connections</span>
+                      <select id="measure-streams" dir="ltr"><option>1</option><option>4</option><option selected>8</option><option>16</option><option>32</option></select></label>
+                  </div>
+                  <label class="form-field"><span data-text="measureMode">Test mode</span>
+                    <select id="measure-mode"><option value="timed" data-text="measureTimed">Timed test</option><option value="classic" data-text="measureClassic">Classic peer-compatible test</option></select></label>
+                  <p data-text="measureHint">Timed tests exclude the first quarter of each direction (up to 3 seconds). Update both peers first.</p>
+                </form>
+              </article>
+              <article class="card form-card speed-launcher">
+                <h2 data-text="managed">Test a managed tunnel</h2>
+                <p data-text="managedDesc">Measure a managed tunnel.</p>
+                <div class="speed-select-row"><select id="speed-tunnel" data-aria="balTunnel"></select><button type="button" class="button primary" id="speed-start" data-flow="managed" data-text="startSpeed">Run speed test</button></div>
+                <div class="inline-actions"><button type="button" class="button ghost" data-flow="peer" data-text="peer">Peer agent</button><button type="button" class="button ghost" data-page="bench" data-text="bench">Benchmark</button></div>
+              </article>
+              <div id="speed-workflow"></div>
+            </div>
+            <article class="card speed-meter" id="speed-meter"></article>
+          </div>
+        </section>
         <section id="bench" class="page" hidden>
           <div class="tool-grid" id="benchmark-actions"></div>
+          <div id="benchmark-workflow"></div>
           <article class="card table-card"><div class="card-heading"><div><h2 data-text="history">Benchmark history</h2><p data-text="historyHint">Latest measured results and winning transports</p></div></div><div id="history-table"></div></article>
         </section>
         <section id="tools" class="page" hidden><div class="tool-grid" id="tool-actions"></div></section>
         <section id="cores" class="page" hidden><div class="tool-grid" id="core-grid"></div></section>
+        <section id="balance" class="page" hidden>
+          <article class="card form-card settings-card">
+            <h2 data-text="balGroup">TCP balancing group</h2>
+            <div id="balance-status" aria-live="polite"></div>
+            <form id="balance-policy">
+              <div class="balance-policy-grid">
+                <label><span data-text="balStrategy">Strategy</span><select name="strategy"><option value="balanced" data-text="balWeighted">Weighted Balance</option><option value="best" data-text="balBest">Best Path</option></select></label>
+                <label><span data-text="balCheckInterval">Health check interval (s)</span><input name="checkInterval" type="number" value="5" min="2" max="60" required></label>
+                <label><span data-text="balSpeedInterval">Speed sample interval (s)</span><input name="speedInterval" type="number" value="180" min="30" max="1800" required></label>
+                <label><span data-text="balMargin">Best Path improvement (%)</span><input name="switchMargin" type="number" value="15" min="0" max="100" required></label>
+                <label><span data-text="balSwitchChecks">Consecutive better checks</span><input name="switchChecks" type="number" value="3" min="1" max="10" required></label>
+              </div>
+              <button type="submit" class="button ghost" id="balance-policy-save" data-text="balApply">Apply policy live</button>
+            </form>
+            <button type="button" class="button primary" id="balance-add" data-text="balanceCreate">New balancing group</button>
+            <button type="button" class="button ghost" id="balance-stop" data-text="balStop">Stop balancing</button>
+          </article>
+          <article class="card form-card settings-card">
+            <h2 data-text="balExit">Exit probe responder</h2>
+            <div id="balance-probe-status"></div>
+            <form id="balance-probe">
+              <p data-text="balExitHelp">Set up the responder on the destination server first. Use the same key on the entry server.</p>
+              <label><span data-text="balTestPort">Destination probe port</span><input id="balance-probe-port" type="number" value="29500" min="1" max="65535" required></label>
+              <label><span data-text="balKey">Shared probe key</span><input id="balance-probe-key" type="text" minlength="64" maxlength="64" autocomplete="off" spellcheck="false" required></label>
+              <button class="button ghost" type="button" id="balance-keygen" data-text="balGenerate">Generate key</button>
+              <button class="button primary" type="submit" data-text="balStartProbe">Start responder</button>
+            </form>
+            <button type="button" class="button ghost" id="balance-probe-stop" data-text="balStopProbe">Stop responder</button>
+          </article>
+        </section>
+
         <section id="settings" class="page" hidden>
           <article class="card form-card settings-card">
             <div class="settings-heading"><span class="node-icon" aria-hidden="true">⌘</span><h2 data-text="changePassword">Change password</h2></div>
@@ -120,6 +195,53 @@
     </div>
   </div>
 
+  <dialog id="balance-dialog" class="modal creation-dialog" aria-labelledby="balance-dialog-title">
+    <div class="modal-head wizard-head">
+      <h2 id="balance-dialog-title" data-text="balanceCreate">New balancing group</h2>
+      <button type="button" class="button ghost close" data-act="balance-close" data-aria="close" aria-label="Close">×</button>
+    </div>
+    <div class="balance-wizard-root">
+      <ol class="wizard-steps" id="balance-steps"></ol>
+      <form id="balance-entry" novalidate>
+        <div class="wizard-body">
+          <section class="balance-stage wizard-stack" data-step="0">
+            <h3 data-text="balanceEntry">Public listener and probe</h3>
+            <p data-text="balExitHelp">Start the responder at the destination first.</p>
+            <label><span data-text="balBind">Bind IPv4</span><input id="balance-address" value="0.0.0.0" required></label>
+            <label><span data-text="balPublic">Public TCP port</span><input id="balance-port" type="number" value="2053" min="1" max="65535" required></label>
+            <label><span data-text="balKey">Shared probe key</span><input id="balance-key" type="password" pattern="[a-fA-F0-9]{64}" autocomplete="off" required></label>
+          </section>
+          <section class="balance-stage wizard-stack" data-step="1" hidden>
+            <h3 data-text="balanceMembers">Member tunnels</h3>
+            <p data-text="balPick">Choose 2–8 tunnels with separate TCP maps for traffic and tests.</p>
+            <div id="balance-routes"></div>
+          </section>
+          <section class="balance-stage wizard-stack" data-step="2" hidden>
+            <h3 data-text="balStrategy">Strategy</h3>
+            <div id="balance-wizard-policy"></div>
+          </section>
+          <section class="balance-stage wizard-stack" data-step="3" hidden>
+            <h3 data-text="balancePreview">Preflight results</h3>
+            <div id="balance-review"></div>
+            <div id="balance-preview" aria-live="polite"></div>
+            <div><button type="button" class="button ghost" id="balance-retest" data-text="balanceRetest">Test again</button></div>
+          </section>
+          <p id="balance-wizard-error" class="error" role="alert"></p>
+        </div>
+        <footer class="wizard-footer">
+          <button type="button" class="button ghost" id="balance-back"></button>
+          <button type="submit" class="button primary" id="balance-next"></button>
+        </footer>
+      </form>
+    </div>
+  </dialog>
+  <dialog id="creation-dialog" class="modal creation-dialog" aria-labelledby="create-dialog-title">
+    <div class="modal-head wizard-head">
+      <h2 id="create-dialog-title" data-text="create">Create tunnel</h2>
+      <button type="button" class="button ghost close" data-act="close-create" data-aria="close" aria-label="Close">×</button>
+    </div>
+    <div id="creation-root"></div>
+  </dialog>
   <dialog id="jump-dialog" class="modal jump-dialog">
     <div class="modal-head"><h2 data-text="jumpSearch">Search pages or tunnels</h2><button type="button" class="button ghost close" data-act="close-search" data-aria="close" aria-label="Close">×</button></div>
     <div class="modal-body">

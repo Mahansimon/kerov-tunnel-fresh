@@ -208,6 +208,9 @@ def validate_tunnel(cfg):
 
 
 class Board(original_board):
+    def speed(self, phase, mbps, progress, warming=False):
+        emit("speed", phase=phase, mbps=mbps, progress=progress, warming=warming)
+
     def __enter__(self):
         emit("board", title=self.title, cases=self.cases)
         return self
@@ -319,13 +322,18 @@ def checked_mtu():
         kerov.Prompt = previous
 
 
-def main(flow):
+def main(flow, measurement=None):
     global initial_action
     if flow in ("coordinator", "peer", "managed"):
         initial_action = {"coordinator": "1", "peer": "2", "managed": "4"}[flow]
     if flow == "tune" and not Confirm.ask("Apply BBR, TCP Fast Open and Kerov firewall tuning?", default=False):
         return
     class WorkflowConsole(Console):
+        def benchmark_choices(self, tunnels):
+            global choices_for_prompt
+            choices_for_prompt = [(str(i), row["name"] + " · " + row["engine"] + " / " + row["transport"])
+                                  for i, row in enumerate(tunnels, 1)]
+
         def print(self, *objects, **kwargs):
             global choices_for_prompt
             for obj in objects:
@@ -369,7 +377,7 @@ def main(flow):
         "create": kerov.create_tunnel_menu,
         "coordinator": kerov.benchmark_menu,
         "peer": kerov.benchmark_menu,
-        "managed": kerov.benchmark_menu,
+        "managed": lambda: kerov._benchmark_managed_tunnel(measurement),
         "watchdog": kerov.watchdog_menu,
         "mtu": checked_mtu,
         "tune": kerov._firewall_kernel_opt,
@@ -383,7 +391,7 @@ def main(flow):
 
 if __name__ == "__main__":
     try:
-        main(sys.argv[1])
+        main(sys.argv[1], kerov.speed_measurement(json.loads(sys.argv[2])) if len(sys.argv) > 2 else None)
     except (EOFError, KeyboardInterrupt):
         emit("log", text="Workflow cancelled.")
         sys.exit(130)

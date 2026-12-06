@@ -47,6 +47,7 @@ ASSETS = {
     "/cormorant-garamond-latin-wght-normal.woff2": ("cormorant-garamond-latin-wght-normal.woff2", "font/woff2"),
     "/bodoni-moda-latin-wght-normal.woff2": ("bodoni-moda-latin-wght-normal.woff2", "font/woff2"),
     "/vazirmatn-arabic-wght-normal.woff2": ("vazirmatn-arabic-wght-normal.woff2", "font/woff2"),
+    "/unbounded-latin-wght-normal.woff2": ("unbounded-latin-wght-normal.woff2", "font/woff2"),
     "/NotoSans-Regular.ttf": ("NotoSans-Regular.ttf", "font/ttf"),
     "/NotoSansArabic-Regular.ttf": ("NotoSansArabic-Regular.ttf", "font/ttf"),
 }
@@ -387,12 +388,74 @@ def network_counters():
     return counters
 
 
+class TrafficLedger:
+    """Keep observed per-interface traffic across panel restarts."""
+    def __init__(self, path):
+        self.path = path
+        self.last = {}
+        self.dirty = False
+        self.saved_at = time.monotonic()
+        try:
+            self.data = json.loads(path.read_text())
+            if not isinstance(self.data, dict):
+                self.data = {}
+            else:
+                self.data = {name: row for name, row in self.data.items()
+                             if isinstance(row, dict) and isinstance(row.get("day"), str)
+                             and isinstance(row.get("month"), str)
+                             and all(isinstance(row.get(period), list) and len(row[period]) == 2
+                                     and all(type(value) is int and value >= 0 for value in row[period])
+                                     for period in ("today", "thisMonth", "total"))}
+        except (OSError, ValueError):
+            self.data = {}
+
+    def begin_sample(self):
+        previous, self.last = self.last, {}
+        return previous
+
+    def track(self, name, device, counters, previous, stamp):
+        day = time.strftime("%Y-%m-%d", stamp)
+        month = day[:7]
+        record = self.data.get(name)
+        if device and counters:
+            current = (counters.bytes_recv, counters.bytes_sent)
+            self.last[name] = (device, current)
+            old_device, old = previous.get(name, ("", None))
+            delta = [max(0, new - old_value) for new, old_value in zip(current, old)] if device == old_device else [0, 0]
+            if record is None:
+                record = self.data[name] = {"day": day, "month": month, "today": [0, 0],
+                                            "thisMonth": [0, 0], "total": [0, 0]}
+                self.dirty = True
+            if record["day"] != day:
+                record.update(day=day, today=[0, 0])
+                self.dirty = True
+            if record["month"] != month:
+                record.update(month=month, thisMonth=[0, 0])
+                self.dirty = True
+            if any(delta):
+                for key in ("today", "thisMonth", "total"):
+                    record[key] = [a + b for a, b in zip(record[key], delta)]
+                self.dirty = True
+        if not record:
+            return None
+        return {"today": record["today"] if record["day"] == day else [0, 0],
+                "thisMonth": record["thisMonth"] if record["month"] == month else [0, 0],
+                "total": record["total"]}
+
+    def save(self, *, flush=False):
+        if self.dirty and (flush or time.monotonic() - self.saved_at >= 30):
+            write_private(self.path, json.dumps(self.data, separators=(",", ":")))
+            self.dirty = False
+            self.saved_at = time.monotonic()
+
+
 class Monitor:
     def __init__(self):
         self.lock = threading.Lock()
         self.metrics = {}
         self.tunnels = []
         self.stop = threading.Event()
+        self.traffic = TrafficLedger(STATE / "tunnel-traffic.json")
 
     def run(self):
         previous = {}
@@ -408,16 +471,23 @@ class Monitor:
                 rx = sum(value[0] for value in network)
                 tx = sum(value[1] for value in network)
                 memory, disk = psutil.virtual_memory(), psutil.disk_usage("/")
-                metrics = {"cpu": psutil.cpu_percent(), "ram": memory.percent, "disk": disk.percent,
+                congestion = Path("/proc/sys/net/ipv4/tcp_congestion_control")
+                bbr = congestion.read_text().strip() == "bbr" if congestion.is_file() else None
+                metrics = {"bbr": bbr, "cpu": psutil.cpu_percent(), "ram": memory.percent, "disk": disk.percent,
                            "memory": [memory.used, memory.total], "storage": [disk.used, disk.total],
                            "rx": rx, "tx": tx, "uptime": int(time.time() - psutil.boot_time()),
                            "host": socket.gethostname(), "sample": time.time()}
                 tunnel_rows = []
+                previously_seen = self.traffic.begin_sample()
+                stamp = time.localtime()
                 for item in kerov.list_tunnels(include_retired=True):
                     row = {key: item.get(key, "") for key in (
                         "name", "engine", "transport", "direction", "role", "endpoint", "status")}
                     device = tunnel_device(item, current)
-                    row.update(device=device, throughput=rates.get(device), peer=peer_address(item))
+                    row.update(device=device, throughput=rates.get(device), peer=peer_address(item),
+                               speedTest=kerov._managed_bench_eligible(row),
+                               traffic=self.traffic.track(row["name"], device, current.get(device),
+                                                          previously_seen, stamp))
                     tunnel_rows.append(row)
                 # Counting every interface can include both the encrypted and inner stream.
                 physical = [value for name, value in rates.items() if value and
@@ -426,8 +496,11 @@ class Monitor:
                     metrics.update(rx=sum(value[0] for value in physical), tx=sum(value[1] for value in physical))
                 with self.lock:
                     self.metrics, self.tunnels = metrics, tunnel_rows
-            except (OSError, RuntimeError, ValueError):
+                self.traffic.save()
+            except (OSError, RuntimeError, TypeError, KeyError, ValueError):
                 continue
+        with contextlib.suppress(OSError):
+            self.traffic.save(flush=True)
 
     def snapshot(self):
         with self.lock:
@@ -435,7 +508,7 @@ class Monitor:
 
 
 class Job:
-    def __init__(self, flow, owner, payload=None):
+    def __init__(self, flow, owner, payload=None, settings=None):
         self.id = secrets.token_urlsafe(16)
         self.owner = owner
         self.lock = threading.Lock()
@@ -447,7 +520,10 @@ class Job:
         self.touched = self.created
         self.cancelling = False
         worker = "kerov_web_worker.py" if payload is None else "kerov_web_form.py"
-        self.process = subprocess.Popen([sys.executable, str(ROOT / worker), flow],
+        args = [sys.executable, str(ROOT / worker), flow]
+        if settings is not None:
+            args.append(json.dumps(settings))
+        self.process = subprocess.Popen(args,
                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                         text=True, encoding="utf-8", errors="replace", start_new_session=True)
         if payload is not None:
@@ -634,7 +710,7 @@ class Panel(ThreadingHTTPServer):
         with self.lock:
             return session in self.sessions and self.sessions[session] > time.monotonic()
 
-    def start_job(self, flow, owner, payload=None):
+    def start_job(self, flow, owner, payload=None, settings=None):
         with self.operations, self.lock:
             self.jobs = {k: job for k, job in self.jobs.items()
                          if not job.finished or time.monotonic() - job.created < 4 * 3600}
@@ -642,7 +718,7 @@ class Panel(ThreadingHTTPServer):
                 raise APIError(409, "A workflow is already active on this server.")
             if len(self.jobs) >= 32:
                 self.jobs.pop(next(iter(self.jobs)))
-            job = Job(flow, owner, payload)
+            job = Job(flow, owner, payload, settings)
             self.jobs[job.id] = job
             return job.id
 
@@ -787,8 +863,13 @@ def tunnel_action(name, action, data, server):
         peer = peer_address(tunnel)
         if not peer:
             raise APIError(400, "Peer IP unavailable for this tunnel.")
-        result = subprocess.run(["ping", "-n", "-c", "3", "-W", "1", peer], capture_output=True, text=True, timeout=8)
-        return {"text": result.stdout or result.stderr}
+        result = subprocess.run(["ping", "-n", "-c", "3", "-W", "1", peer], capture_output=True,
+                                text=True, timeout=8, env={**os.environ, "LC_ALL": "C"})
+        output = result.stdout or result.stderr
+        rtt = re.search(r"= [\d.]+/([\d.]+)/[\d.]+/[\d.]+ ms", output)
+        loss = re.search(r"([\d.]+)% packet loss", output)
+        return {"text": output, "latency": float(rtt[1]) if rtt else None,
+                "loss": float(loss[1]) if loss else None}
     with server.operations:
         with server.lock:
             if any(not job.finished for job in server.jobs.values()):
@@ -913,6 +994,20 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(500, {"error": str(error)})
 
     def api(self, path, query, session, data, write):
+        if path in ("/api/balance", "/api/balance/status"):
+            import kerov_balance
+            if write and path == "/api/balance":
+                if data.get("action") == "preview":
+                    if not self.server.form_slots.acquire(blocking=False):
+                        raise APIError(429, "The settings form is busy. Try again in a moment.")
+                    try:
+                        return kerov_balance.preview(data)
+                    finally:
+                        self.server.form_slots.release()
+                kerov_balance.change(data)
+            elif write:
+                raise APIError(404, "Unknown load balancing route.")
+            return kerov_balance.overview(include_catalog=path == "/api/balance")
         if not write and path == "/api/snapshot":
             return self.server.monitor.snapshot()
         if not write and path == "/api/history":
@@ -933,7 +1028,10 @@ class Handler(BaseHTTPRequestHandler):
             flow = data.get("flow")
             if not isinstance(flow, str) or flow not in FLOWS:
                 raise ValueError("Unknown workflow.")
-            return {"id": self.server.start_job(flow, session)}
+            settings = data.get("measurement") if flow == "managed" else None
+            if settings is not None:
+                kerov.speed_measurement(settings)
+            return {"id": self.server.start_job(flow, session, settings=settings)}
         parts = path.strip("/").split("/")
         if parts[:2] == ["api", "job"] and len(parts) in (3, 4):
             job = self.server.get_job(parts[2], session)
@@ -967,11 +1065,17 @@ def serve():
     with Panel((address, PORT), Handler, settings) as server:
         def shut_down(*_):
             server.shutdown_jobs()
+            server.monitor.stop.set()
             threading.Thread(target=server.shutdown, daemon=True).start()
         signal.signal(signal.SIGTERM, shut_down)
         signal.signal(signal.SIGINT, shut_down)
-        threading.Thread(target=server.monitor.run, daemon=True).start()
-        server.serve_forever()
+        monitor = threading.Thread(target=server.monitor.run, daemon=True)
+        monitor.start()
+        try:
+            server.serve_forever()
+        finally:
+            server.monitor.stop.set()
+            monitor.join(timeout=3)
 
 
 if __name__ == "__main__":
