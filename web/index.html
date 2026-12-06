@@ -24,7 +24,7 @@
   <div id="panel" class="layout" hidden>
     <div class="workspace">
       <header class="topbar">
-        <a class="brand" href="#" data-page="overview"><span class="brand-mark" aria-hidden="true">⌁</span><strong>Kerov</strong><small>v2.3.20</small></a>
+        <a class="brand" href="#" data-page="overview"><span class="brand-mark" aria-hidden="true">⌁</span><strong>Kerov</strong><small>v2.3.21</small></a>
         <nav class="panel-nav" aria-label="Panel navigation" data-aria="panelNav">
           <button type="button" class="nav-item" data-page="overview" data-text="overview">Overview</button>
           <button type="button" class="nav-item" data-page="tunnels" data-text="tunnels">Tunnels</button>
@@ -148,6 +148,19 @@
         <section id="tools" class="page" hidden><div class="tool-grid" id="tool-actions"></div></section>
         <section id="cores" class="page" hidden><div class="tool-grid" id="core-grid"></div></section>
         <section id="balance" class="page" hidden>
+          <div class="tool-grid balance-auto-tools">
+            <article class="card form-card settings-card">
+              <h2 data-text="balance-auto">Create automatic group</h2>
+              <p data-text="balance-autoDesc">Test, pick and install the two best TCP paths.</p>
+              <button type="button" class="button primary" id="balance-auto-start" data-flow="balance-auto" data-text="balanceAutoStart">Start on entry server</button>
+            </article>
+            <article class="card form-card settings-card">
+              <h2 data-text="balance-join">Join automatic group</h2>
+              <p data-text="balance-joinDesc">Paste the private link on the exit server.</p>
+              <button type="button" class="button ghost" data-flow="balance-join" data-text="balanceJoinStart">Join on exit server</button>
+            </article>
+          </div>
+          <div id="balance-workflow"></div>
           <article class="card form-card settings-card">
             <h2 data-text="balGroup">TCP balancing group</h2>
             <div id="balance-status" aria-live="polite"></div>
@@ -161,7 +174,7 @@
               </div>
               <button type="submit" class="button ghost" id="balance-policy-save" data-text="balApply">Apply policy live</button>
             </form>
-            <button type="button" class="button primary" id="balance-add" data-text="balanceCreate">New balancing group</button>
+            <button type="button" class="button primary" id="balance-add" data-text="balanceManual">Use existing tunnels</button>
             <button type="button" class="button ghost" id="balance-stop" data-text="balStop">Stop balancing</button>
           </article>
           <article class="card form-card settings-card">

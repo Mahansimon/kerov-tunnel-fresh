@@ -1141,3 +1141,7 @@ dialog.creation-dialog .wizard-head { background:var(--surface);border-color:var
 .meter-controls .button.ghost[aria-pressed=true] {
   background:color-mix(in srgb,var(--accent) 12%,var(--surface-2));border-color:var(--accent);box-shadow:none
 }
+dialog.modal::backdrop { backdrop-filter:none;background:#050505ab }
+.balance-auto-tools { grid-template-columns:repeat(2,minmax(0,1fr)); margin-bottom:12px }
+#balance-workflow:not(:empty) { margin-bottom:14px }
+@media(max-width:620px) { .balance-auto-tools { grid-template-columns:1fr } }

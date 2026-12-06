@@ -223,10 +223,21 @@ def deploy(data):
     link = kerov.encode_link("kerov", cfg)
     if (kerov.META_DIR / f"{name}.json").exists():
         raise ValueError("Choose a tunnel name that is unused on this server.")
+    if role == "iran" and engine == "dagger" and cfg["transport"] in {"tcp", "ws", "wss", "http", "https"}:
+        listeners = [("tcp", cfg["tunnel_port"])]
+        for mapping in cfg["ports"]:
+            protocols = ("tcp", "udp") if mapping["proto"] == "both" else (mapping["proto"],)
+            listeners.extend((protocol, mapping["bind"]) for protocol in protocols)
+        if len(listeners) != len(set(listeners)):
+            raise ValueError("A local port is repeated for the same protocol. The carrier and forwarded ports must be different.")
+        kerov._check_added_listeners(listeners)
     functions = {"brokennode": kerov.deploy_brokennode, "dagger": kerov.deploy_dagger, "backhaul": kerov.deploy_backhaul,
                  "paqet": kerov.deploy_paqet, "gretap-ipsec": kerov.deploy_gretap_ipsec,
                  "kerov-udp": kerov.deploy_kerov_udp, "ctunnel": kerov.deploy_ctunnel}
-    service = functions.get(engine, kerov.deploy_added_engine)(cfg, role, link)
+    if engine == "dagger":
+        service = kerov.deploy_dagger(cfg, role, link, checked=True)
+    else:
+        service = functions.get(engine, kerov.deploy_added_engine)(cfg, role, link)
     deadline = time.monotonic() + 4
     while True:
         status = kerov.run_cmd(["systemctl", "is-active", service]).stdout.strip()

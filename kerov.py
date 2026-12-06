@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Kerov Tunnel v2.3.20 — Multi-Core Tunnel Manager & Smart Benchmark CLI
+Kerov Tunnel v2.3.21 — Multi-Core Tunnel Manager & Smart Benchmark CLI
 Engines:
   [Reverse] BrokenNode (12 transports incl. ip-spoofing)
             DaggerConnect v4.3.1 (13 transports)
@@ -273,11 +273,26 @@ def list_tunnels(*, include_retired=False):
             svc = d.get("service", f"kerov-{d['name']}")
             if d.get("engine") == "ctunnel" and d.get("native_name"):
                 svc = d["service"] = _ctunnel_service(d["native_name"])
-            st = run_cmd(["systemctl", "is-active", svc]).stdout.strip()
-            d["status"] = st or "inactive"
-            items.append(d)
-        except Exception:
+            d["service"] = svc.removesuffix(".service")
+            if re.fullmatch(r"[a-zA-Z0-9_@.-]+", svc) and not svc.startswith("-"):
+                items.append(d)
+        except (OSError, ValueError, TypeError, KeyError, AttributeError):
             continue
+    if not items:
+        return items
+    units = list(dict.fromkeys(f"{row['service']}.service" for row in items))
+    try:
+        shown = subprocess.run(["systemctl", "show", "-p", "Id", "-p", "ActiveState", "--", *units],
+                               capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        shown = ""
+    statuses = {}
+    for block in shown.split("\n\n"):
+        fields = dict(line.split("=", 1) for line in block.splitlines() if "=" in line)
+        if "Id" in fields and "ActiveState" in fields:
+            statuses[fields["Id"]] = fields["ActiveState"]
+    for row in items:
+        row["status"] = statuses.get(row["service"] + ".service", "inactive")
     return items
 
 
@@ -381,7 +396,7 @@ def _sample_net_mbps(interval: float = 0.25):
 
 
 UI_MAX_W = 112
-KEROV_VERSION = "v2.3.20"
+KEROV_VERSION = "v2.3.21"
 if console.color_system in ("256", "truecolor"):
     ACCENT, DIVIDER = "#ff7861", "#785a50"
     CREAM, MUTED = "#f3eee7", "#b5ada4"
@@ -651,15 +666,17 @@ def deploy_brokennode(cfg: dict, side: str, sync_link: str = ""):
     return svc
 
 
-def _dagger_config(cfg, side, *, tun_addresses=None):
+def _dagger_config(cfg, side, *, tun_addresses=None, cert_directory=None):
     name = cfg["name"]
     role = "server" if side == "iran" else "client"
     tr = cfg["transport"]
     actual_tr = "quantum" if tr == "quantum-gaming" else tr
 
+    mapping_host = "127.0.0.1" if cfg.get("balance_local") is True else "0.0.0.0"
     maps = [
-        {"type": p["proto"], "bind": f"0.0.0.0:{p['bind']}", "target": f"127.0.0.1:{p['target']}"}
+        {"type": protocol, "bind": f"{mapping_host}:{p['bind']}", "target": f"127.0.0.1:{p['target']}"}
         for p in cfg["ports"]
+        for protocol in (("tcp", "udp") if p["proto"] == "both" else (p["proto"],))
     ]
     doc = {
         "mode": role, "transport": actual_tr, "psk": cfg["psk"],
@@ -672,7 +689,7 @@ def _dagger_config(cfg, side, *, tun_addresses=None):
         listen_addr = f"[{extra.get('dc6_listen', '::')}]:{cfg['tunnel_port']}" if actual_tr == "dc6" else f"0.0.0.0:{cfg['tunnel_port']}"
         listener = {"addr": listen_addr, "transport": actual_tr, "maps": maps}
         if actual_tr in ("wss", "https") or (actual_tr == "xhttps" and not extra.get("xhttp_cdn")):
-            cert, key = gen_self_signed_cert(f"dc-{name}", extra.get("domain", "daggerconnect.local"))
+            cert, key = gen_self_signed_cert(f"dc-{name}", extra.get("domain", "daggerconnect.local"), directory=cert_directory)
             if actual_tr == "xhttps":
                 doc["cert_file"], doc["key_file"] = cert, key
             else:
@@ -694,7 +711,7 @@ def _dagger_config(cfg, side, *, tun_addresses=None):
                 "connection_pool": pool, "retry_interval": 3, "dial_timeout": 10,
             }
         elif actual_tr == "xhttps" and extra.get("xhttp_cdn"):
-            cert, key = gen_self_signed_cert(f"dc-origin-{name}", extra.get("cdn_host", "origin.local"))
+            cert, key = gen_self_signed_cert(f"dc-origin-{name}", extra.get("cdn_host", "origin.local"), directory=cert_directory)
             doc["cert_file"], doc["key_file"] = cert, key
             path_obj = {
                 "addr": f"{cfg['iran_ip']}:{extra.get('origin_port', 8443)}",
@@ -761,7 +778,7 @@ def _dagger_config(cfg, side, *, tun_addresses=None):
     return role, doc
 
 
-def deploy_dagger(cfg: dict, side: str, sync_link: str = ""):
+def deploy_dagger(cfg: dict, side: str, sync_link: str = "", *, checked=False):
     name, tr = cfg["name"], cfg["transport"]
     role, doc = _dagger_config(cfg, side)
     out_file = KEROV_ETC / "dagger" / f"{name}.json"
@@ -774,7 +791,7 @@ def deploy_dagger(cfg: dict, side: str, sync_link: str = ""):
         env.append(f"DC_SERVER_PUBLIC_IP={cfg['iran_ip']}")
 
     svc = f"kerov-dc-{name}"
-    write_systemd(svc, f"DaggerConnect ({name}/{tr})", f"{BINS['dagger']} -c {out_file}", env_lines=env)
+    write_systemd(svc, f"DaggerConnect ({name}/{tr})", f"{BINS['dagger']} -c {out_file}", env_lines=env, check=checked)
     save_meta({
         "name": name, "engine": "dagger", "direction": "reverse",
         "transport": tr, "role": role, "service": svc, "config": str(out_file),
@@ -4797,12 +4814,17 @@ def load_balancing_menu():
         ("6", "Generate probe key", "Use the same key at entry and exit"),
         ("7", "Change strategy and probe settings", "Apply without restarting"),
         ("8", "Drain or resume a path", "Keep current connections"),
+        ("9", "Create automatic group", "Test carriers, create both ends, then start balancing"),
+        ("10", "Join automatic group", "Paste the private link on the exit server"),
     ))
-    action = Prompt.ask("Select", choices=["0", "1", "2", "3", "4", "5", "6", "7", "8"], default="0")
+    action = Prompt.ask("Select", choices=[str(i) for i in range(11)], default="0")
     if action == "0":
         return
     try:
-        if action == "1":
+        if action in ("9", "10"):
+            from kerov_balance_auto import choose_group, join_group
+            (choose_group if action == "9" else join_group)()
+        elif action == "1":
             view = kerov_balance.overview(include_catalog=False)
             console.print(Text(f"Group: {'running' if view['active'] else 'stopped'} · "
                                f"Exit probe: {'running' if view['probeActive'] else 'stopped'}"))
@@ -4849,7 +4871,7 @@ def load_balancing_menu():
             console.print("Exit probe responder started.")
         else:
             _start_balancing_group(kerov_balance)
-    except (ValueError, KeyError, OSError, RuntimeError, subprocess.TimeoutExpired) as error:
+    except (ValueError, KeyError, TypeError, OSError, EOFError, RuntimeError, subprocess.SubprocessError) as error:
         console.print(Text(str(error), style=BAD_C))
     pause()
 

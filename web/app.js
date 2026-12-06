@@ -132,7 +132,7 @@ const rate = value => num(value, value < 1 ? 3 : 1);
 const displayNumber = (value, digits = 1) => Number.isFinite(value)
   ? new Intl.NumberFormat("en-US",{maximumFractionDigits:digits}).format(value) : "—";
 const ltr = value => make("bdi", {dir:"ltr"}, value ?? "—");
-const setText = (id, value) => { $(id).textContent = value; };
+const setText = (id, value) => { const node = $(id); if (node.textContent !== String(value)) node.textContent = value; };
 
 function make(tag, attributes = {}, ...children) {
   const element = document.createElement(tag);
@@ -174,16 +174,25 @@ function toast(text, danger = false) {
 
 async function api(path, data) {
   const revision = state.authRevision;
-  const options = {cache:"no-store"};
+  const budget = path.startsWith("/api/balance") || path.startsWith("/api/tunnel/") ? 65000 : 15000;
+  const options = {cache:"no-store",signal:AbortSignal.timeout(budget)};
   if (data !== undefined) Object.assign(options, {method:"POST",
     headers:{"Content-Type":"application/json","X-Kerov-Request":"1"}, body:JSON.stringify(data)});
-  const response = await fetch(path, options);
-  const body = await response.json();
+  let response;
+  try { response = await fetch(path, options); }
+  catch (error) {
+    if (error.name === "TimeoutError" || error.name === "AbortError") throw new Error(t("requestTimeout"));
+    throw error;
+  }
+  const body = await response.json().catch(() => null);
   if (!response.ok) {
     if (response.status === 401 && path !== "/api/login" &&
         (path === "/api/settings/password" || (!state.rotatingPassword && revision === state.authRevision))) showLogin();
-    throw new Error(body.error ?? response.statusText);
+    const error = new Error(body?.error || response.statusText || t("requestTimeout"));
+    error.status = response.status;
+    throw error;
   }
+  if (!body) throw new Error(t("lostProgress"));
   return body;
 }
 
@@ -216,7 +225,7 @@ function updateLanguage() {
   if ($("modal").open && state.job && state.job.flow !== "provision") renderWorkflow(true);
   if (state.page === "tunnelDetail") renderTunnelModal();
   if (state.page === "create") renderCreation();
-  if (state.page === "bench" && benchFlow(state.job?.flow)) renderWorkflow(true);
+  if (["bench","balance"].includes(state.page) && workflowPage(state.job?.flow) === state.page) renderWorkflow(true);
   if (state.page === "balance" && balanceView) {
     renderBalanceStatus(balanceView);
     if ($("balance-dialog").open) renderBalanceWizard();
@@ -264,6 +273,7 @@ function showLogin() {
   state.speedSelection = null;
   $("speed-workflow").replaceChildren();
   $("benchmark-workflow").replaceChildren();
+  $("balance-workflow").replaceChildren();
   if ($("balance-dialog").open) $("balance-dialog").close();
   renderSpeedMeter();
   state.tunnel = null;
@@ -331,7 +341,10 @@ async function navigate(page) {
     if (benchFlow(state.job?.flow)) renderWorkflow();
     await refreshHistory();
   }
-  if (page === "balance") await loadBalance();
+  if (page === "balance") {
+    if (workflowPage(state.job?.flow) === "balance") renderWorkflow();
+    await loadBalance();
+  }
   if (page === "cores") {
     try {
       state.cores = await api("/api/cores");
@@ -344,7 +357,8 @@ async function navigate(page) {
 
 async function poll() {
   clearTimeout(state.poll);
-  if (!state.live) return;
+  if (!state.live || state.polling) return;
+  state.polling = true;
   try {
     const snapshot = await api("/api/snapshot");
     if (snapshot.metrics.sample && state.samples.at(-1)?.sample !== snapshot.metrics.sample) {
@@ -363,16 +377,23 @@ async function poll() {
     state.snapshot = snapshot;
     state.status = snapshot.metrics.sample
       ? (Date.now() / 1000 - snapshot.metrics.sample < 20 ? "live" : "stale") : "loading";
-    if (state.page === "overview") renderOverview();
-    if (state.page === "statistics") renderStatistics();
-    if (state.page === "speed") updateSpeedChoices();
-    if (state.page === "tunnels" || state.page === "tunnelDetail") renderTunnels();
-    if (state.page === "tunnelDetail") refreshTunnelHeader();
+    if (document.visibilityState !== "hidden" && !document.querySelector("dialog[open]")) drawLivePage();
   } catch {
     state.status = "stale";
   } finally {
+    state.polling = false;
     updateStatus();
-    if (!$("panel").hidden && state.live) state.poll = setTimeout(poll, 2000);
+    if (!$("panel").hidden && state.live) state.poll = setTimeout(poll, document.hidden ? 10000 : 2400);
+  }
+}
+
+function drawLivePage() {
+  if (state.page === "overview") renderOverview();
+  else if (state.page === "statistics") renderStatistics();
+  else if (state.page === "speed") updateSpeedChoices();
+  else if (state.page === "tunnels" || state.page === "tunnelDetail") {
+    renderTunnels();
+    if (state.page === "tunnelDetail") refreshTunnelHeader();
   }
 }
 
@@ -385,8 +406,10 @@ function uptime(seconds) {
   return num(Math.floor(seconds / 60)) + " " + t("mins");
 }
 
+const palette = new Map();
 function shade(token) {
-  return getComputedStyle(document.documentElement).getPropertyValue(token).trim();
+  if (!palette.has(token)) palette.set(token,getComputedStyle(document.documentElement).getPropertyValue(token).trim());
+  return palette.get(token);
 }
 
 function drawRing(canvas, ratio, color) {
@@ -506,15 +529,21 @@ function renderOverview() {
     ["disk",m.disk,shade("--chart-rx"),m.storage ? num(m.storage[0] / 2**30,1) + " / " + num(m.storage[1] / 2**30,1) + " GiB" : "—","⬡","amber"],
     ["uptime",m.uptime,shade("--chart-tx"),t("since"),"◷","cyan"]
   ];
-  $("gauges").replaceChildren(...summaries.map(([key,value,color,hint,symbol,tone]) => {
-    const trend = make("canvas",{className:"metric-spark","aria-hidden":"true"});
-    sparkline(trend,key,color,key === "uptime" ? null : 100);
-    return make("article",{className:"card metric luminous-metric "+tone},
-      make("div",{className:"metric-info"},make("span",{className:"metric-caption"},make("i"),t(key)),
-        make("strong",{},key === "uptime" ? uptime(value) : Number.isFinite(value) ? displayNumber(value) + "%" : "—"),
-        make("small",{},hint)),
-      make("span",{className:"metric-symbol","aria-hidden":"true"},symbol),trend);
-  }));
+  const gauges = $("gauges");
+  if (gauges.dataset.locale !== state.lang) {
+    gauges.dataset.locale = state.lang;
+    gauges.replaceChildren(...summaries.map(([key,,, ,symbol,tone]) =>
+      make("article",{className:"card metric luminous-metric " + tone},
+        make("div",{className:"metric-info"},make("span",{className:"metric-caption"},make("i"),t(key)),
+          make("strong",{id:"metric-" + key}),make("small",{id:"metric-hint-" + key})),
+        make("span",{className:"metric-symbol","aria-hidden":"true"},symbol),
+        make("canvas",{id:"metric-chart-" + key,className:"metric-spark","aria-hidden":"true"}))));
+  }
+  for (const [key,value,color,hint] of summaries) {
+    setText("metric-" + key,key === "uptime" ? uptime(value) : Number.isFinite(value) ? displayNumber(value) + "%" : "—");
+    setText("metric-hint-" + key,hint);
+    sparkline($("metric-chart-" + key),key,color,key === "uptime" ? null : 100);
+  }
   setText("rate-rx",displayNumber(m.rx));
   setText("rate-tx",displayNumber(m.tx));
   setText("overview-hostname",m.host || "—");
@@ -574,9 +603,14 @@ function renderTunnels(always = false) {
     ["total",tunnels.length,"◫"],["runningTunnel",tunnels.filter(row => row.status === "active").length,"↗"],
     ["stoppedTunnel",tunnels.filter(row => row.status === "inactive").length,"◼"],["failedTunnel",tunnels.filter(row => row.status === "failed").length,"!"]
   ];
-  $("tunnel-stats").replaceChildren(...stats.map(([label,count,icon]) =>
+  const tally = $("tunnel-stats");
+  const tallyKey = JSON.stringify([state.lang,stats]);
+  if (tally.dataset.key !== tallyKey) {
+    tally.dataset.key = tallyKey;
+    tally.replaceChildren(...stats.map(([label,count,icon]) =>
     make("article",{className:"card metric tally"},make("div",{className:"metric-info"},
       make("span",{},t(label)),make("strong",{},num(count))),make("span",{className:"node-icon","aria-hidden":"true"},icon))));
+  }
   const filterKey = JSON.stringify([state.lang,engines]);
   if (filterKey !== state.filterKey) {
     state.filterKey = filterKey;
@@ -981,12 +1015,15 @@ function copyLink(value,label) {
 
 function benchFlow(flow) { return flow === "coordinator" || flow === "peer"; }
 
+function balanceFlow(flow) { return flow === "balance-auto" || flow === "balance-join"; }
+
 function workflowPage(flow) {
-  return flow === "managed" ? "speed" : benchFlow(flow) ? "bench" : null;
+  return flow === "managed" ? "speed" : benchFlow(flow) ? "bench" : balanceFlow(flow) ? "balance" : null;
 }
 
 function workflowHost(flow) {
-  return $(flow === "managed" ? "speed-workflow" : benchFlow(flow) ? "benchmark-workflow" : "modal-body");
+  return $(flow === "managed" ? "speed-workflow" : benchFlow(flow) ? "benchmark-workflow" :
+    balanceFlow(flow) ? "balance-workflow" : "modal-body");
 }
 
 function updateSpeedChoices(force = false) {
@@ -1044,6 +1081,7 @@ async function openFlow(flow) {
 }
 
 function readExistingJob({id,flow,measurement}) {
+  if (typeof id !== "string" || !id) throw new Error(t("lostProgress"));
   state.job = {id,flow,measurement,seq:0,prompt:null,promptCount:0,logs:[],links:[],board:null,results:null,finished:false};
   localStorage.setItem("kerov-job",JSON.stringify({id,flow,measurement}));
   pollJob();
@@ -1081,7 +1119,13 @@ async function pollJob() {
         localStorage.removeItem("kerov-job");
         if (["coordinator","peer","managed"].includes(job.flow)) refreshHistory();
         if (["create","provision"].includes(job.flow)) poll();
+        if (balanceFlow(job.flow) && state.page === "balance") loadBalance();
+        if (state.page === "create") { renderDeployment(); renderCreationSummary(); }
       }
+    }
+    if (job.flow === "provision" && state.create.resultError === t("lostProgress")) {
+      state.create.resultError = "";
+      renderDeployment();
     }
     job.logs = job.logs.slice(-100);
     updateWorkflowBadge();
@@ -1089,7 +1133,7 @@ async function pollJob() {
     if (workflowPage(job.flow) && result.events.length && state.page === workflowPage(job.flow)) renderWorkflow();
     else if (job.flow !== "provision" && !workflowPage(job.flow) && result.events.length && $("modal").open) renderWorkflow();
   } catch (error) {
-    if (state.job === job && /not found/i.test(error.message)) {
+    if (state.job === job && (error.status === 404 || /not found/i.test(error.message))) {
       state.job = null;
       localStorage.removeItem("kerov-job");
       if (workflowPage(job.flow) && state.page === workflowPage(job.flow)) {
@@ -1097,7 +1141,16 @@ async function pollJob() {
         if (job.flow === "managed") renderSpeedMeter();
       } else if ($("modal").open) $("modal-body").replaceChildren(message(tr(error.message),"error"));
       updateWorkflowBadge();
+      if (state.page === "create") {
+        state.create.resultError = t("lostWorkflow");
+        renderDeployment();
+        renderCreationSummary();
+      }
       return;
+    }
+    if (state.job === job && state.page === "create" && job.flow === "provision") {
+      state.create.resultError = t("lostProgress");
+      renderDeployment();
     }
   }
   finally { job.fetching = false; }
@@ -1157,8 +1210,9 @@ function renderWorkflow(force = false) {
   $("workflow-links").replaceChildren(...job.links.map(item => {
     if (item.type === "download") return make("div",{className:"workflow-prompt"},make("p",{className:"muted"},t("backupNotice")),
       make("a",{href:"/api/backup/" + encodeURIComponent(item.filename),className:"button primary"},t("download")));
-    return make("section",{className:"progress-section"},make("h3",{},t(item.value.startsWith("kerov-test") ? "bench" : "link")),
-      item.value.startsWith("kerov-test") ? make("p",{className:"muted"},t("peerGuide")) : null,
+    return make("section",{className:"progress-section"},make("h3",{},t(item.value.startsWith("kerov-test") ? "bench" : item.value.startsWith("kerov-balance") ? "balance-join" : "link")),
+      item.value.startsWith("kerov-test") ? make("p",{className:"muted"},t("peerGuide")) :
+        item.value.startsWith("kerov-balance") ? make("p",{className:"muted"},t("balancePairHint")) : null,
       copyLink(item.value,"link"));
   }));
   $("workflow-board").replaceChildren(...benchmarkBoard(job));
@@ -1226,6 +1280,11 @@ function stepStrip(labels,active) {
 }
 
 function benchStepper(job) {
+  if (balanceFlow(job.flow)) {
+    const labels = job.flow === "balance-auto" ? ["balancePair","testMeasure","balanceEntry","results"] : ["balancePair","balance-join","results"];
+    const step = job.finished ? labels.length - 1 : job.results?.length ? 2 : job.board || job.promptCount > 1 ? 1 : 0;
+    return make("ol",{className:"wizard-steps workflow-steps","aria-label":t("testSteps")},stepStrip(labels,step));
+  }
   const stages = job.flow === "peer" ? ["peer","testMeasure","results"] :
     ["testConfigure","peer","testMeasure","results"];
   const active = job.finished ? stages.length - 1 : job.board ? stages.length - 2 :
@@ -1246,14 +1305,14 @@ function benchmarkBoard(job) {
       })));
   }
   if (job.results?.length) {
-    sections.push(make("h3",{},t("results")),comparisonRows(job.results,job.flow === "coordinator"));
+    sections.push(make("h3",{},t("results")),comparisonRows(job.results,job.flow === "coordinator" || job.flow === "balance-auto", job.flow === "coordinator"));
   } else if (job.finished && job.board) {
     sections.push(message(t("testNoResult")));
   }
   return sections;
 }
 
-function comparisonRows(rows, comparison = false) {
+function comparisonRows(rows, comparison = false, deploy = false) {
   const max = Math.max(1,...rows.flatMap(row => [Number(row.mbps) || 0,Number(row.ul_mbps) || 0]));
   const bar = (value,sense) => make("div",{className:"bench-bar " + sense},
     make("progress",{max,value:Number.isFinite(value) ? Math.max(0,value) : 0,"aria-label":t(sense === "down" ? "rx" : "tx")}),
@@ -1265,7 +1324,7 @@ function comparisonRows(rows, comparison = false) {
       make("div",{},make("small",{},t("testSuccess")),make("b",{},num(passed.length) + " / " + num(rows.length))),
       best ? make("div",{},make("small",{},t("testFastest")),make("b",{dir:"ltr"},best.engine + " / " + best.transport),
         make("span",{dir:"ltr"},metricRate(best.mbps)),
-        button(t("testUseRoute"),{onclick:() => createFromBenchmark(best)},"primary")) : null) : null,
+        deploy ? button(t("testUseRoute"),{onclick:() => createFromBenchmark(best)},"primary") : null) : null) : null,
     make("div",{className:"compare-legend"},make("span",{},t("rx")),make("span",{},t("tx"))),
     [...rows].sort((a,b) => (b.mbps || 0) - (a.mbps || 0)).map(row =>
       make("article",{className:"compare-row" + (comparison && row === best ? " fastest" : "")},
@@ -1401,6 +1460,11 @@ Object.assign(translations, {
   wizardFinish:["Forward and create","فوروارد و ساخت"], wizardImport:["Apply sync link","اعمال لینک همگام‌سازی"],
   wizardProtocolHelp:["Choose a Kerov transport. Open Benchmark to compare tested paths.","ترنسپورت Kerov را انتخاب کنید. برای مقایسهٔ مسیرها از بنچمارک استفاده کنید."],
   wizardNext:["Next","بعدی"], wizardPrevious:["Back","قبلی"],
+  requestTimeout:["The server did not respond in time. Try again.","سرور به‌موقع پاسخ نداد. دوباره امتحان کنید."],
+  lostWorkflow:["The previous workflow expired. You can try creating the tunnel again.","عملیات قبلی پایان یافته است. می‌توانید دوباره ساخت تانل را شروع کنید."],
+  lostProgress:["Waiting for the server to report progress. You can cancel the job if needed.","در انتظار گزارش پیشرفت از سرور. در صورت نیاز عملیات را لغو کنید."],
+  cancelActiveWork:["Cancel current operation","لغو عملیات فعال"],
+  activeWorkBlocksCreate:["A benchmark or another operation is still running on this server.","بنچمارک یا عملیات دیگری هنوز روی سرور فعال است."],
   trafficToday:["Today","امروز"], trafficMonth:["This month","این ماه"], trafficTotal:["Observed total","کل ثبت‌شده"],
   noPeerReply:["No reply","بدون پاسخ"],
   tunnelDetail:["Tunnel management","مدیریت تونل"], tunnelDetailDesc:["Live health, diagnostics and service controls.","وضعیت زنده، عیب‌یابی و کنترل سرویس."],
@@ -1705,9 +1769,11 @@ function renderCreationSummary() {
       make("dl",{className:"detail-list"},content.map(([key,value]) =>
         make("div",{},make("dt",{},key),make("dd",{},make("bdi",{},value || "—")))))));
   }
+  const busyJob = finishedStep && job && !job.finished;
   footer.replaceChildren(
     c.step > 0 && !complete ? button(t("wizardPrevious"),{onclick:() => {c.step--;renderCreation();}}) :
       button(t("close"),{onclick:() => navigate(state.createFrom || "overview")}),
+    busyJob ? button(t("cancelActiveWork"),{onclick:() => cancelWorkflow(job)},"danger") : null,
     complete && finishedStep ? button(t("create"),{onclick:() => {
       state.job = null;
       state.create = newCreation();
@@ -1734,6 +1800,10 @@ async function submitCreation(event) {
     $("deployment-result")?.scrollIntoView?.({block:"nearest"});
   } catch (error) {
     c.resultError = error.message;
+    if (error.status === 409 || !error.status) {
+      const current = await api("/api/jobs/active").catch(() => null);
+      if (current?.job && state.create === c) readExistingJob(current.job);
+    }
     renderDeployment();
   } finally {
     c.submitting = false;
@@ -1744,12 +1814,14 @@ function renderDeployment() {
   const root = $("deployment-result");
   if (!root) return;
   const job = state.job?.flow === "provision" ? state.job : null;
-  if (!job && !state.create.resultError) { root.replaceChildren(); return; }
+  const other = state.job && !state.job.finished && state.job.flow !== "provision";
+  if (!job && !state.create.resultError && !other) { root.replaceChildren(); return; }
   const errors = state.create.resultError || job?.lastError;
   root.replaceChildren(formCard(t("deployResult"),
     job ? make("div",{className:"inline-actions"},tag(t(job.finished ? job.code ? "workflowError" : "workflowDone" : "workflowActive"),
       job.finished && job.code ? "bad" : "good"),job.deployed ? make("strong",{},ltr(job.deployed.name)) : null) : null,
     errors ? make("p",{className:"error",role:"alert"},tr(errors)) : null,
+    other ? make("p",{className:"muted"},t("activeWorkBlocksCreate")) : null,
     ...(job?.links || []).filter(item => item.type === "link").map(item => copyLink(item.value,"link")),
     job?.finished ? button(t("resultsReceiver"),{onclick:() => navigate("tunnels")}) : null));
 }
@@ -1789,6 +1861,21 @@ Object.assign(translations, {
   balance:["Load balancing","توزیع بار"],
   balanceDesc:["Distribute new TCP connections across selected tunnels.","اتصال‌های جدید TCP را بین تانل‌های انتخابی پخش کنید."],
   balGroup:["TCP balancing group","گروه توزیع بار TCP"],
+  "balance-auto":["Create automatic group","ساخت خودکار گروه"],
+  "balance-join":["Join automatic group","پیوستن به گروه خودکار"],
+  "balance-autoDesc":["Tests Dagger TCP, WS and WSS, builds the two highest-scoring working routes and exposes one public inbound.","مسیرهای Dagger با TCP، WS و WSS آزمایش می‌شوند. دو مسیر سالم برتر با یک ورودی عمومی ساخته می‌شوند."],
+  "balance-joinDesc":["On the exit server open Load Balancing → Join automatic group and paste this private link.","روی سرور خارج وارد توزیع بار ← پیوستن به گروه خودکار شوید و این لینک خصوصی را بچسبانید."],
+  balanceAutoStart:["Start on entry server","شروع روی سرور ورودی"], balanceJoinStart:["Join on exit server","پیوستن روی سرور خارج"],
+  balancePair:["Pair servers","اتصال دو سرور"],
+  balancePairHint:["Paste on the exit server in Join automatic group. The entry server must accept the selected pairing port and TCP 49200–49215 during testing.","در سرور خارج وارد پیوستن به گروه خودکار شوید. هنگام تست پورت اتصال و بازهٔ TCP 49200 تا 49215 باید روی سرور ورودی در دسترس باشند."],
+  balanceManual:["Use existing tunnels","گروه دستی با تونل‌های موجود"],
+  "Entry server public IPv4":["Entry server public IPv4","IPv4 عمومی سرور ورودی"],
+  "Temporary pairing TCP port":["Temporary pairing TCP port","پورت موقت TCP برای اتصال دو سرور"],
+  "First tunnel carrier TCP port":["First tunnel carrier TCP port","پورت TCP اولین تانل بین دو سرور"],
+  "Public inbound TCP port":["Public inbound TCP port","پورت ورودی عمومی TCP"],
+  "Destination service TCP port":["Destination service TCP port","پورت TCP سرویس مقصد"],
+  "Balancing strategy (best or balanced)":["Balancing strategy","روش توزیع بار"],
+  "Paste the kerov-balance:// pairing link:":["Paste the private pairing link","لینک خصوصی اتصال دو سرور را وارد کنید"],
   balanceCreate:["New balancing group","ساخت گروه توزیع بار"],
   balanceEntry:["Listener and probe","ورودی و تست مقصد"], balanceMembers:["Member tunnels","تانل‌های عضو"],
   balancePreview:["Preflight results","نتیجهٔ تست اولیه"], balanceRetest:["Test again","تست دوباره"],
@@ -1862,6 +1949,7 @@ function formatBalanceBytes(bytes) {
 
 function renderBalanceStatus(view) {
   $("balance-add").hidden = view.active;
+  $("balance-auto-start").disabled = view.active;
   $("balance-stop").hidden = !view.active;
   $("balance-policy").hidden = !view.active;
   $("balance-policy-save").hidden = !view.active;
@@ -2223,6 +2311,7 @@ document.addEventListener("click",async event => {
     case "theme":
       document.documentElement.dataset.theme = document.documentElement.dataset.theme === "light" ? "dark" : "light";
       localStorage.setItem("kerov-display-theme",document.documentElement.dataset.theme);
+      palette.clear();
       if (state.page === "overview") renderOverview();
       if (state.page === "statistics") renderStatistics();
       if (state.page === "speed") renderSpeedMeter();
@@ -2264,6 +2353,7 @@ const chartObserver = new ResizeObserver(() => {
   if (state.page === "statistics") renderStatistics();
 });
 for (const id of ["traffic-chart","stats-network"]) chartObserver.observe($(id));
+document.addEventListener("visibilitychange",() => { if (!document.hidden && !$("panel").hidden) poll(); });
 document.documentElement.dataset.theme = localStorage.getItem("kerov-display-theme") === "light" ? "light" : "dark";
 updateLanguage();
 api("/api/session").then(showPanel).catch(showLogin);

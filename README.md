@@ -1,4 +1,4 @@
-# Kerov Tunnel v2.3.20
+# Kerov Tunnel v2.3.21
 
 Multi-core tunnel manager & smart benchmark CLI for Ubuntu 22.04+ (amd64 / arm64).
 
@@ -16,7 +16,6 @@ Multi-core tunnel manager & smart benchmark CLI for Ubuntu 22.04+ (amd64 / arm64
 - ICMP Tunnel — IPv4 ICMP with a local SOCKS5 listener (amd64, separate core)
 - C-Tunnel — native direct transports
 
-<<<<<<< HEAD
 ## Web panel appearance
 
 The panel uses a charcoal and orange interface inspired by the
@@ -43,6 +42,30 @@ peers. The comparison wizard guides the existing Kerov benchmark and ranks
 successful download results with separate download and upload bars.
 
 ## Optional adaptive TCP load balancing
+
+### Build a balancing group on both servers
+
+On the entry use **11 → 9 Create automatic group**, or **Load balancing →
+Create automatic group** in the web panel. On the exit use **11 → 10 Join
+automatic group**, or its web equivalent, and paste the private pairing link.
+Both servers need v2.3.21 and the DaggerConnect core. The first server must allow
+the selected pairing port (TCP 49150 by default) and TCP 49200–49215 during
+the temporary tests. The one-time pairing connection is encrypted and pins
+the certificate in the link.
+
+Kerov compares reverse Dagger TCP, WS and WSS by authenticated forwarding
+tests and selects the two working routes with the highest scores. After
+ranking it asks for the first carrier port, a single public TCP inbound, and
+the destination service port (defaults to the inbound port). The destination
+service must listen on loopback or all IPv4 interfaces. Kerov allocates a
+second free carrier port near the first and assigns separate loopback-only
+forwarding ports to the group members. Ensure the two assigned carrier ports
+and public inbound are allowed by your firewalls. The group starts after
+both permanent routes pass the entry-to-exit health check.
+
+### Bring existing tunnels
+
+
 
 Open **11 Load Balancing** in the CLI or **Load balancing** in the web panel.
 The web wizard separates the listener, member tunnels, strategy and preflight.
@@ -97,21 +120,6 @@ responder wire protocol is compatible with v2.3.16.
 Stopping the group stops its public listener and its proxied connections.
 It does not stop or change the underlying Kerov tunnel instances. Configure
 UDP, TUN-only and SOCKS-only tunnels separately.
-=======
-## Install
-Online:
-```bash
-curl -fsSL https://raw.githubusercontent.com/Mahansimon/kerov-tunnel-fresh/main/setup-kerov.sh | sudo bash
-```
-
-Offline (Iran server without GitHub access):
-```bash
-# On the foreign server (creates ./kerov-tunnel-full-offline.zip in the current directory)
-curl -fsSL https://raw.githubusercontent.com/Mahansimon/kerov-tunnel-fresh/main/setup-kerov.sh | sudo bash -s -- --offline
-# Copy kerov-tunnel-full-offline.zip to the Iran server, then:
-unzip kerov-tunnel-full-offline.zip && cd kerov-tunnel && sudo bash kerov-install.sh
-```
->>>>>>> 8e2694a96698a914c262af1e4af2fe05f686e3de
 
 ## Update from the CLI
 
@@ -137,8 +145,8 @@ update the CLI and install the bundled cores without downloading packages or
 restarting existing tunnels.
 
 ```bash
-unzip Kerov-Tunnel-v2.3.20-Panel.zip -d kerov-v2.3.20
-cd kerov-v2.3.20/kerov-tunnel
+unzip Kerov-Tunnel-v2.3.21-Panel.zip -d kerov-v2.3.21
+cd kerov-v2.3.21/kerov-tunnel
 sudo bash kerov-install.sh --offline
 sudo kerov
 ```
@@ -363,6 +371,20 @@ Ping the peer's private address to check traffic across the tunnel.
 After upgrading from an earlier release, select a **Retired Private IP** entry
 in **Manage Tunnels** and confirm removal. Repeat on each host that has an
 instance. The upgrade itself leaves installed instances in place.
+
+## Install
+Online:
+```bash
+curl -fsSL https://raw.githubusercontent.com/Mahansimon/kerov-tunnel-fresh/main/setup-kerov.sh | sudo bash
+```
+
+Offline (Iran server without GitHub access):
+```bash
+# On the foreign server (creates ./kerov-tunnel-full-offline.zip in the current directory)
+curl -fsSL https://raw.githubusercontent.com/Mahansimon/kerov-tunnel-fresh/main/setup-kerov.sh | sudo bash -s -- --offline
+# Copy kerov-tunnel-full-offline.zip to the Iran server, then:
+unzip kerov-tunnel-full-offline.zip && cd kerov-tunnel && sudo bash kerov-install.sh
+```
 
 ## Usage
 ```bash

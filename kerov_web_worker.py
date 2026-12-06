@@ -372,8 +372,18 @@ def main(flow, measurement=None):
             if (kerov.META_DIR / f"{name}.json").exists():
                 raise ValueError("Choose a new tunnel instance name.")
         kerov._protect_instance_name = protect
-    builtins.input = lambda label="": question(label, default="", choices=("d", "")).lower()
+    def workflow_input(label=""):
+        # The panel already offers Deploy from the comparison cards.
+        if flow == "coordinator" and "Deploy Winner" in label:
+            return ""
+        return question(label, default="", choices=("d", "")).lower()
+
+    builtins.input = workflow_input
+    from kerov_balance_auto import choose_group, join_group
+
     actions = {
+        "balance-auto": choose_group,
+        "balance-join": join_group,
         "create": kerov.create_tunnel_menu,
         "coordinator": kerov.benchmark_menu,
         "peer": kerov.benchmark_menu,

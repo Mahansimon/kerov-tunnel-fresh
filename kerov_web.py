@@ -59,7 +59,7 @@ OPTIONAL_FONT_FILES = {
     "TrajanPro-Bold.woff2": ("Trajan Pro", 700),
 }
 
-FLOWS = {"create", "coordinator", "peer", "managed", "watchdog", "mtu", "tune", "backup", "restore"}
+FLOWS = {"balance-auto", "balance-join", "create", "coordinator", "peer", "managed", "watchdog", "mtu", "tune", "backup", "restore"}
 COMMANDS = {"start", "stop", "restart", "delete", "logs", "link", "ping", "config"}
 SESSION_AGE = 8 * 3600
 SESSION_COOKIE = "__Host-kerov_session"
@@ -516,6 +516,7 @@ class Job:
         self.sequence = 0
         self.pending = False
         self.finished = False
+        self.flow = flow
         self.created = time.monotonic()
         self.touched = self.created
         self.cancelling = False
@@ -535,6 +536,10 @@ class Job:
                 self.process.wait()
                 raise
         threading.Thread(target=self.read, daemon=True).start()
+        if flow == "provision":
+            deadline = threading.Timer(90, self.cancel)
+            deadline.daemon = True
+            deadline.start()
 
     def append(self, item):
         self.sequence += 1
@@ -1015,6 +1020,10 @@ class Handler(BaseHTTPRequestHandler):
         if not write and path == "/api/cores":
             return {key: kerov._ctunnel_ready() if key == "ctunnel" else os.access(value, os.X_OK)
                     for key, value in kerov.BINS.items()}
+        if not write and path == "/api/jobs/active":
+            with self.server.lock:
+                job = next((job for job in self.server.jobs.values() if not job.finished and job.owner == session), None)
+            return {"job": {"id": job.id, "flow": job.flow} if job else None}
         if not write and path == "/api/session":
             return {"username": "admin"}
         if not write and path == "/api/tunnel-form":

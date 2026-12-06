@@ -28,7 +28,7 @@ update_project() (
   python3 -m py_compile "$project"/kerov*.py
 
   local -a paths=(
-    opt/kerov/{kerov.py,kerov_web.py,kerov_web_worker.py,kerov_web_form.py,kerov_balance.py,setup-kerov.sh,web}
+    opt/kerov/{kerov.py,kerov_web.py,kerov_web_worker.py,kerov_web_form.py,kerov_balance.py,kerov_balance_auto.py,setup-kerov.sh,web}
     usr/local/bin/{kerov,brokennode,DaggerLauncher,backhaul_premium,udp2raw,ctunnel,ctunnel-engine}
     usr/local/lib/{DaggerConnect-offline-v4.3.1,ctunnel/ctunnel-kernel,kerov/cores/ICMPTunnel}
     opt/paqet-plus/paqet-plus root/backhaul-core/backhaul_premium
