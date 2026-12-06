@@ -1,4 +1,4 @@
-# Kerov Tunnel v2.3.22
+# Kerov Tunnel v2.3.24
 
 Multi-core tunnel manager & smart benchmark CLI for Ubuntu 22.04+ (amd64 / arm64).
 
@@ -19,6 +19,7 @@ Multi-core tunnel manager & smart benchmark CLI for Ubuntu 22.04+ (amd64 / arm64
 ## Web panel appearance
 
 The panel uses a charcoal and orange interface inspired by the
+[MIT-licensed NeoTunnel panel](https://github.com/neoauroraproject/neotunnel).
 Vazirmatn and Unbounded are bundled for offline use. The top bar switches the
 language, light or dark theme, and live monitoring. The overview shows measured
 interface traffic for the paths displayed. The Statistics page charts up to
@@ -45,20 +46,6 @@ v2.3.20 on both ends. Classic mode retains the fixed-size protocol for older
 peers. The comparison wizard guides the existing Kerov benchmark and ranks
 successful download results with separate download and upload bars.
 
-## Install
-Online:
-```bash
-curl -fsSL https://raw.githubusercontent.com/Mahansimon/kerov-tunnel-fresh/main/setup-kerov.sh | sudo bash
-```
-
-Offline (Iran server without GitHub access):
-```bash
-# On the foreign server (creates ./kerov-tunnel-full-offline.zip in the current directory)
-curl -fsSL https://raw.githubusercontent.com/Mahansimon/kerov-tunnel-fresh/main/setup-kerov.sh | sudo bash -s -- --offline
-# Copy kerov-tunnel-full-offline.zip to the Iran server, then:
-unzip kerov-tunnel-full-offline.zip && cd kerov-tunnel && sudo bash kerov-install.sh
-```
-
 ## Optional adaptive TCP load balancing
 
 ### Build a balancing group on both servers
@@ -66,20 +53,36 @@ unzip kerov-tunnel-full-offline.zip && cd kerov-tunnel && sudo bash kerov-instal
 On the entry use **11 → 9 Create automatic group**, or **Load balancing →
 Create automatic group** in the web panel. On the exit use **11 → 10 Join
 automatic group**, or its web equivalent, and paste the private pairing link.
-Both servers need v2.3.22 and the DaggerConnect core. The first server must allow
-the selected pairing port (TCP 49150 by default) and TCP 49200–49215 during
-the temporary tests. The one-time pairing connection is encrypted and pins
-the certificate in the link.
+Both servers need v2.3.24. Allow the pairing port (TCP 49150 by default)
+on entry and temporary TCP/UDP 49200–49263 between the two servers during
+testing. The encrypted pairing link pins the server certificate.
 
-Kerov compares reverse Dagger TCP, WS and WSS by authenticated forwarding
-tests and selects the two working routes with the highest scores. After
-ranking it asks for the first carrier port, a single public TCP inbound, and
-the destination service port (defaults to the inbound port). The destination
-service must listen on loopback or all IPv4 interfaces. Kerov allocates a
-second free carrier port near the first and assigns separate loopback-only
-forwarding ports to the group members. Ensure the two assigned carrier ports
-and public inbound are allowed by your firewalls. The group starts after
-both permanent routes pass the entry-to-exit health check.
+Kerov compares 56 candidates, including the GRE/IPsec path and the existing
+TCP-forwarding candidates in DaggerConnect, Backhaul, BrokenNode, paqet-plus
+and C-Tunnel Layer 4. It tests only engines available at both ends and reports
+skipped or failed candidates. TUN/IPX, standalone ICMP, Kerov-UDP, BrokenNode
+Spoof, Dagger DC6 and C-Tunnel Layer 3 are excluded from this workflow.
+XHTTPS uses direct-origin mode, without CDN configuration.
+
+For GRE/IPsec, both hosts need a running StrongSwan daemon with the standard
+local VICI socket, GRETAP/XFRM support, iproute2 and iptables. The IPv4 used for
+pairing must be assigned to each host's underlay interface. Allow UDP 500 and
+4500 between the two hosts for IKEv2 and UDP-encapsulated ESP. Kerov derives the
+private addresses and credentials and loads a dedicated GRE transport policy
+without restarting StrongSwan. The GRE member does not consume an ordinary
+carrier port. Kerov skips GRE when it detects an existing GRE/IPsec path for
+the same IPv4 pair. Only a group that also has a second healthy path can start.
+
+After ranking by measured throughput, RTT, jitter and echo success, Kerov
+asks for a first carrier port, a single public TCP inbound, and a destination
+service port. The service must listen on loopback or all IPv4 interfaces on
+exit. Kerov selects a second available carrier port when both paths need one and allocates separate
+internal forwarding ports. C-Tunnel, Backhaul and BrokenNode require IPv4 and
+IPv6 iptables on entry to block external access to group-only forwards.
+paqet-plus needs iptables and compatible Ethernet/raw networking on exit.
+Allow the chosen carrier ports on their listening servers and the public TCP
+listener on entry. The group is activated after both permanent paths pass
+the entry-to-exit health check.
 
 ### Bring existing tunnels
 
@@ -163,8 +166,8 @@ update the CLI and install the bundled cores without downloading packages or
 restarting existing tunnels.
 
 ```bash
-unzip Kerov-Tunnel-v2.3.22-Panel.zip -d kerov-v2.3.22
-cd kerov-v2.3.22/kerov-tunnel
+unzip Kerov-Tunnel-v2.3.24-Panel.zip -d kerov-v2.3.24
+cd kerov-v2.3.24/kerov-tunnel
 sudo bash kerov-install.sh --offline
 sudo kerov
 ```
@@ -389,6 +392,20 @@ Ping the peer's private address to check traffic across the tunnel.
 After upgrading from an earlier release, select a **Retired Private IP** entry
 in **Manage Tunnels** and confirm removal. Repeat on each host that has an
 instance. The upgrade itself leaves installed instances in place.
+
+## Install
+Online:
+```bash
+curl -fsSL https://raw.githubusercontent.com/Mahansimon/kerov-tunnel-fresh/main/setup-kerov.sh | sudo bash
+```
+
+Offline (Iran server without GitHub access):
+```bash
+# On the foreign server (creates ./kerov-tunnel-full-offline.zip in the current directory)
+curl -fsSL https://raw.githubusercontent.com/Mahansimon/kerov-tunnel-fresh/main/setup-kerov.sh | sudo bash -s -- --offline
+# Copy kerov-tunnel-full-offline.zip to the Iran server, then:
+unzip kerov-tunnel-full-offline.zip && cd kerov-tunnel && sudo bash kerov-install.sh
+```
 
 ## Usage
 ```bash

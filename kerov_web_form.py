@@ -212,6 +212,8 @@ def deploy(data):
     else:
         raise ValueError("Select a server role.")
     cfg = validate_tunnel(cfg)
+    if cfg.get("balance_local"):
+        raise ValueError("Use Load Balancing to pair automatic group routes.")
     name = cfg["name"]
     engine = cfg.get("engine")
     direction = cfg.get("direction")

@@ -89,6 +89,7 @@ def catalog():
             mapped = (
                 (engine in {"backhaul", "brokennode", "dagger"} and direction == "reverse" and role == "server")
                 or (engine == "paqet" and role == "client")
+                or (engine == "gretap-ipsec" and role == "client" and kerov.is_balance_route(meta))
                 or (engine == "ctunnel" and role == "iran" and meta["transport"] in kerov.CTUNNEL_L4)
             )
             if not mapped or meta["transport"] in {"tun", "spoof"}:

@@ -732,14 +732,14 @@ def safe_tunnel(name):
         raise APIError(404, "Tunnel not found.")
     if not re.fullmatch(r"(?:kerov-[A-Za-z0-9_-]+|ctunnel(?:-engine)?@[A-Za-z0-9_-]+)(?:\.service)?", tunnel["service"]):
         raise ValueError("Unexpected managed service name.")
-    if tunnel["engine"] == "ctunnel" and not kerov.SAFE_NAME_RE.fullmatch(tunnel["native_name"]):
+    if tunnel.get("native_name") and not kerov.SAFE_NAME_RE.fullmatch(tunnel["native_name"]):
         raise ValueError("Unexpected C-Tunnel name.")
     return tunnel
 
 
 def tunnel_logs(tunnel):
     units = [tunnel["service"]]
-    if tunnel["engine"] == "ctunnel":
+    if tunnel["engine"] == "ctunnel" and tunnel.get("native_name"):
         name = tunnel["native_name"]
         units = [f"ctunnel@{name}.service", f"ctunnel-engine@{name}.service"]
     args = [arg for unit in units for arg in ("-u", unit)]
@@ -785,7 +785,8 @@ def validate_config_edit(original, proposed, *, field=""):
 
 def configure_tunnel(tunnel, data, server):
     path = tunnel_config(tunnel)
-    editable = path.suffix == ".json" and tunnel["engine"] in ("brokennode", "dagger", "ctunnel")
+    editable = (not kerov.is_balance_route(tunnel) and path.suffix == ".json"
+                and tunnel["engine"] in ("brokennode", "dagger", "ctunnel"))
     if "text" not in data:
         return {"text": path.read_text()[:60000], "editable": editable}
     if not editable or not isinstance(data["text"], str):
@@ -797,7 +798,7 @@ def configure_tunnel(tunnel, data, server):
                 raise APIError(409, "Finish or cancel the active workflow first.")
         previous = path.read_text()
         validate_config_edit(json.loads(previous), proposed)
-        if tunnel["engine"] == "ctunnel":
+        if tunnel["engine"] == "ctunnel" and tunnel.get("native_name"):
             kerov.deploy_ctunnel(proposed, tunnel["role"], kerov.encode_link("kerov", proposed), update=True)
         else:
             write_private(path, json.dumps(proposed, indent=2))
@@ -842,7 +843,7 @@ def tunnel_action(name, action, data, server):
                 raise ValueError("Enter the exact tunnel name to delete it.")
             kerov._cleanup_tunnel(tunnel)
             command("systemctl", "daemon-reload")
-        elif tunnel["engine"] == "ctunnel":
+        elif tunnel["engine"] == "ctunnel" and tunnel.get("native_name"):
             native = {"start": "up", "stop": "down", "restart": "restart"}[action]
             command(kerov.BINS["ctunnel"], native, tunnel["native_name"], timeout=65)
         elif tunnel["engine"] == kerov.RETIRED_PRIVATE_IP_ENGINE:

@@ -1307,28 +1307,29 @@ function benchmarkBoard(job) {
       })));
   }
   if (job.results?.length) {
-    sections.push(make("h3",{},t("results")),comparisonRows(job.results,job.flow === "coordinator" || job.flow === "balance-auto", job.flow === "coordinator"));
+    sections.push(make("h3",{},t("results")),comparisonRows(job.results,job.flow === "coordinator" || job.flow === "balance-auto", job.flow === "coordinator", job.flow === "balance-auto"));
   } else if (job.finished && job.board) {
     sections.push(message(t("testNoResult")));
   }
   return sections;
 }
 
-function comparisonRows(rows, comparison = false, deploy = false) {
+function comparisonRows(rows, comparison = false, deploy = false, ranked = false) {
   const max = Math.max(1,...rows.flatMap(row => [Number(row.mbps) || 0,Number(row.ul_mbps) || 0]));
   const bar = (value,sense) => make("div",{className:"bench-bar " + sense},
     make("progress",{max,value:Number.isFinite(value) ? Math.max(0,value) : 0,"aria-label":t(sense === "down" ? "rx" : "tx")}),
     make("strong",{dir:"ltr"},Number.isFinite(value) ? rate(value) + " Mbps" : "—"));
-  const passed = rows.filter(row => row.display_status === "OK" && row.mbps > 0).sort((a,b) => b.mbps - a.mbps);
+  const sorted = ranked ? rows : [...rows].sort((a,b) => (b.mbps || 0) - (a.mbps || 0));
+  const passed = sorted.filter(row => row.display_status === "OK" && row.mbps > 0);
   const best = passed[0];
   return make("div",{className:"compare-results"},
     comparison ? make("div",{className:"compare-summary"},
       make("div",{},make("small",{},t("testSuccess")),make("b",{},num(passed.length) + " / " + num(rows.length))),
-      best ? make("div",{},make("small",{},t("testFastest")),make("b",{dir:"ltr"},best.engine + " / " + best.transport),
+      best ? make("div",{},make("small",{},t(ranked ? "balanceTop" : "testFastest")),make("b",{dir:"ltr"},best.engine + " / " + best.transport),
         make("span",{dir:"ltr"},metricRate(best.mbps)),
         deploy ? button(t("testUseRoute"),{onclick:() => createFromBenchmark(best)},"primary") : null) : null) : null,
     make("div",{className:"compare-legend"},make("span",{},t("rx")),make("span",{},t("tx"))),
-    [...rows].sort((a,b) => (b.mbps || 0) - (a.mbps || 0)).map(row =>
+    sorted.map(row =>
       make("article",{className:"compare-row" + (comparison && row === best ? " fastest" : "")},
         make("div",{className:"compare-route"},
           make("strong",{},ltr(row.engine + " / " + row.transport)),tag(row.display_status || "—",row.display_status === "OK" ? "good" : ""),
@@ -1868,15 +1869,16 @@ Object.assign(translations, {
   balGroup:["TCP balancing group","گروه توزیع بار TCP"],
   "balance-auto":["Create automatic group","ساخت خودکار گروه"],
   "balance-join":["Join automatic group","پیوستن به گروه خودکار"],
-  "balance-autoDesc":["Tests Dagger TCP, WS and WSS, builds the two highest-scoring working routes and exposes one public inbound.","مسیرهای Dagger با TCP، WS و WSS آزمایش می‌شوند. دو مسیر سالم برتر با یک ورودی عمومی ساخته می‌شوند."],
+  "balance-autoDesc":["Tests supported forwarding modes across DaggerConnect, Backhaul, BrokenNode, paqet-plus, C-Tunnel and GRE/IPsec. The two highest-scoring healthy paths share one public TCP inbound.","حالت‌های فوروارد سازگار در DaggerConnect، Backhaul، BrokenNode، paqet-plus، C-Tunnel و GRE/IPsec تست می‌شوند. دو مسیر سالم برتر از یک ورودی عمومی TCP استفاده می‌کنند."],
   "balance-joinDesc":["On the exit server open Load Balancing → Join automatic group and paste this private link.","روی سرور خارج وارد توزیع بار ← پیوستن به گروه خودکار شوید و این لینک خصوصی را بچسبانید."],
   balanceAutoStart:["Start on entry server","شروع روی سرور ورودی"], balanceJoinStart:["Join on exit server","پیوستن روی سرور خارج"],
   balancePair:["Pair servers","اتصال دو سرور"],
-  balancePairHint:["Paste on the exit server in Join automatic group. The entry server must accept the selected pairing port and TCP 49200–49215 during testing.","در سرور خارج وارد پیوستن به گروه خودکار شوید. هنگام تست پورت اتصال و بازهٔ TCP 49200 تا 49215 باید روی سرور ورودی در دسترس باشند."],
+  balancePairHint:["Paste in Join automatic group on exit. Allow the pairing TCP port on entry and temporary TCP/UDP 49200–49263 between both servers.","در سرور خارج وارد پیوستن به گروه خودکار شوید. پورت TCP جفت‌سازی را روی سرور ورودی و بازهٔ موقت TCP/UDP 49200 تا 49263 را بین دو سرور باز کنید."],
+  balanceTop:["Highest-scoring path","مسیر با بالاترین امتیاز"],
   balanceManual:["Use existing tunnels","گروه دستی با تونل‌های موجود"],
   "Entry server public IPv4":["Entry server public IPv4","IPv4 عمومی سرور ورودی"],
   "Temporary pairing TCP port":["Temporary pairing TCP port","پورت موقت TCP برای اتصال دو سرور"],
-  "First tunnel carrier TCP port":["First tunnel carrier TCP port","پورت TCP اولین تانل بین دو سرور"],
+  "First tunnel carrier port":["First tunnel carrier port","پورت اولین تانل بین دو سرور"],
   "Public inbound TCP port":["Public inbound TCP port","پورت ورودی عمومی TCP"],
   "Destination service TCP port":["Destination service TCP port","پورت TCP سرویس مقصد"],
   "Balancing strategy (best or balanced)":["Balancing strategy","روش توزیع بار"],

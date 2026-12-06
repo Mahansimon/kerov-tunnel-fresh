@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Kerov Tunnel v2.3.22 — Multi-Core Tunnel Manager & Smart Benchmark CLI
+Kerov Tunnel v2.3.24 — Multi-Core Tunnel Manager & Smart Benchmark CLI
 Engines:
   [Reverse] BrokenNode (12 transports incl. ip-spoofing)
             DaggerConnect v4.3.1 (13 transports)
@@ -308,9 +308,15 @@ def save_meta(meta: dict):
     (META_DIR / f"{meta['name']}.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
 
 
+def is_balance_route(tunnel):
+    return re.fullmatch(r"kb-[a-f0-9]{12}-[1-9][0-9]?", tunnel.get("name", "")) is not None
+
+
 def _protect_instance_name(name: str):
     existing = META_DIR / f"{name}.json"
-    if existing.is_file() and json.loads(existing.read_text(encoding="utf-8")).get("engine") in (RETIRED_PRIVATE_IP_ENGINE, "ctunnel", *ADDED_ENGINES, *REMOVED_ENGINES):
+    if existing.is_file() and (is_balance_route({"name": name}) or
+                               json.loads(existing.read_text(encoding="utf-8")).get("engine") in
+                               (RETIRED_PRIVATE_IP_ENGINE, "ctunnel", *ADDED_ENGINES, *REMOVED_ENGINES)):
         raise ValueError(f"Name '{name}' is already used by a managed tunnel. Choose another name.")
 
 
@@ -403,7 +409,7 @@ def _sample_net_mbps(interval: float = 0.25):
 
 
 UI_MAX_W = 112
-KEROV_VERSION = "v2.3.22"
+KEROV_VERSION = "v2.3.24"
 if console.color_system in ("256", "truecolor"):
     ACCENT, DIVIDER = "#ff7861", "#785a50"
     CREAM, MUTED = "#f3eee7", "#b5ada4"
@@ -645,7 +651,7 @@ def _brokennode_config(cfg, side):
     return role, doc
 
 
-def deploy_brokennode(cfg: dict, side: str, sync_link: str = ""):
+def deploy_brokennode(cfg: dict, side: str, sync_link: str = "", *, checked=False, service_lines=()):
     name, tr = cfg["name"], cfg["transport"]
     role, doc = _brokennode_config(cfg, side)
     direction = cfg.get("direction", "reverse")
@@ -663,7 +669,7 @@ def deploy_brokennode(cfg: dict, side: str, sync_link: str = ""):
     os.chmod(out_file, 0o600)
 
     svc = f"kerov-bn-{name}"
-    write_systemd(svc, f"BrokenNode ({name}/{tr})", f"{BINS['brokennode']} -c {out_file}")
+    write_systemd(svc, f"BrokenNode ({name}/{tr})", f"{BINS['brokennode']} -c {out_file}", check=checked, service_lines=service_lines)
     save_meta({
         "name": name, "engine": "brokennode", "direction": direction,
         "transport": tr, "role": role, "service": svc, "config": str(out_file),
@@ -936,7 +942,7 @@ def _backhaul_config(cfg, side, *, tls_directory=None):
     return role, "\n".join(lines)
 
 
-def deploy_backhaul(cfg: dict, side: str, sync_link: str = ""):
+def deploy_backhaul(cfg: dict, side: str, sync_link: str = "", *, checked=False, service_lines=()):
     name, tr = cfg["name"], cfg["transport"]
     extra = cfg.get("extra", {})
     is_tun = tr == "tun"
@@ -948,7 +954,7 @@ def deploy_backhaul(cfg: dict, side: str, sync_link: str = ""):
     os.chmod(out_file, 0o600)
 
     svc = f"kerov-bh-{name}"
-    write_systemd(svc, f"Backhaul Premium ({name}/{tr})", f"{BINS['backhaul']} -c {out_file}")
+    write_systemd(svc, f"Backhaul Premium ({name}/{tr})", f"{BINS['backhaul']} -c {out_file}", check=checked, service_lines=service_lines)
     save_meta({
         "name": name, "engine": "backhaul", "direction": "reverse",
         "transport": f"{tr}/{extra['tun_encapsulation']}" if is_tun else tr,
@@ -959,13 +965,14 @@ def deploy_backhaul(cfg: dict, side: str, sync_link: str = ""):
     return svc
 
 
-def deploy_paqet(cfg: dict, side: str, sync_link: str = ""):
-    """Direct Tunnel: Iran = client, Foreign = server"""
-    name = cfg["name"]
+def _paqet_config(cfg, side):
     role = "client" if side == "iran" else "server"
-    net = detect_net_info()
-    out_file = KEROV_ETC / "paqet" / f"{name}.yaml"
-    out_file.parent.mkdir(parents=True, exist_ok=True)
+    if cfg.get("balance_local"):
+        peer = cfg["iran_ip"] if role == "server" else cfg["foreign_ip"]
+        device, source, mac = _paqet_bench_route(peer)
+        net = dict(iface=device, ip=source, mac=mac)
+    else:
+        net = detect_net_info()
 
     port = cfg["tunnel_port"]
     doc = {
@@ -994,9 +1001,20 @@ def deploy_paqet(cfg: dict, side: str, sync_link: str = ""):
             fwds = []
             for p in cfg["ports"]:
                 for pr in (["tcp", "udp"] if p["proto"] == "both" else [p["proto"]]):
-                    fwds.append({"listen": f"0.0.0.0:{p['bind']}", "target": f"127.0.0.1:{p['target']}", "protocol": pr})
+                    host = "127.0.0.1" if cfg.get("balance_local") is True else "0.0.0.0"
+                    fwds.append({"listen": f"{host}:{p['bind']}", "target": f"127.0.0.1:{p['target']}", "protocol": pr})
             doc["forward"] = fwds
-    else:
+    return role, doc
+
+
+def deploy_paqet(cfg: dict, side: str, sync_link: str = "", *, checked=False, service_lines=()):
+    """Direct Tunnel: Iran = client, Foreign = server"""
+    name = cfg["name"]
+    role, doc = _paqet_config(cfg, side)
+    out_file = KEROV_ETC / "paqet" / f"{name}.yaml"
+    out_file.parent.mkdir(parents=True, exist_ok=True)
+    port = cfg["tunnel_port"]
+    if role == "server" and not cfg.get("balance_local"):
         run_cmd(f"iptables -t raw -C PREROUTING -p tcp --dport {port} -j NOTRACK 2>/dev/null || iptables -t raw -A PREROUTING -p tcp --dport {port} -j NOTRACK")
         run_cmd(f"iptables -t raw -C OUTPUT -p tcp --sport {port} -j NOTRACK 2>/dev/null || iptables -t raw -A OUTPUT -p tcp --sport {port} -j NOTRACK")
         run_cmd(f"iptables -t mangle -C OUTPUT -p tcp --sport {port} --tcp-flags RST RST -j DROP 2>/dev/null || iptables -t mangle -A OUTPUT -p tcp --sport {port} --tcp-flags RST RST -j DROP")
@@ -1006,7 +1024,7 @@ def deploy_paqet(cfg: dict, side: str, sync_link: str = ""):
     os.chmod(out_file, 0o600)
 
     svc = f"kerov-pq-{name}"
-    write_systemd(svc, f"paqet-plus ({name}/{cfg.get('kcp_mode','normal')})", f"{BINS['paqet']} run -c {out_file}")
+    write_systemd(svc, f"paqet-plus ({name}/{cfg.get('kcp_mode','normal')})", f"{BINS['paqet']} run -c {out_file}", check=checked, service_lines=service_lines)
     save_meta({
         "name": name, "engine": "paqet", "direction": "direct",
         "transport": f"raw-kcp/{cfg.get('kcp_mode','normal')}", "role": role,
@@ -1635,6 +1653,8 @@ def create_tunnel_menu():
         try:
             if cfg["engine"] == RETIRED_PRIVATE_IP_ENGINE:
                 raise ValueError("Standalone Private IP tunnels are retired.")
+            if cfg.get("balance_local"):
+                raise ValueError("Use option 11 to pair automatic balancing routes.")
             _validate_cfg(cfg)
             if isinstance(cfg["engine"], str) and cfg["engine"] in REMOVED_ENGINES:
                 raise ValueError("This sync link uses an engine removed from this release.")
@@ -2166,7 +2186,7 @@ def manage_tunnels_menu():
         svc = t["service"]
 
         while True:
-            if t["engine"] == "ctunnel":
+            if t["engine"] == "ctunnel" and t.get("native_name"):
                 svc = _ctunnel_service(t["native_name"])
             st = run_cmd(["systemctl", "is-active", svc]).stdout.strip()
             label = _instance_status(t["engine"], st)
@@ -2191,7 +2211,7 @@ def manage_tunnels_menu():
                 return
             elif act in ("1", "2", "3"):
                 action, label = {"1": ("start", "Started"), "2": ("stop", "Stopped"), "3": ("restart", "Restarted")}[act]
-                if t["engine"] == "ctunnel":
+                if t["engine"] == "ctunnel" and t.get("native_name"):
                     native_action = {"start": "up", "stop": "down", "restart": "restart"}[action]
                     result = run_cmd([BINS["ctunnel"], native_action, t["native_name"]])
                 else:
@@ -2203,7 +2223,7 @@ def manage_tunnels_menu():
             elif act == "4":
                 console.print("[dim]Press Ctrl+C to stop following logs...[/]")
                 units = [svc]
-                if t["engine"] == "ctunnel":
+                if t["engine"] == "ctunnel" and t.get("native_name"):
                     native_name = t["native_name"]
                     units = [f"ctunnel@{native_name}.service", f"ctunnel-engine@{native_name}.service"]
                 args = [arg for unit in units for arg in ("-u", unit)]
@@ -2212,10 +2232,13 @@ def manage_tunnels_menu():
                 except KeyboardInterrupt:
                     pass
             elif act == "5":
+                if is_balance_route(t):
+                    console.print("Recreate the group in option 11 to change its route configuration.")
+                    continue
                 ed = shutil.which("nano") or shutil.which("vi") or "vi"
                 subprocess.run([ed, t["config"]])
                 if Confirm.ask("Restart tunnel to apply changes?", default=True):
-                    if t["engine"] == "ctunnel":
+                    if t["engine"] == "ctunnel" and t.get("native_name"):
                         try:
                             cfg = json.loads(Path(t["config"]).read_text(encoding="utf-8"))
                             if cfg["name"] != t["name"] or cfg["engine"] != "ctunnel":
@@ -4441,7 +4464,7 @@ def tunnel_device(tunnel, counters):
     name, engine = tunnel["name"], tunnel["engine"]
     defaults = {"gretap-ipsec": f"kgt{name[:8]}", "kerov-udp": f"kwg{name[:8]}"}
     if engine in defaults:
-        candidate = defaults[engine]
+        candidate = tunnel.get("interface") or defaults[engine]
     elif engine in ("dagger", "backhaul") and tunnel["transport"].startswith("tun"):
         candidate = {"dagger": f"dc{name[:8]}", "backhaul": ""}[engine]
         if engine == "backhaul":
@@ -4457,7 +4480,7 @@ def tunnel_device(tunnel, counters):
             except (OSError, TypeError, KeyError, ValueError):
                 pass
     elif engine == "ctunnel":
-        candidate = "ct-" + tunnel["native_name"]
+        candidate = "ct-" + (tunnel.get("native_name") or tunnel["name"])
     elif engine == "brokennode" and tunnel["transport"] == "spoof":
         candidate = f"sp{name[:6]}"
     else:
@@ -4810,7 +4833,7 @@ def _backup_restore_menu():
         failed = []
         for t in list_tunnels():
             try:
-                if t["engine"] == "ctunnel":
+                if t["engine"] == "ctunnel" and t.get("native_name"):
                     cfg = json.loads(Path(t["config"]).read_text(encoding="utf-8"))
                     deploy_ctunnel(cfg, t["role"], t.get("sync_link", ""), update=True)
                 else:
@@ -4905,7 +4928,7 @@ def server_core_status():
 
 
 def _cleanup_tunnel(t: dict):
-    if t.get("engine") == "ctunnel":
+    if t.get("engine") == "ctunnel" and t.get("native_name"):
         with (KEROV_ETC / ".ctunnel.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             _remove_ctunnel_native(t["native_name"])
@@ -4916,12 +4939,14 @@ def _cleanup_tunnel(t: dict):
     stopped = run_cmd(["systemctl", "disable", "--now", svc])
     if t.get("engine") in (RETIRED_PRIVATE_IP_ENGINE, *ADDED_ENGINES) and stopped.returncode != 0:
         raise RuntimeError(f"Could not disable {svc}: {stopped.stderr.strip()}")
+    if is_balance_route(t) and stopped.returncode != 0 and not run_cmd(["systemctl", "is-active", "--quiet", svc]).returncode:
+        raise RuntimeError(f"Could not stop balancing route {svc}.")
     (SYSTEMD_DIR / f"{svc}.service").unlink(missing_ok=True)
     name = t.get("name", "")
     eng = t.get("engine")
     if t.get("config"):
         Path(t["config"]).unlink(missing_ok=True)
-    if eng == "paqet" and t.get("role") == "server":
+    if eng == "paqet" and t.get("role") == "server" and not is_balance_route(t):
         try:
             port = int(str(t.get("endpoint", "")).rsplit(":", 1)[1])
         except (IndexError, ValueError):
@@ -4933,7 +4958,9 @@ def _cleanup_tunnel(t: dict):
                 while run_cmd(["iptables", "-t", tbl, "-D", *rule]).returncode == 0:
                     pass
             run_cmd("netfilter-persistent save 2>/dev/null || true")
-    elif eng == "gretap-ipsec":
+    elif eng == "ctunnel" and is_balance_route(t):
+        (CTUNNEL_STATE / "tunnels" / f"{name}.peerpin").unlink(missing_ok=True)
+    elif eng == "gretap-ipsec" and not is_balance_route(t):
         Path(f"/etc/ipsec.d/kerov/{name}.conf").unlink(missing_ok=True)
         Path(f"/etc/ipsec.d/kerov/{name}.secrets").unlink(missing_ok=True)
         for s in ("up", "down"):
