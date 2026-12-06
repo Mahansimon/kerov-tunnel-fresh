@@ -1130,6 +1130,8 @@ dialog.creation-dialog .wizard-head { background:var(--surface);border-color:var
 .balance-route header { display:flex;align-items:center;gap:4px;flex-wrap:wrap }
 .balance-route header h3 { margin:0;margin-inline-end:auto;min-width:0;overflow-wrap:anywhere }
 .balance-route-metrics { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px }
+.balance-route-pair { grid-template-columns:repeat(2,minmax(0,1fr)) }
+.balance-route-profile { display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 9px;font-size:.78rem }
 .balance-route .tunnel-stat { padding:6px }
 .balance-route .tunnel-stat strong { font-size:11px }
 .balance-route>.button { justify-self:start;min-height:28px;padding-block:2px;font-size:11px }

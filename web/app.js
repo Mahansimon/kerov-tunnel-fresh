@@ -1998,7 +1998,21 @@ Object.assign(translations, {
   "First tunnel carrier port":["First tunnel carrier port","پورت اولین تانل بین دو سرور"],
   "Public inbound TCP port":["Public inbound TCP port","پورت ورودی عمومی TCP"],
   "Destination service TCP port":["Destination service TCP port","پورت TCP سرویس مقصد"],
-  "Balancing strategy (best or balanced)":["Balancing strategy","روش توزیع بار"],
+  "Balancing strategy (balanced, best, or rotation)":["Balancing strategy","روش توزیع بار"],
+  "Rotate after traffic in GB":["Rotate after traffic in GB","چرخش پس از این حجم ترافیک (GB)"],
+  rotation:["Rotate by traffic","چرخش بر اساس حجم"],
+  balanced:["Weighted balance","توزیع وزن‌دار"],
+  best:["Best path","بهترین مسیر"],
+  balCustomize:["Customize routing","شخصی‌سازی مسیرها"],
+  balRotate:["Rotate by traffic","چرخش بر اساس حجم"],
+  balRotationGB:["Traffic per rotation (GB)","حجم ترافیک هر نوبت (GB)"],
+  balRotationProgress:["Traffic on current path","ترافیک مسیر فعلی"],
+  balManageMembers:["Change live group members","تغییر اعضای گروه در حال اجرا"],
+  balLiveHelp:["Add a tunnel with matching forwards. Drain the old path to keep its open connections.",
+    "یک تونل با فورواردهای سازگار اضافه کن. برای حفظ اتصال‌های باز مسیر قبلی، آن مسیر را از چرخهٔ اتصال‌های جدید خارج کن."],
+  balNoCompatible:["No unused tunnel has the matching forwards for this group.","تونل آزاد با فورواردهای سازگار برای این گروه پیدا نشد."],
+  balAddMember:["Add to group","افزودن به گروه"],
+  balActivate:["Use for new connections","انتخاب برای اتصال‌های جدید"],
   "Paste the kerov-balance:// pairing link:":["Paste the private pairing link","لینک خصوصی اتصال دو سرور را وارد کنید"],
   balanceCreate:["New balancing group","ساخت گروه توزیع بار"],
   balanceEntry:["Listener and probe","ورودی و تست مقصد"], balanceMembers:["Member tunnels","تانل‌های عضو"],
@@ -2028,6 +2042,8 @@ Object.assign(translations, {
   balSample:["Sample speed","سرعت نمونه"],
   balReliability:["Successful checks","تست‌های موفق"],
   balActive:["Active connections","اتصال‌های فعال"],
+  balAssigned:["Total assigned","کل اتصال‌های واگذارشده"],
+  balLastAssigned:["Latest connection assigned to","مسیر آخرین اتصال"],
   balLatency:["Latency","تأخیر"],
   balState:["Status","وضعیت"],
   balTunnel:["Tunnel","تانل"],
@@ -2079,6 +2095,8 @@ function renderBalanceStatus(view) {
   $("balance-stop").hidden = !view.active;
   $("balance-policy").hidden = !view.active;
   $("balance-policy-save").hidden = !view.active;
+  $("balance-custom-title").hidden = !view.active;
+  $("balance-live-members").hidden = !view.active;
   $("balance-probe").hidden = view.probeActive;
   $("balance-probe-stop").hidden = !view.probeActive;
   $("balance-probe-status").textContent = t(view.probeActive ? "balOn" : "balOff");
@@ -2095,12 +2113,21 @@ function renderBalanceStatus(view) {
       ltr("127.0.0.1:" + view.destinationPort)));
   }
   status.append(make("div",{className:"balance-summary"},
-    balanceMetric("balStrategy",t(view.appliedStrategy === "best" ? "balBest" : "balWeighted")),
+    balanceMetric("balStrategy",balanceStrategyLabel(view.appliedStrategy)),
     balanceMetric("balPreferred",view.preferred || t("balNoPath")),
+    balanceMetric("balLastAssigned",view.lastAssigned || "—"),
     balanceMetric("balActive",num(view.routes.reduce((sum,row) => sum + (row.active || 0),0))),
     balanceMetric("balRejected",num(view.rejected))));
+  if (view.appliedStrategy === "rotation" && Number.isFinite(view.rotationBytes)) {
+    status.append(balanceMetric("balRotationProgress",num(view.rotationBytes / 1e9,2) + " / " +
+      num(view.policy.rotationGB) + " GB"));
+  }
   if (view.routes.length) status.append(make("div",{className:"balance-route-grid"},view.routes.map(route =>
     balanceRouteCard(route,view.configured.find(row => row.name === route.name)))));
+}
+
+function balanceStrategyLabel(strategy) {
+  return t({best:"balBest",rotation:"balRotate"}[strategy] || "balWeighted");
 }
 
 function balanceMetric(label,value) {
@@ -2112,18 +2139,27 @@ function balanceRouteCard(route,current,preview = false) {
   const stateLabel = draining ? "balDraining" : route.healthy ? "balHealthy" : "balDown";
   const reason = route.reason && route.reason !== "ready" ? t("balReason_" + route.reason) : null;
   const unit = (value,suffix) => Number.isFinite(value) ? displayNumber(value) + suffix : "—";
+  const engine = ({dagger:"DaggerConnect",backhaul:"Backhaul",brokennode:"BrokenNode",ctunnel:"C-Tunnel",
+    paqet:"paqet-plus","gretap-ipsec":"GRE/IPsec"})[route.engine] || route.engine;
   return make("article",{className:"card balance-route" + (route.preferred ? " preferred" : "")},
     make("header",{},make("h3",{dir:"auto"},route.name),tag(t(stateLabel),route.healthy && !draining ? "good" : "bad"),
       route.preferred ? tag(t("balPreferred"),"good") : null),
+    engine ? make("div",{className:"balance-route-profile"},ltr(engine + (route.transport ? " / " + route.transport : "")),
+      route.direction ? make("span",{className:"muted"},t(route.direction)) : null) : null,
+    !preview ? make("div",{className:"balance-route-metrics balance-route-pair"},
+      balanceMetric("balActive",num(route.active)),balanceMetric("balAssigned",num(route.total))) : null,
     make("div",{className:"balance-route-metrics"},balanceMetric("balSample",unit(route.speed," Mbps")),
       balanceMetric("balLatency",unit(route.latency," ms")),balanceMetric("balReliability",unit(route.success,"%"))),
-    !preview ? make("div",{className:"balance-route-metrics"},
+    !preview ? make("div",{className:"balance-route-metrics balance-route-pair"},
       balanceMetric("balScore",unit(route.score,route.weight ? " · " + t("balWeight") + " " + route.weight : "")),
-      balanceMetric("balActive",num(route.active) + " / " + num(route.total)),
       balanceMetric("balFlow",volume(route.downloaded) + " / " + volume(route.uploaded))) : null,
     reason ? make("small",{className:"balance-reason"},reason) : null,
-    !preview ? button(t(draining ? "balResume" : "balDrain"),{onclick:event => changeBalance(
-      {mode:"entry",action:"drain",route:route.name,drain:!draining},event.currentTarget)}) : null);
+    !preview ? make("div",{className:"inline-actions"},
+      route.healthy && !draining && route.destinationReady !== false ?
+        button(t("balActivate"),{onclick:event => changeBalance(
+          {mode:"entry",action:"activate",route:route.name},event.currentTarget)}) : null,
+      button(t(draining ? "balResume" : "balDrain"),{onclick:event => changeBalance(
+        {mode:"entry",action:"drain",route:route.name,drain:!draining},event.currentTarget)})) : null);
 }
 
 function balancePolicy() {
@@ -2132,6 +2168,16 @@ function balancePolicy() {
 }
 
 function renderBalanceRoutes(view) {
+  const members = view.compatibleMembers || [];
+  $("balance-compatible-members").replaceChildren(...(members.length ? members.map(route =>
+    make("div",{className:"inline-actions"},ltr(route.name + " · " + route.engine + "/" + route.transport),
+      button(t("balAddMember"),{onclick:event => changeBalance(
+        {mode:"entry",action:"add-member",route:route.name},event.currentTarget)}))) :
+    [message(t("balNoCompatible"))]));
+  if (view.memberTargets?.traffic && view.memberTargets?.probe) {
+    $("balance-compatible-members").prepend(make("p",{className:"muted"},
+      t("balTraffic") + " ",ltr(view.memberTargets.traffic)," · ",t("balProbe") + " ",ltr(view.memberTargets.probe)));
+  }
   balFields.replaceChildren();
   if (!view.catalog.length) balFields.append(message(t("balNoTunnels")));
   for (const tunnel of view.catalog) {
@@ -2203,8 +2249,11 @@ async function changeBalance(data, control) {
       $("balance-probe-key").value = "";
     }
     if (state.page === "balance") {
-      if (data.action === "drain" || data.action === "policy") {
+      if (data.action === "drain" || data.action === "policy" || data.action === "activate") {
         balanceView = view;
+        if (data.action === "activate") {
+          balancePolicyFields.querySelector('input[name="strategy"][value="rotation"]').checked = true;
+        }
         renderBalanceStatus(view);
       } else {
         await loadBalance();
@@ -2240,7 +2289,7 @@ function renderBalanceWizard() {
     $("balance-review").replaceChildren(make("div",{className:"balance-summary"},
       balanceMetric("balPublic",data.address + ":" + data.port),
       balanceMetric("balanceMembers",num(data.routes.length)),
-      balanceMetric("balStrategy",t(data.policy.strategy === "best" ? "balBest" : "balWeighted"))));
+      balanceMetric("balStrategy",balanceStrategyLabel(data.policy.strategy))));
     $("balance-preview").replaceChildren(balanceWizardBusy ? message(t("balWait")) :
       balancePreview ? make("div",{className:"balance-route-grid"},balancePreview.routes.map(row => balanceRouteCard(row,null,true))) : "");
   }

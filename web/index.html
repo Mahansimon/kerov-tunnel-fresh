@@ -24,7 +24,7 @@
   <div id="panel" class="layout" hidden>
     <div class="workspace">
       <header class="topbar">
-        <a class="brand" href="#" data-page="overview"><span class="brand-mark" aria-hidden="true">⌁</span><strong>Kerov</strong><small>v2.3.27</small></a>
+        <a class="brand" href="#" data-page="overview"><span class="brand-mark" aria-hidden="true">⌁</span><strong>Kerov</strong><small>v2.3.29</small></a>
         <nav class="panel-nav" aria-label="Panel navigation" data-aria="panelNav">
           <button type="button" class="nav-item" data-page="overview" data-text="overview">Overview</button>
           <button type="button" class="nav-item" data-page="tunnels" data-text="tunnels">Tunnels</button>
@@ -164,6 +164,7 @@
           <article class="card form-card settings-card">
             <h2 data-text="balGroup">TCP balancing group</h2>
             <div id="balance-status" aria-live="polite"></div>
+            <h3 id="balance-custom-title" data-text="balCustomize">Customize routing</h3>
             <form id="balance-policy">
               <div class="balance-policy-grid">
                 <fieldset class="wizard-fieldset">
@@ -171,15 +172,23 @@
                   <div class="choice-grid wizard-choice-grid">
                     <label class="choice wizard-choice"><input type="radio" name="strategy" value="balanced" checked><span data-text="balWeighted">Weighted Balance</span></label>
                     <label class="choice wizard-choice"><input type="radio" name="strategy" value="best"><span data-text="balBest">Best Path</span></label>
+                    <label class="choice wizard-choice"><input type="radio" name="strategy" value="rotation"><span data-text="balRotate">Rotate by traffic</span></label>
                   </div>
                 </fieldset>
                 <label><span data-text="balCheckInterval">Health check interval (s)</span><input name="checkInterval" type="number" value="5" min="2" max="60" required></label>
                 <label><span data-text="balSpeedInterval">Speed sample interval (s)</span><input name="speedInterval" type="number" value="180" min="30" max="1800" required></label>
                 <label><span data-text="balMargin">Best Path improvement (%)</span><input name="switchMargin" type="number" value="15" min="0" max="100" required></label>
                 <label><span data-text="balSwitchChecks">Consecutive better checks</span><input name="switchChecks" type="number" value="3" min="1" max="10" required></label>
+                <label><span data-text="balRotationGB">Traffic per rotation (GB)</span><input name="rotationGB" type="number" value="10" min="1" max="100000" required></label>
               </div>
               <button type="submit" class="button ghost" id="balance-policy-save" data-text="balApply">Apply policy live</button>
             </form>
+            <section id="balance-live-members">
+              <h3 data-text="balManageMembers">Change live group members</h3>
+              <p class="muted" data-text="balLiveHelp">Add a tunnel with compatible forwards. Drain the old path to leave its open connections running.</p>
+              <div id="balance-compatible-members"></div>
+              <button type="button" data-page="create" class="button ghost" data-text="create">Create tunnel</button>
+            </section>
             <button type="button" class="button primary" id="balance-add" data-text="balanceManual">Use existing tunnels</button>
             <button type="button" class="button ghost" id="balance-stop" data-text="balStop">Stop balancing</button>
           </article>
