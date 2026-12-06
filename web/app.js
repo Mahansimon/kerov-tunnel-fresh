@@ -852,6 +852,8 @@ function refreshTunnelHeader() {
   $("tunnel-hero-status")?.replaceChildren(serviceStatus(tunnel.status),tag(t(tunnel.direction)),tag(t(tunnel.role)));
   setTextIfPresent("detail-rx",metricRate(tunnel.throughput?.[0]));
   setTextIfPresent("detail-tx",metricRate(tunnel.throughput?.[1]));
+  setTextIfPresent("detail-traffic-source",tunnel.trafficSource
+    ? t({interface:"trafficInterface",tcp:"trafficCarrier",service:"trafficService"}[tunnel.trafficSource]) : t("trafficNoData"));
   for (const key of ["today","thisMonth","total"]) {
     const pair = tunnel.traffic?.[key];
     setTextIfPresent("traffic-" + key,volume(sumTraffic(pair)));
@@ -895,7 +897,7 @@ function renderTunnelDetails() {
         make("div",{className:"transfer-tile " + (side === "rx" ? "accent-number" : "")},
           make("span",{},icon + " " + t(side)),make("strong",{id:"detail-" + side,dir:"ltr"},"—")))),
         make("canvas",{id:"tunnel-chart",role:"img","aria-label":t("traffic")}),
-        tunnel.throughput ? null : make("p",{className:"muted"},t("trafficNoData"))),
+        make("p",{id:"detail-traffic-source",className:"muted"})),
       formCard(t("details"),make("dl",{className:"detail-list"},[[t("endpoint"),tunnel.endpoint],
         [t("localEndpoint"),tunnel.peer],[t("routeInterface"),tunnel.device]].map(([label,content],index) =>
         make("div",{},make("dt",{},label),make("dd",{id:index === 2 ? "detail-device" : null},ltr(content || "—"))))),
@@ -1490,7 +1492,10 @@ Object.assign(translations, {
   destruction:["Remove tunnel","حذف تونل"], deleteHintShort:["Remove the configuration and service from this server.","پیکربندی و سرویس از این سرور حذف می‌شوند."],
   routeInterface:["Traffic interface","رابط ترافیک"], ipv6Note:["Enter IPv6 addresses","آدرس‌های IPv6 را وارد کنید"], ipv4Note:["Enter IPv4 addresses","آدرس‌های IPv4 را وارد کنید"],
   endpointIr:["Iran server IP","IP سرور ایران"], endpointForeign:["Foreign server IP","IP سرور خارج"], tunnelName:["Tunnel name","نام تونل"],
-  rolesFilter:["Server role","نقش سرور"], trafficNoData:["This engine has no attributable live counter here.","برای این هسته شمارندهٔ ترافیک جداگانه در دسترس نیست."],
+  rolesFilter:["Server role","نقش سرور"], trafficNoData:["Waiting for a tunnel counter. It may be unavailable on this host.","در انتظار شمارندهٔ تونل. ممکن است روی این سرور در دسترس نباشد."],
+  trafficInterface:["Measured on the tunnel interface.","از روی رابط شبکهٔ تونل اندازه‌گیری می‌شود."],
+  trafficCarrier:["Estimated from TCP carrier sockets.","برآورد از اتصال‌های TCP بین دو سرور."],
+  trafficService:["IP traffic for the entire tunnel service, including forwarded connections.","ترافیک IP کل سرویس تونل، شامل اتصال‌های فورواردشده."],
   endpointCopy:["Copy endpoint","کپی آدرس اتصال"], errorDeployment:["Open the deployment details for the error.","جزئیات راه‌اندازی را برای دیدن خطا باز کنید."]
 });
 

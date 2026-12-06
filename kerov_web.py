@@ -4,7 +4,6 @@ import contextlib
 import fcntl
 import hashlib
 import hmac
-from collections import namedtuple
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import ipaddress
@@ -325,31 +324,6 @@ def metadata_history():
         return []
 
 
-def tunnel_device(tunnel, counters):
-    name, engine = tunnel["name"], tunnel["engine"]
-    defaults = {"gretap-ipsec": f"kgt{name[:8]}", "kerov-udp": f"kwg{name[:8]}"}
-    if engine in defaults:
-        candidate = defaults[engine]
-    elif engine in ("dagger", "backhaul") and tunnel["transport"].startswith("tun"):
-        candidate = {"dagger": f"dc{name[:8]}", "backhaul": ""}[engine]
-        if engine == "backhaul":
-            text = Path(tunnel["config"]).read_text() if Path(tunnel["config"]).is_file() else ""
-            match = re.search(r'(?m)^\[tun\]\s*\n[^\[]*?^name\s*=\s*"([A-Za-z0-9_-]{1,15})"', text)
-            candidate = match[1] if match else f"bh{name[:6]}"
-        if engine == "dagger":
-            try:
-                candidate = json.loads(Path(tunnel["config"]).read_text())["tun"]["name"]
-            except (OSError, TypeError, KeyError, ValueError):
-                pass
-    elif engine == "ctunnel":
-        candidate = "ct-" + tunnel["native_name"]
-    elif engine == "brokennode" and tunnel["transport"] == "spoof":
-        candidate = f"sp{name[:6]}"
-    else:
-        candidate = ""
-    return candidate if candidate in counters else ""
-
-
 def peer_address(tunnel):
     try:
         cfg = kerov.decode_link(tunnel.get("sync_link", ""), "kerov")
@@ -364,28 +338,6 @@ def peer_address(tunnel):
     except (ValueError, TypeError, KeyError, zlib_error, AttributeError):
         pass
     return ""
-
-
-def rate(before, after, seconds):
-    if not before or not after or seconds <= 0:
-        return None
-    return [round(max(0, new - old) * 8e-6 / seconds, 3)
-            for old, new in zip((before.bytes_recv, before.bytes_sent), (after.bytes_recv, after.bytes_sent))]
-
-
-InterfaceBytes = namedtuple("InterfaceBytes", "bytes_recv bytes_sent")
-
-
-def network_counters():
-    counters = psutil.net_io_counters(pernic=True)
-    for device in Path("/run/ctunnel/l4").glob("ct-*"):
-        try:
-            stats = device / "statistics"
-            counters.setdefault(device.name, InterfaceBytes(
-                int((stats / "rx_bytes").read_text()), int((stats / "tx_bytes").read_text())))
-        except (OSError, ValueError):
-            continue
-    return counters
 
 
 class TrafficLedger:
@@ -456,6 +408,7 @@ class Monitor:
         self.tunnels = []
         self.stop = threading.Event()
         self.traffic = TrafficLedger(STATE / "tunnel-traffic.json")
+        self.tunnel_traffic = kerov.TunnelTraffic()
 
     def run(self):
         previous = {}
@@ -463,8 +416,8 @@ class Monitor:
         while not self.stop.wait(2):
             try:
                 now = time.monotonic()
-                current = network_counters()
-                rates = {name: rate(previous.get(name), values, now - sampled)
+                current = kerov.network_counters()
+                rates = {name: kerov.traffic_rate(previous.get(name), values, now - sampled)
                          for name, values in current.items() if name != "lo"}
                 previous, sampled = current, now
                 network = [value for name, value in rates.items() if value and not name.startswith("ct-")]
@@ -480,13 +433,17 @@ class Monitor:
                 tunnel_rows = []
                 previously_seen = self.traffic.begin_sample()
                 stamp = time.localtime()
-                for item in kerov.list_tunnels(include_retired=True):
+                tunnels = kerov.list_tunnels(include_retired=True, traffic=True)
+                tunnel_samples = self.tunnel_traffic.sample(tunnels, current)
+                for item in tunnels:
                     row = {key: item.get(key, "") for key in (
                         "name", "engine", "transport", "direction", "role", "endpoint", "status")}
-                    device = tunnel_device(item, current)
-                    row.update(device=device, throughput=rates.get(device), peer=peer_address(item),
+                    source, counters, throughput = tunnel_samples.get(row["name"], ("", None, None))
+                    kind = "tcp" if source.startswith("tcp:") else "service" if source.startswith("service:") else "interface"
+                    row.update(device=source if kind == "interface" else "", throughput=throughput,
+                               trafficSource=kind if source else "", peer=peer_address(item),
                                speedTest=kerov._managed_bench_eligible(row),
-                               traffic=self.traffic.track(row["name"], device, current.get(device),
+                               traffic=self.traffic.track(row["name"], source, counters,
                                                           previously_seen, stamp))
                     tunnel_rows.append(row)
                 # Counting every interface can include both the encrypted and inner stream.

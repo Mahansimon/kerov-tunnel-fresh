@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Kerov Tunnel v2.3.21 — Multi-Core Tunnel Manager & Smart Benchmark CLI
+Kerov Tunnel v2.3.22 — Multi-Core Tunnel Manager & Smart Benchmark CLI
 Engines:
   [Reverse] BrokenNode (12 transports incl. ip-spoofing)
             DaggerConnect v4.3.1 (13 transports)
@@ -16,7 +16,7 @@ import errno
 import hashlib
 import hmac
 import ipaddress
-from collections import deque
+from collections import deque, namedtuple
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
 from datetime import datetime
@@ -260,7 +260,7 @@ def gen_self_signed_cert(name: str, domain: str, *, directory=None):
     return str(cert), str(key)
 
 
-def list_tunnels(*, include_retired=False):
+def list_tunnels(*, include_retired=False, traffic=False):
     META_DIR.mkdir(parents=True, exist_ok=True)
     items = []
     for p in sorted(META_DIR.glob("*.json")):
@@ -281,8 +281,12 @@ def list_tunnels(*, include_retired=False):
     if not items:
         return items
     units = list(dict.fromkeys(f"{row['service']}.service" for row in items))
+    properties = ["-p", "Id", "-p", "ActiveState"]
+    if traffic:
+        for field in ("MainPID", "IPAccounting", "IPIngressBytes", "IPEgressBytes", "ActiveEnterTimestampMonotonic"):
+            properties.extend(("-p", field))
     try:
-        shown = subprocess.run(["systemctl", "show", "-p", "Id", "-p", "ActiveState", "--", *units],
+        shown = subprocess.run(["systemctl", "show", *properties, "--", *units],
                                capture_output=True, text=True, timeout=5).stdout
     except (OSError, subprocess.TimeoutExpired):
         shown = ""
@@ -290,9 +294,12 @@ def list_tunnels(*, include_retired=False):
     for block in shown.split("\n\n"):
         fields = dict(line.split("=", 1) for line in block.splitlines() if "=" in line)
         if "Id" in fields and "ActiveState" in fields:
-            statuses[fields["Id"]] = fields["ActiveState"]
+            statuses[fields["Id"]] = fields
     for row in items:
-        row["status"] = statuses.get(row["service"] + ".service", "inactive")
+        fields = statuses.get(row["service"] + ".service", {})
+        row["status"] = fields.get("ActiveState", "inactive")
+        if traffic:
+            row["traffic_fields"] = fields
     return items
 
 
@@ -396,7 +403,7 @@ def _sample_net_mbps(interval: float = 0.25):
 
 
 UI_MAX_W = 112
-KEROV_VERSION = "v2.3.21"
+KEROV_VERSION = "v2.3.22"
 if console.color_system in ("256", "truecolor"):
     ACCENT, DIVIDER = "#ff7861", "#785a50"
     CREAM, MUTED = "#f3eee7", "#b5ada4"
@@ -4430,11 +4437,180 @@ def benchmark_menu():
 #  LIVE MONITOR HUD (REAL-TIME SPARKLINES + TUNNEL HEALTH)
 # ==============================================================================
 
+def tunnel_device(tunnel, counters):
+    name, engine = tunnel["name"], tunnel["engine"]
+    defaults = {"gretap-ipsec": f"kgt{name[:8]}", "kerov-udp": f"kwg{name[:8]}"}
+    if engine in defaults:
+        candidate = defaults[engine]
+    elif engine in ("dagger", "backhaul") and tunnel["transport"].startswith("tun"):
+        candidate = {"dagger": f"dc{name[:8]}", "backhaul": ""}[engine]
+        if engine == "backhaul":
+            try:
+                text = Path(tunnel["config"]).read_text()
+            except OSError:
+                text = ""
+            match = re.search(r'(?m)^\[tun\]\s*\n[^\[]*?^name\s*=\s*"([A-Za-z0-9_-]{1,15})"', text)
+            candidate = match[1] if match else f"bh{name[:6]}"
+        if engine == "dagger":
+            try:
+                candidate = json.loads(Path(tunnel["config"]).read_text())["tun"]["name"]
+            except (OSError, TypeError, KeyError, ValueError):
+                pass
+    elif engine == "ctunnel":
+        candidate = "ct-" + tunnel["native_name"]
+    elif engine == "brokennode" and tunnel["transport"] == "spoof":
+        candidate = f"sp{name[:6]}"
+    else:
+        candidate = ""
+    return candidate if candidate in counters else ""
+
+
+def traffic_rate(before, after, seconds):
+    if not before or not after or seconds <= 0:
+        return None
+    return [round(max(0, new - old) * 8e-6 / seconds, 3)
+            for old, new in zip((before.bytes_recv, before.bytes_sent), (after.bytes_recv, after.bytes_sent))]
+
+
+InterfaceBytes = namedtuple("InterfaceBytes", "bytes_recv bytes_sent")
+
+
+def network_counters():
+    counters = psutil.net_io_counters(pernic=True)
+    for device in Path("/run/ctunnel/l4").glob("ct-*"):
+        try:
+            stats = device / "statistics"
+            counters.setdefault(device.name, InterfaceBytes(
+                int((stats / "rx_bytes").read_text()), int((stats / "tx_bytes").read_text())))
+        except (OSError, ValueError):
+            continue
+    return counters
+
+
+TCP_CARRIERS = {
+    "backhaul": {name for name, _ in BACKHAUL_TRANSPORTS if name != "tun"},
+    "brokennode": {"tcp", "tcpobf", "mtcp", "mtcpobf", "ws", "wsobf", "tcpnomux"},
+    "dagger": {"tcp", "ws", "wss", "http", "https", "xhttp", "xhttps", "dc6"},
+}
+
+
+def tcp_carrier(tunnel):
+    pid = tunnel.get("traffic_fields", {}).get("MainPID", "")
+    if not pid.isdecimal() or not int(pid) or tunnel["transport"] not in TCP_CARRIERS.get(tunnel["engine"], ()):
+        return None
+    _, _, port = tunnel.get("endpoint", "").rpartition(":")
+    if not port.isdecimal() or not 1 <= int(port) <= 65535:
+        return None
+    return int(pid), tunnel["role"] == "server", int(port)
+
+
+def read_tcp_carriers(targets):
+    """Read TCP_INFO for carrier sockets owned by the service, excluding forward sockets."""
+    try:
+        result = subprocess.run(["ss", "-HtinpeO", "state", "established"],
+                                capture_output=True, text=True, timeout=1.5)
+        if result.returncode:
+            return None
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    samples = {key: {} for key in targets}
+    for line in result.stdout.splitlines():
+        fields = line.split(maxsplit=6)
+        if len(fields) < 4:
+            continue
+        # With one protocol and an explicit state filter, ss may omit State and Netid.
+        index = 0
+        while index < len(fields) and not fields[index].isdigit():
+            index += 1
+        if index + 3 >= len(fields):
+            continue
+        local, peer = fields[index + 2:index + 4]
+        ports = [(server, port) for server, address in ((True, local), (False, peer))
+                 if (port := address.rsplit(":", 1)[-1]).isdigit()]
+        matching = {(int(pid), server, int(port)) for pid in re.findall(r"\bpid=(\d+)", line)
+                    for server, port in ports} & targets
+        if not matching:
+            continue
+        cookie = re.search(r"\bsk:([\da-f]+)", line)
+        rx = re.search(r"\bbytes_received:(\d+)", line)
+        tx = re.search(r"\bbytes_sent:(\d+)", line) or re.search(r"\bbytes_acked:(\d+)", line)
+        for key in matching:
+            samples[key][(cookie[1] if cookie else "", local, peer)] = InterfaceBytes(
+                int(rx[1]) if rx else 0, int(tx[1]) if tx else 0)
+    return samples
+
+
+class TunnelTraffic:
+    def __init__(self):
+        self.previous = {}
+        self.socket_samples = {}
+        self.accounting_attempted = {}
+        self.next_accounting_attempt = 0
+        self.sampled = time.monotonic()
+
+    def service_counter(self, tunnel, now):
+        fields = tunnel.get("traffic_fields", {})
+        if (fields.get("IPAccounting") == "no" and now >= self.next_accounting_attempt
+                and now >= self.accounting_attempted.get(tunnel["service"], 0)):
+            self.accounting_attempted[tunnel["service"]] = now + 300
+            self.next_accounting_attempt = now + 1
+            try:
+                subprocess.run(["systemctl", "set-property", "--runtime", "--no-block", "--",
+                                  tunnel["service"] + ".service", "IPAccounting=yes"],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=1)
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+        counters = [fields.get(prop, "") for prop in ("IPIngressBytes", "IPEgressBytes")]
+        if fields.get("IPAccounting") == "yes" and all(c.isdecimal() and int(c) < 2**64 - 1 for c in counters):
+            generation = fields.get("ActiveEnterTimestampMonotonic", "")
+            return f"service:{tunnel['service']}:{generation}", InterfaceBytes(*map(int, counters))
+        return None
+
+    def sample(self, tunnels, counters):
+        now = time.monotonic()
+        devices = {row["name"]: tunnel_device(row, counters) for row in tunnels}
+        carriers = {row["name"]: target for row in tunnels
+                    if not devices[row["name"]] and row["status"] == "active"
+                    and (target := tcp_carrier(row))}
+        socket_samples = read_tcp_carriers(set(carriers.values())) if carriers else {}
+        current = {}
+        for name, device in devices.items():
+            if device:
+                current[name] = (device, counters[device])
+        if socket_samples is not None:
+            for name, target in carriers.items():
+                source = f"tcp:{target[0]}:{target[2]}"
+                previous_source, total = self.previous.get(name, ("", InterfaceBytes(0, 0)))
+                if source != previous_source:
+                    total = InterfaceBytes(0, 0)
+                elif target in self.socket_samples:
+                    delta_rx = delta_tx = 0
+                    for key, counts in socket_samples[target].items():
+                        old = self.socket_samples[target].get(key, InterfaceBytes(0, 0))
+                        delta_rx += max(0, counts.bytes_recv - old.bytes_recv)
+                        delta_tx += max(0, counts.bytes_sent - old.bytes_sent)
+                    total = InterfaceBytes(total.bytes_recv + delta_rx, total.bytes_sent + delta_tx)
+                current[name] = (source, total)
+        for row in tunnels:
+            if row["name"] not in current and row["status"] == "active":
+                counter = self.service_counter(row, now)
+                if counter:
+                    current[row["name"]] = counter
+        output = {}
+        for name, (source, counts) in current.items():
+            old_source, old = self.previous.get(name, ("", None))
+            output[name] = (source, counts, traffic_rate(old, counts, now - self.sampled)
+                            if old_source == source else None)
+        self.previous, self.socket_samples, self.sampled = current, socket_samples or {}, now
+        return output
+
+
 def live_monitor_menu():
     rx_hist = deque([0.0] * 30, maxlen=30)
     tx_hist = deque([0.0] * 30, maxlen=30)
     prev = psutil.net_io_counters()
     prev_t = time.monotonic()
+    tunnel_traffic = TunnelTraffic()
 
     def build_view():
         nonlocal prev, prev_t
@@ -4449,8 +4625,12 @@ def live_monitor_menu():
 
         cpu = psutil.cpu_percent(interval=None)
         mem = psutil.virtual_memory()
-        conns = len(psutil.net_connections(kind="inet"))
-        tunnels = list_tunnels()
+        try:
+            conns = str(len(psutil.net_connections(kind="inet")))
+        except psutil.AccessDenied:
+            conns = "—"
+        tunnels = list_tunnels(traffic=True)
+        tunnel_samples = tunnel_traffic.sample(tunnels, network_counters())
 
         net_panel = _cli_panel(
             f"[bold green]↓ RX (Download):[/] [bold white]{rx:6.2f} Mbps[/]   {_sparkline(rx_hist, 'green', 34)}\n"
@@ -4467,13 +4647,20 @@ def live_monitor_menu():
         tbl.add_column("Engine", style="magenta")
         tbl.add_column("Transport", style="cyan")
         tbl.add_column("Endpoint", style="dim")
+        tbl.add_column("↓ / ↑ Mbps", justify="right")
+        tbl.add_column("Counter", style="dim")
         tbl.add_column("Health", style="bold")
         for t in tunnels:
             label = _instance_status(t["engine"], t["status"], "ONLINE")
             badge = f"[bold green]● {label}[/]" if t["status"] == "active" else f"[bold red]○ {label}[/]"
-            tbl.add_row(t["name"], t["engine"], t["transport"], t.get("endpoint", "-"), badge)
+            sample = tunnel_samples.get(t["name"])
+            rates = sample[2] if sample else None
+            speed = f"{rates[0]:.3f} / {rates[1]:.3f}" if rates is not None else "—"
+            source = sample[0] if sample else ""
+            counter = "TCP" if source.startswith("tcp:") else "Service IP" if source.startswith("service:") else source or "—"
+            tbl.add_row(t["name"], t["engine"], t["transport"], t.get("endpoint", "-"), speed, counter, badge)
         if not tunnels:
-            tbl.add_row("[dim]No tunnels[/]", "-", "-", "-", "[dim]-[/]")
+            tbl.add_row("[dim]No tunnels[/]", "-", "-", "-", "-", "-", "[dim]-[/]")
 
         grid = Table.grid(expand=True)
         grid.add_row(net_panel)

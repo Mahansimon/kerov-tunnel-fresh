@@ -1,4 +1,4 @@
-# Kerov Tunnel v2.3.21
+# Kerov Tunnel v2.3.22
 
 Multi-core tunnel manager & smart benchmark CLI for Ubuntu 22.04+ (amd64 / arm64).
 
@@ -28,11 +28,16 @@ two minutes of samples collected while the panel is open.
 Create Tunnel opens a wizard over the current page. For an Iran-side
 configuration it separates destination, protocol, security and ports, then
 forwarding and creation. The foreign role imports a Kerov sync link.
-Tunnel cards expand a detail panel below the list. The panel displays
-measured download, upload and observed traffic for today, this month and
-the tracking lifetime when a dedicated interface or C-Tunnel counter is
-available. Traffic is collected while the panel service runs and preserved
-across normal restarts. A peer ping is an on-demand diagnostic.
+Tunnel cards expand a detail panel below the list. The web panel and CLI Live
+Monitor use the same per-tunnel sampling logic. Kerov prefers a dedicated
+interface or C-Tunnel counter. For supported TCP transports such as
+Backhaul/WSS it estimates traffic from the carrier sockets. Very short
+connections may end between samples. If neither source is available, Kerov
+tries systemd IP accounting for the tunnel service on compatible hosts.
+Service counters may include the local forwarded leg and cannot capture
+traffic that bypasses IPv4/IPv6 service sockets. The panel and CLI label the
+measurement source. Web history accumulates observed traffic while the panel
+service runs. A peer ping is an on-demand diagnostic.
 The Speed Test page uses the Kerov managed test and peer agent. Timed mode
 runs for 5–30 seconds per direction with 1–32 concurrent TCP connections.
 It excludes a warm-up of up to three seconds, samples both directions and
@@ -48,7 +53,7 @@ successful download results with separate download and upload bars.
 On the entry use **11 → 9 Create automatic group**, or **Load balancing →
 Create automatic group** in the web panel. On the exit use **11 → 10 Join
 automatic group**, or its web equivalent, and paste the private pairing link.
-Both servers need v2.3.21 and the DaggerConnect core. The first server must allow
+Both servers need v2.3.22 and the DaggerConnect core. The first server must allow
 the selected pairing port (TCP 49150 by default) and TCP 49200–49215 during
 the temporary tests. The one-time pairing connection is encrypted and pins
 the certificate in the link.
@@ -145,8 +150,8 @@ update the CLI and install the bundled cores without downloading packages or
 restarting existing tunnels.
 
 ```bash
-unzip Kerov-Tunnel-v2.3.21-Panel.zip -d kerov-v2.3.21
-cd kerov-v2.3.21/kerov-tunnel
+unzip Kerov-Tunnel-v2.3.22-Panel.zip -d kerov-v2.3.22
+cd kerov-v2.3.22/kerov-tunnel
 sudo bash kerov-install.sh --offline
 sudo kerov
 ```
