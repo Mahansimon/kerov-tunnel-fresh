@@ -1,10 +1,11 @@
-"""Optional adaptive TCP balancing over existing Kerov port forwards."""
+"""Adaptive TCP and UDP balancing over Kerov port forwards."""
 import asyncio
 from collections import deque
 import fcntl
 import hmac
 import ipaddress
 import json
+import logging
 import math
 import os
 from pathlib import Path
@@ -24,12 +25,16 @@ MODES = {"entry": "kerov-balance", "probe": "kerov-balance-probe"}
 LOOPBACK = "127.0.0.1"
 SAMPLE = 256 * 1024
 MAX_ROUTES = 8
-CHECK_INTERVAL = 5
+UDP_IDLE = 60
+UDP_LIMIT = 1024
+UDP_PROBE = b"KEROV-UDP1"
+LOG = logging.getLogger("kerov.balance")
+CHECK_INTERVAL = 3
 SPEED_INTERVAL = 180
 DEFAULT_POLICY = dict(strategy="balanced", checkInterval=CHECK_INTERVAL, speedInterval=SPEED_INTERVAL,
-                      switchMargin=15, switchChecks=3, rotationGB=10)
+                      switchMargin=15, switchChecks=3, rotationGB=10, rotationSeconds=0)
 POLICY_LIMITS = dict(checkInterval=(2, 60), speedInterval=(30, 1800),
-                     switchMargin=(0, 100), switchChecks=(1, 10), rotationGB=(1, 100000))
+                     switchMargin=(0, 100), switchChecks=(1, 10), rotationGB=(1, 100000), rotationSeconds=(0, 86400))
 
 
 def policy_settings(values, previous=None):
@@ -74,34 +79,163 @@ def running(mode):
 
 def port(value):
     if type(value) is not int or not 1 <= value <= 65535:
-        raise ValueError("Enter a TCP port from 1 to 65535.")
+        raise ValueError("Enter a port from 1 to 65535.")
     return value
 
 
-def catalog():
-    """Only show tunnel instances that forward TCP on this host."""
+def mapping_protocols(mapping):
+    proto = mapping.get("proto", "tcp")
+    return ("tcp", "udp") if proto == "both" else (proto,)
+
+
+def local_forward_side(meta, cfg):
+    engine = meta.get("engine") or cfg.get("engine")
+    role = meta.get("role") or cfg.get("role")
+    direction = cfg.get("direction") or meta.get("direction")
+    transport = cfg.get("transport") or meta.get("transport")
+    if transport == "spoof":
+        return False
+    if engine in ("backhaul", "brokennode", "dagger"):
+        return direction in (None, "reverse") and role in ("server", "iran", "entry")
+    if engine == "paqet":
+        return role in ("client", "iran", "entry")
+    if engine == "gretap-ipsec":
+        return role in ("client", "iran", "entry") and cfg.get("balance_local")
+    return engine == "ctunnel" and role in ("iran", "entry")
+
+
+def tunnel_forwards(meta, cfg):
+    """Return forwards accessible from the entry host; the carrier is independent."""
+    if not local_forward_side(meta, cfg):
+        return []
     import kerov
-    options = []
+    native_dual = meta.get("engine") == "ctunnel" and cfg.get("transport", meta.get("transport")) in kerov.CTUNNEL_L4
+    forwards = {}
+    for mapping in cfg.get("ports", []) or []:
+        try:
+            bind, target = (port(int(mapping[field])) for field in ("bind", "target"))
+            protocols = ("tcp", "udp") if native_dual else mapping_protocols(mapping)
+            if set(protocols) <= {"tcp", "udp"}:
+                forwards.setdefault((bind, target), set()).update(protocols)
+        except (ValueError, KeyError, TypeError, AttributeError):
+            continue
+    return [dict(bind=bind, target=target, proto="both" if len(protocols) == 2 else next(iter(protocols)))
+            for (bind, target), protocols in forwards.items()]
+
+
+def endpoint_port(value, *, local=False):
+    if not isinstance(value, str):
+        raise ValueError("Invalid forward endpoint.")
+    host, sep, number = value.rpartition(":")
+    if not sep or (local and host.strip("[]") not in ("", "0.0.0.0", "127.0.0.1", "::", "localhost")):
+        raise ValueError("The forward does not bind to loopback or a wildcard address.")
+    return port(int(number))
+
+
+def configured_forwards(kerov, meta):
+    """Read the installed core config for edits and pre-sync-link installations."""
+    path = Path(meta.get("config") or "").resolve()
+    if not path.is_relative_to(kerov.KEROV_ETC.resolve()) or path.stat().st_size > 512 * 1024:
+        return None
+    raw = path.read_text()
+    engine = meta["engine"]
+    if engine == "ctunnel" and path.suffix == ".json":
+        return json.loads(raw).get("ports")
+    if engine == "gretap-ipsec" and path.suffix == ".json":
+        return json.loads(raw).get("ports")
+    if engine == "ctunnel" and path.suffix == ".env":
+        match = re.search(r'^FORWARDS="([0-9= ]*)"$', raw, re.MULTILINE)
+        specs = match[1].split() if match else []
+    elif engine == "brokennode" and path.suffix == ".json":
+        specs = json.loads(raw).get("ports", [])
+    elif engine == "backhaul" and path.suffix == ".toml":
+        section = re.search(r"^\[ports\][^\S\n]*\n((?:[^\n]*\n?)*)", raw, re.MULTILINE)
+        match = re.search(r"^\s*mapping\s*=\s*\[([^\]]*)\]", section[1], re.MULTILINE) if section else None
+        specs = re.findall(r'"([0-9=]+)"', match[1]) if match else []
+        if not specs:
+            return None
+        # The TOML mapping itself has no protocol tag. Where possible keep
+        # the protocol recorded by the wizard rather than inferring UDP.
+        synced = None
+        try:
+            synced = kerov.decode_link(meta.get("sync_link", ""), "kerov")
+        except (TypeError, ValueError, kerov.zlib.error):
+            pass
+        recorded = {(int(row["bind"]), int(row["target"])): row.get("proto", "tcp")
+                    for row in (synced or {}).get("ports", [])}
+        values = number_forwards(specs)
+        return [{**row, "proto": recorded.get((row["bind"], row["target"]), "tcp")} for row in values]
+    elif engine == "dagger" and path.suffix == ".json":
+        doc = json.loads(raw)
+        maps = [item for listener in doc.get("listeners", []) for item in listener.get("maps", [])]
+        fields = ("bind", "target", "type")
+        return address_forwards(maps, fields)
+    elif engine == "paqet" and path.suffix in (".yaml", ".yml"):
+        doc = kerov.yaml.safe_load(raw)
+        return address_forwards(doc.get("forward", []), ("listen", "target", "protocol"))
+    else:
+        return None
+    return number_forwards(specs)
+
+
+def number_forwards(specs):
+    values = []
+    for spec in specs:
+        match = re.fullmatch(r"([0-9]{1,5})(?:=([0-9]{1,5}))?(?:/(tcp|udp|both))?", spec)
+        if match:
+            source, target, protocol = match.groups()
+            values.append(dict(bind=int(source), target=int(target or source), proto=protocol or "tcp"))
+    return values
+
+
+def address_forwards(rows, fields):
+    values = []
+    for row in rows:
+        try:
+            listen, target, proto = (row[key] for key in fields)
+            values.append(dict(bind=endpoint_port(listen, local=True), target=endpoint_port(target), proto=proto))
+        except (ValueError, TypeError, KeyError, AttributeError):
+            continue
+    return values
+
+
+def scan_catalog():
+    import kerov
+    choices, skipped = [], []
+    errors = (ValueError, KeyError, TypeError, OSError, AttributeError, IndexError, kerov.zlib.error, kerov.yaml.YAMLError)
     for path in sorted(kerov.META_DIR.glob("*.json")):
         try:
             meta = json.loads(path.read_text())
-            engine, direction, role = (meta[key] for key in ("engine", "direction", "role"))
-            mapped = (
-                (engine in {"backhaul", "brokennode", "dagger"} and direction == "reverse" and role == "server")
-                or (engine == "paqet" and role == "client")
-                or (engine == "gretap-ipsec" and role == "client" and kerov.is_balance_route(meta))
-                or (engine == "ctunnel" and role == "iran" and meta["transport"] in kerov.CTUNNEL_L4)
-            )
-            if not mapped or meta["transport"] in {"tun", "spoof"}:
+            label = {key: meta[key] for key in ("name", "engine", "transport")}
+            if not all(isinstance(value, str) for value in label.values()):
                 continue
-            cfg = kerov._validate_cfg(kerov.decode_link(meta["sync_link"], "kerov"))
-            ports = [dict(bind=m["bind"], target=m["target"]) for m in cfg.get("ports", [])
-                     if m["proto"] in {"tcp", "both"}]
-            if len({m["bind"] for m in ports}) >= 2:
-                options.append(dict(name=meta["name"], engine=engine, transport=meta["transport"], ports=ports))
-        except (ValueError, KeyError, TypeError, OSError, AttributeError, IndexError, kerov.zlib.error):
+        except errors:
             continue
-    return options
+        cfg = meta.copy()
+        try:
+            sync = kerov.decode_link(meta.get("sync_link", ""), "kerov")
+            if isinstance(sync, dict):
+                cfg.update(sync)
+        except errors:
+            pass
+        if not local_forward_side(meta, cfg):
+            skipped.append({**label, "reason":"remote"})
+            continue
+        try:
+            installed = configured_forwards(kerov, meta)
+        except errors:
+            installed = None
+        if installed is not None:
+            cfg["ports"] = installed
+        if ports := tunnel_forwards(meta, cfg):
+            choices.append({**label, "ports":ports})
+        else:
+            skipped.append({**label, "reason":"noForward"})
+    return choices, skipped
+
+
+def catalog():
+    return scan_catalog()[0]
 
 
 def settings(mode):
@@ -133,28 +267,38 @@ def member_targets(members, options):
     anchor = next((row for row in members if row["name"] in catalogued), None)
     if anchor is None:
         return {}
-    pins = {port["bind"]: port["target"] for port in catalogued[anchor["name"]]["ports"]}
-    targets = {key:pins.get(anchor[key]) for key in ("traffic", "probe")}
-    return targets if all(targets.values()) else {}
+    if "target" in anchor:
+        return {"traffic": anchor["target"], "probe": anchor.get("probeTarget")}
+    pins = {item["bind"]: item["target"] for item in catalogued[anchor["name"]]["ports"]}
+    return {key: pins.get(anchor.get(key)) for key in ("traffic", "probe")}
 
 
 def compatible_members(config, options):
     members = config.get("routes", [])
     targets = member_targets(members, options)
-    if not targets or len(members) >= MAX_ROUTES:
+    if not targets.get("traffic") or len(members) >= MAX_ROUTES:
         return []
-    occupied = {config["port"], *(row[key] for row in members for key in ("traffic", "probe"))}
     choices = []
     present = {row["name"] for row in members}
     for tunnel in options:
         if tunnel["name"] in present:
             continue
-        ports = [port for port in tunnel["ports"] if port["bind"] not in occupied]
-        traffic = next((p["bind"] for p in ports if p["target"] == targets["traffic"]), None)
-        probe = next((p["bind"] for p in ports if p["target"] == targets["probe"] and p["bind"] != traffic), None)
-        if traffic is not None and probe is not None:
-            choices.append({key: tunnel[key] for key in ("name", "engine", "transport")} |
-                           {"traffic": traffic, "probe": probe})
+        for traffic in tunnel["ports"]:
+            if traffic["target"] != targets["traffic"]:
+                continue
+            probes = [None] if not targets.get("probe") else [
+                p["bind"] for p in tunnel["ports"] if p["target"] == targets["probe"]]
+            for probe in probes:
+                pick = dict(name=tunnel["name"], traffic=traffic["bind"], probe=probe, protocol=traffic.get("proto", "tcp"))
+                try:
+                    validate_entry({**config, "routes": [*members, pick]}, config["key"], options=options)
+                except ValueError:
+                    continue
+                choices.append({**pick, "engine":tunnel["engine"], "transport":tunnel["transport"]})
+                break
+            else:
+                continue
+            break
     return choices
 
 
@@ -172,18 +316,24 @@ def overview(include_catalog=True):
             "listenPort": entry.get("port"), "listenAddress": entry.get("address"),
             "configured": entry.get("routes", []), "routes": describe_routes(state.get("routes", [])),
             "policy": {**DEFAULT_POLICY, **entry.get("policy", {})}, "appliedStrategy": state.get("strategy"),
-            "destinationPort": entry.get("destinationPort"),
+            "destinationPort": entry.get("destinationPort"), "protocols": entry.get("protocols", ["tcp"]),
+            "protocol": entry.get("protocol", "auto"),
+            "manualPath": entry.get("manualPath"), "lastUDP": state.get("lastUDP"),
+            "udpPreferred": state.get("udpPreferred"),
+            "udpRejected": state.get("udpRejected", 0),
             "preferred": state.get("preferred"), "lastAssigned": state.get("lastAssigned"),
-            "rotationBytes": state.get("rotationBytes"),
+            "rotationBytes": state.get("rotationBytes"), "rotationNext": state.get("rotationNext"),
+            "udpRotationBytes": state.get("udpRotationBytes"), "udpRotationNext": state.get("udpRotationNext"),
+            "rotationPool": state.get("rotationPool", []), "udpRotationPool": state.get("udpRotationPool", []),
             "rejected": state.get("rejected", 0)}
     if include_catalog:
-        view["catalog"] = catalog()
+        view["catalog"], view["catalogSkipped"] = scan_catalog()
         view["compatibleMembers"] = compatible_members(entry, view["catalog"]) if active else []
         view["memberTargets"] = member_targets(view["configured"], view["catalog"]) if active else {}
     return view
 
 
-def validate_entry(data, key):
+def validate_entry(data, key, *, options=None):
     if not isinstance(data.get("address"), str):
         raise ValueError("Enter an IPv4 bind address.")
     address = str(ipaddress.IPv4Address(data["address"]))
@@ -191,59 +341,162 @@ def validate_entry(data, key):
     selected = data.get("routes")
     if not isinstance(selected, list) or not 2 <= len(selected) <= MAX_ROUTES:
         raise ValueError(f"Select between 2 and {MAX_ROUTES} different tunnels.")
-    known = {row["name"]: {m["bind"]: m["target"] for m in row["ports"]} for row in catalog()}
-    used, names, targets, routes = {listen}, set(), set(), []
+    mode = data.get("protocol", "auto")
+    if mode not in ("auto", "tcp", "udp", "both"):
+        raise ValueError("Choose TCP, UDP, or both.")
+    allowed = {"tcp", "udp"} if mode in ("auto", "both") else {mode}
+    known = {row["name"]: row["ports"] for row in (catalog() if options is None else options)}
+    used, names, targets, routes = set(), set(), set(), []
     for row in selected:
         if not isinstance(row, dict):
             raise ValueError("Invalid tunnel selection.")
-        name, traffic, probe = row.get("name"), port(row.get("traffic")), port(row.get("probe"))
+        name, traffic = row.get("name"), port(row.get("traffic"))
+        probe = port(row["probe"]) if row.get("probe") not in (None, 0, "") else None
         if not isinstance(name, str) or name in names or name not in known:
-            raise ValueError("Select distinct managed tunnels with TCP forwards.")
-        ports = known[name]
-        if traffic == probe or traffic in used or probe in used or traffic not in ports or probe not in ports:
-            raise ValueError("Every tunnel needs two distinct TCP forwards, separate from the public listener.")
-        if ports[traffic] == ports[probe]:
-            raise ValueError("The test mapping must lead to the remote probe port, separate from the user service.")
-        used.update((traffic, probe))
+            raise ValueError("Select distinct managed tunnels with local TCP or UDP forwards.")
+        explicit = row.get("protocol")
+        if explicit not in (None, "tcp", "udp", "both"):
+            raise ValueError("Invalid forward protocol.")
+        forwarding = [m for m in known[name] if m["bind"] == traffic
+                      and (explicit is None or any(p in mapping_protocols(m) for p in
+                                                  (("tcp","udp") if explicit == "both" else (explicit,))))]
+        if not forwarding:
+            raise ValueError(f"{name}: choose a forward belonging to this tunnel.")
+        if len({m["target"] for m in forwarding}) != 1:
+            raise ValueError(f"{name}: choose TCP or UDP for this port.")
+        target = forwarding[0]["target"]
+        traffic_protocols = {p for m in forwarding for p in mapping_protocols(m)} & allowed
+        if explicit in ("tcp", "udp"):
+            traffic_protocols &= {explicit}
+        if not traffic_protocols:
+            raise ValueError(f"{name}: the selected mapping does not carry the requested protocol.")
+        probe_maps = [m for m in known[name] if m["bind"] == probe and m["target"] != target]
+        if probe is not None and (probe == traffic or not probe_maps or len({m["target"] for m in probe_maps}) != 1):
+            raise ValueError(f"{name}: the optional probe needs a separate forward to the responder.")
+        probe_protocols = {p for m in probe_maps for p in mapping_protocols(m)} & traffic_protocols
+        if probe is not None and not probe_protocols:
+            raise ValueError(f"{name}: choose a probe that supports the traffic protocol.")
+        pairs = {(p, traffic) for p in traffic_protocols} | {(p, probe) for p in probe_protocols}
+        if pairs & used or any(p == listen for _, p in pairs):
+            raise ValueError("Backend listeners must use distinct local ports per protocol, separate from the public port.")
+        used.update(pairs)
         names.add(name)
-        targets.add((ports[traffic], ports[probe]))
-        routes.append(dict(name=name, traffic=traffic, probe=probe))
+        targets.add(target)
+        selected_proto = "both" if len(traffic_protocols) == 2 else next(iter(traffic_protocols))
+        routes.append(dict(name=name, traffic=traffic, probe=probe, protocol=selected_proto,
+                           protocols=sorted(traffic_protocols), probeProtocols=sorted(probe_protocols),
+                           target=target, probeTarget=probe_maps[0]["target"] if probe_maps else None,
+                           draining=row.get("draining", False)))
     if len(targets) != 1:
-        raise ValueError("Map each selected tunnel to the same destination service port and the same remote probe port.")
+        raise ValueError("Map each selected tunnel to the same destination service port.")
+    protocols = sorted({proto for route in routes for proto in route["protocols"]})
+    if not protocols:
+        raise ValueError("Select at least one usable transport.")
+    if mode == "both" and protocols != ["tcp", "udp"]:
+        raise ValueError("Choose at least one TCP mapping and one UDP mapping.")
     check_destination = data.get("checkDestination") is True
-    return dict(address=address, port=listen, key=key, routes=routes,
-                checkDestination=check_destination, destinationPort=next(iter(targets))[0] if check_destination else None,
+    if check_destination and any("tcp" in row["protocols"] and "tcp" not in row["probeProtocols"] for row in routes):
+        raise ValueError("Destination checking requires a TCP probe forward.")
+    return dict(address=address, port=listen, key=key, routes=routes, protocols=protocols, protocol=mode,
+                checkDestination=check_destination, destinationPort=next(iter(targets)) if check_destination else None,
                 policy=policy_settings(data.get("policy", {})))
 
 
-def preview(data):
-    key = data.get("key")
+def probe_key(data, *, required=False):
+    key = data.get("key", "")
+    if key in ("", None) and not required:
+        return secrets.token_hex(32)
     if not isinstance(key, str) or not re.fullmatch(r"[a-fA-F0-9]{64}", key):
         raise ValueError("Provide the same 64-character hexadecimal probe key on both servers.")
+    return key
+
+
+def check_listener(config):
+    for proto in config["protocols"]:
+        kind = socket.SOCK_STREAM if proto == "tcp" else socket.SOCK_DGRAM
+        with socket.socket(socket.AF_INET, kind) as listener:
+            if proto == "tcp":
+                listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                listener.bind((config["address"], config["port"]))
+                if proto == "tcp":
+                    listener.listen()
+            except OSError as error:
+                raise ValueError(f"Public {proto.upper()} listener is unavailable: {error.strerror or error}.") from error
+
+
+def preview(data):
+    selected = data.get("routes")
+    key = probe_key(data, required=isinstance(selected, list) and
+                    any(isinstance(row, dict) and row.get("probe") for row in selected))
     config = validate_entry(data, key)
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
-        listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        try:
-            listener.bind((config["address"], config["port"]))
-        except OSError as error:
-            raise ValueError(f"Public listener is unavailable: {error.strerror or error}.") from error
+    check_listener(config)
 
     async def verify():
         routes = [Route(row, config["checkDestination"]) for row in config["routes"]]
         secret = bytes.fromhex(config["key"])
-        for speed in (False, True, False):
-            await asyncio.gather(*(route.check(secret, speed) for route in routes))
-        eligible = [route for route in routes if route.healthy]
+        for _ in range(2):
+            listeners = udp_listeners() if "udp" in config["protocols"] else set()
+            await asyncio.gather(*(route.check(secret) for route in routes),
+                                 *(route.check_udp(secret, listeners) for route in routes))
+        if data.get("sampleSpeed") is not False:
+            await asyncio.gather(*(route.check(secret, speed=True) for route in routes if route.healthy))
+        eligible = [route for route in routes if route.healthy or route.udp_healthy]
         preferred = max(eligible, key=Route.score, default=None)
-        return {"routes": [route.report(0, route is preferred) for route in routes]}
+        ready = []
+        if any(route.healthy and (not route.check_destination or route.destination_ready is True) for route in routes):
+            ready.append("tcp")
+        if any(route.udp_healthy for route in routes):
+            ready.append("udp")
+        return {"routes": [route.report(0, route is preferred) for route in routes],
+                "protocols": config["protocols"], "readyProtocols": ready}
 
     return asyncio.run(verify())
 
 
+def member_units(names):
+    import kerov
+    if not names:
+        return []
+    return sorted({row["service"] for row in kerov.list_tunnels() if row["name"] in names
+                   and re.fullmatch(r"(?:kerov-[A-Za-z0-9_-]+|ctunnel(?:-engine)?@[A-Za-z0-9_-]+)", row["service"])
+                   and row["service"] not in MODES.values()})
+
+
+def journal_arguments():
+    names = {row["name"] for row in settings("entry").get("routes", [])}
+    names.update(settings("probe").get("groupMembers", []))
+    units = [*MODES.values(), *member_units(names)]
+    return ["journalctl", *(arg for unit in units for arg in ("-u", unit)),
+            "-n", "80", "--no-pager", "-o", "short-iso"]
+
+
+def restart_group(mode, unit):
+    config = settings(mode)
+    if not config:
+        raise ValueError("Configure this balancing service first.")
+    names = ({row["name"] for row in config.get("routes", []) if not row.get("draining")}
+             if mode == "entry" else set(config.get("groupMembers", [])))
+    units = member_units(names)
+    if mode == "entry":
+        config.pop("manualPath", None)
+        config.pop("rotationSelection", None)
+        write_atomic(config_path(mode), json.dumps(config).encode())
+    failure = None
+    if units:
+        try:
+            systemctl("restart", *units)
+        except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
+            failure = error
+    systemctl("restart", unit)
+    if failure:
+        raise RuntimeError(f"The balancing service restarted, but one or more member tunnels failed: {failure}") from failure
+
+
 def change(data):
     mode, action = data.get("mode"), data.get("action")
-    live_actions = ("policy", "drain", "activate", "add-member")
-    if not isinstance(mode, str) or mode not in MODES or action not in ("start", "stop", *live_actions):
+    live_actions = ("policy", "drain", "activate", "automatic", "add-member")
+    if not isinstance(mode, str) or mode not in MODES or action not in ("start", "stop", "restart", *live_actions):
         raise ValueError("Unknown load balancing action.")
     ETC.mkdir(exist_ok=True)
     with (ETC / ".balance.lock").open("a") as lock:
@@ -257,51 +510,74 @@ def change(data):
             if unit_path.exists():
                 systemctl("disable", "--now", unit)
             return
+        if action == "restart":
+            if not unit_path.exists():
+                raise ValueError("Configure this balancing service first.")
+            restart_group(mode, unit)
+            return
         if action in live_actions:
             if mode != "entry" or not running(mode):
                 raise ValueError("Start a balancing group first.")
             config = settings(mode)
             if action == "policy":
-                config["policy"] = policy_settings(data.get("policy", {}), config.get("policy"))
+                previous = config.get("policy", {})
+                config["policy"] = policy_settings(data.get("policy", {}), previous)
+                if config["policy"]["strategy"] != previous.get("strategy", DEFAULT_POLICY["strategy"]):
+                    config.pop("manualPath", None)
+                    config.pop("rotationSelection", None)
             elif action == "activate":
                 route = next((r for r in config["routes"] if r["name"] == data.get("route") and not r.get("draining")), None)
                 if route is None:
                     raise ValueError("Select an enabled route in the current group.")
-                config["policy"] = policy_settings({"strategy":"rotation"}, config.get("policy"))
-                config["rotationSelection"] = {"name":route["name"], "id":secrets.token_hex(8)}
+                if config.get("policy", {}).get("strategy") == "rotation":
+                    config.pop("manualPath", None)
+                    config["rotationSelection"] = {"name":route["name"], "id":secrets.token_hex(8)}
+                else:
+                    config["manualPath"] = route["name"]
+            elif action == "automatic":
+                config.pop("manualPath", None)
+                config.pop("rotationSelection", None)
             elif action == "add-member":
                 pick = next((row for row in compatible_members(config, catalog()) if row["name"] == data.get("route")), None)
                 if pick is None:
                     raise ValueError("Select a compatible tunnel that is not already in the group.")
-                new_route = {key: pick[key] for key in ("name", "traffic", "probe")}
-                validate_entry({**config, "routes":[*config["routes"], new_route]}, config["key"])
-                config["routes"].append(new_route)
+                new_route = {key: pick[key] for key in ("name", "traffic", "probe", "protocol")}
+                updated = validate_entry({**config, "routes":[*config["routes"], new_route]}, config["key"])
+                if updated["protocols"] != config.get("protocols", ["tcp"]):
+                    raise ValueError("Changing public protocols requires recreating the group.")
+                config["routes"] = updated["routes"]
             else:
                 if type(data.get("drain")) is not bool:
                     raise ValueError("Invalid maintenance state.")
                 route = next((row for row in config["routes"] if row["name"] == data.get("route")), None)
                 if route is None:
                     raise ValueError("Select a tunnel in the current group.")
-                if data["drain"] and all(row is route or row.get("draining") for row in config["routes"]):
-                    raise ValueError("Keep at least one path available for new connections.")
+                if data["drain"]:
+                    current = set(route.get("protocols", ["tcp"]))
+                    remaining = {proto for row in config["routes"] if row is not route and not row.get("draining")
+                                 for proto in row.get("protocols", ["tcp"])}
+                    if current - remaining:
+                        raise ValueError("Keep at least one enabled path for each public protocol.")
                 route["draining"] = data["drain"]
             write_atomic(config_path(mode), json.dumps(config).encode())
             return
         if running(mode):
             raise ValueError("Stop the service before changing its configuration.")
-        key = data.get("key")
-        if not isinstance(key, str) or not re.fullmatch(r"[a-fA-F0-9]{64}", key):
-            raise ValueError("Provide the same 64-character hexadecimal probe key on both servers.")
         if mode == "entry":
+            selected = data.get("routes")
+            key = probe_key(data, required=isinstance(selected, list) and
+                            any(isinstance(row, dict) and row.get("probe") for row in selected))
             config = validate_entry(data, key)
+            check_listener(config)
         else:
+            key = probe_key(data, required=True)
             target = data.get("target")
             config = dict(port=port(data.get("port")), key=key, target=port(target) if target is not None else None)
             if config["target"] == config["port"]:
                 raise ValueError("The destination and probe ports must be different.")
         runtime = "RuntimeDirectory=kerov-balance\nRuntimeDirectoryMode=0700" if mode == "entry" else ""
         unit_contents = f"""[Unit]
-Description=Kerov TCP load balancing ({mode})
+Description=Kerov TCP and UDP load balancing ({mode})
 After=network-online.target
 Wants=network-online.target
 [Service]
@@ -309,9 +585,15 @@ Type=notify
 ExecStart=/usr/bin/python3 /opt/kerov/kerov_balance.py {mode}
 {runtime}
 NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+RestrictAddressFamilies=AF_INET AF_UNIX
+RestrictSUIDSGID=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
 ProtectSystem=full
 ProtectHome=yes
 PrivateTmp=yes
+PrivateDevices=yes
 UMask=0077
 Restart=on-failure
 RestartSec=5
@@ -426,6 +708,51 @@ class Responder:
         await writer.drain()
 
 
+class DatagramProbe(asyncio.DatagramProtocol):
+    def __init__(self, key):
+        self.key = key
+
+    def connection_made(self, transport):
+        self.transport = transport
+
+    def datagram_received(self, data, address):
+        if len(data) != len(UDP_PROBE) + 16 + 32 or not data.startswith(UDP_PROBE):
+            return
+        challenge, proof = data[:-32], data[-32:]
+        if hmac.compare_digest(proof, signature(self.key, b"Q" + challenge)):
+            self.transport.sendto(signature(self.key, b"R" + challenge), address)
+
+
+async def check_udp_probe(port_number, key):
+    loop = asyncio.get_running_loop()
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.setblocking(False)
+        sock.connect((LOOPBACK, port_number))
+        start = time.monotonic()
+        challenge = UDP_PROBE + secrets.token_bytes(16)
+        await loop.sock_sendall(sock, challenge + signature(key, b"Q" + challenge))
+        proof = await asyncio.wait_for(loop.sock_recv(sock, 64), 2)
+        if not hmac.compare_digest(proof, signature(key, b"R" + challenge)):
+            raise OSError("Unverified UDP response")
+        return (time.monotonic() - start) * 1000
+
+
+def udp_listeners():
+    listeners = set()
+    for family, addresses in (("udp", {"00000000", "0100007F"}),
+                              ("udp6", {"0" * 32})):
+        try:
+            rows = Path("/proc/net", family).read_text().splitlines()[1:]
+        except OSError:
+            continue
+        for row in rows:
+            fields = row.split()
+            host, listen = fields[1].split(":")
+            if host in addresses and fields[3] == "07":
+                listeners.add(int(listen, 16))
+    return listeners
+
+
 class ForwardRefused(ConnectionRefusedError):
     def __init__(self, stage):
         self.stage = stage
@@ -439,6 +766,13 @@ async def connect_forward(port, stage):
 
 
 async def probe_path(route, key, speed):
+    if "tcp" not in route.probe_protocols:
+        if speed:
+            return None, None, None
+        started = time.monotonic()
+        _, service = await connect_forward(route.traffic, "traffic_refused")
+        await close(service)
+        return (time.monotonic() - started) * 1000, None, None
     started = time.monotonic()
     reader, writer = await connect_forward(route.probe_port, "probe_refused")
     try:
@@ -455,7 +789,7 @@ async def probe_path(route, key, speed):
         mbps = len(payload) * 8 / (1e6 * max(time.monotonic() - before, 0.001)) if speed else None
     finally:
         await close(writer)
-    if not speed:
+    if not speed and "tcp" in route.protocols:
         _, service = await connect_forward(route.traffic, "traffic_refused")
         await close(service)
     return rtt, mbps, payload == b"1" if mode == b"D" else None
@@ -465,7 +799,17 @@ class Route:
     def __init__(self, config, check_destination=False):
         self.name = config["name"]
         self.traffic = config["traffic"]
-        self.probe_port = config["probe"]
+        self.probe_port = config.get("probe")
+        self.protocols = config.get("protocols", ["tcp"])
+        self.probe_protocols = config.get("probeProtocols", ["tcp"] if self.probe_port else [])
+        self.udp_healthy = False
+        self.udp_reason = "pending"
+        self.udp_successes = self.udp_failures = 0
+        self.udp_rtts = deque(maxlen=5)
+        self.udp_results = deque(maxlen=12)
+        self.udp_credit = self.udp_active = self.udp_total = 0
+        self.udp_risk = 0
+        self.udp_up = self.udp_down = 0
         self.draining = bool(config.get("draining", False))
         self.results = deque(maxlen=12)
         self.rtts = deque(maxlen=5)
@@ -474,11 +818,14 @@ class Route:
         self.successes = self.failures = self.in_use = self.total = self.credit = 0
         self.uploaded = self.downloaded = self.dial_failures = self.dial_streak = 0
         self.healthy = False
-        self.check_destination = check_destination
+        self.check_destination = check_destination and "tcp" in self.protocols
         self.destination_ready = None
         self.reason = "pending"
 
     async def check(self, key, speed=False):
+        if "tcp" not in self.protocols or (speed and "tcp" not in self.probe_protocols):
+            return
+        before = self.healthy, self.reason
         try:
             rtt, mbps, destination_ready = await asyncio.wait_for(probe_path(self, key, speed), 4)
         except (OSError, EOFError, asyncio.TimeoutError) as error:
@@ -498,6 +845,7 @@ class Route:
             if self.failures >= 2:
                 self.healthy = False
                 self.credit = 0
+            self.log_change(before, "tcp")
             return
         if speed:
             self.speed = round(mbps, 2)
@@ -509,7 +857,39 @@ class Route:
         self.failures = self.dial_streak = 0
         self.successes += 1
         self.healthy = self.successes >= 2 or self.healthy
-        self.reason = "ready" if self.healthy else "recovering"
+        self.reason = ("local_only" if "tcp" not in self.probe_protocols else "ready") if self.healthy else "recovering"
+        self.log_change(before, "tcp")
+
+    def log_change(self, before, protocol):
+        state = (self.healthy, self.reason) if protocol == "tcp" else (self.udp_healthy, self.udp_reason)
+        if before != state:
+            LOG.info("route=%s protocol=%s healthy=%s reason=%s", self.name, protocol, *state)
+
+    async def check_udp(self, key, listeners):
+        if "udp" not in self.protocols:
+            return
+        before = self.udp_healthy, self.udp_reason
+        try:
+            if self.traffic not in listeners:
+                raise ForwardRefused("traffic_refused")
+            if "udp" in self.probe_protocols:
+                self.udp_rtts.append(await check_udp_probe(self.probe_port, key))
+        except (OSError, asyncio.TimeoutError) as error:
+            self.udp_results.append(False)
+            self.udp_successes = 0
+            self.udp_failures += 1
+            if self.udp_failures >= 2:
+                self.udp_healthy = False
+            self.udp_reason = error.stage if isinstance(error, ForwardRefused) else "udp_timeout"
+        else:
+            self.udp_results.append(True)
+            self.udp_failures = 0
+            self.udp_successes += 1
+            if self.udp_successes >= 2:
+                self.udp_risk = 0
+            self.udp_healthy = self.udp_healthy or self.udp_successes >= 2
+            self.udp_reason = ("ready" if "udp" in self.probe_protocols else "local_only") if self.udp_healthy else "recovering"
+        self.log_change(before, "udp")
 
     def record_dial_failure(self):
         self.dial_failures += 1
@@ -527,15 +907,30 @@ class Route:
         speed = self.speed or 0
         return reliability ** 3 * (1 + math.log1p(speed)) / (1 + latency / 50)
 
+    def udp_score(self):
+        if not self.udp_healthy:
+            return 0
+        if not self.udp_rtts:
+            return 0
+        success = sum(self.udp_results) / len(self.udp_results) if self.udp_results else 1
+        return success ** 3 / (1 + statistics.median(self.udp_rtts) / 50)
+
     def report(self, weight, preferred):
         return dict(name=self.name, healthy=self.healthy, destinationReady=self.destination_ready,
                     active=self.in_use, total=self.total,
                     latency=round(statistics.median(self.rtts), 1) if self.rtts else None, speed=self.speed,
                     success=round(100 * sum(self.results) / len(self.results)) if self.results else None,
                     draining=self.draining, reason=self.reason, score=round(self.score(), 3),
+                    routingBlock=("destination" if self.healthy and self.check_destination
+                                  and self.destination_ready is not True else None),
                     weight=weight, preferred=preferred, dialFailures=self.dial_failures,
                     uploaded=self.uploaded, downloaded=self.downloaded,
-                    checkedSpeed=self.checked_speed if self.speed is not None else None)
+                    checkedSpeed=self.checked_speed if self.speed is not None else None,
+                    protocols=self.protocols, udpHealthy=self.udp_healthy, udpReason=self.udp_reason,
+                    udpActive=self.udp_active, udpTotal=self.udp_total, udpUploaded=self.udp_up,
+                    udpDownloaded=self.udp_down,
+                    udpLatency=round(statistics.median(self.udp_rtts), 1) if self.udp_rtts else None,
+                    probeProtocols=self.probe_protocols)
 
 
 class Balancer:
@@ -545,19 +940,35 @@ class Balancer:
         self.policy = {**DEFAULT_POLICY, **config.get("policy", {})}
         self.clients = self.rejected = self.challenger_checks = 0
         self.primary = self.challenger = None
+        self.udp_primary = self.udp_challenger = None
+        self.udp_challenger_checks = 0
         self.last_assigned = None
         self.rotation_route = None
         self.rotation_base = 0
+        self.rotation_started = self.udp_started = time.monotonic()
         self.rotation_selection = None
+        self.manual_path = config.get("manualPath")
+        self.last_udp = None
+        self.udp_rejected = 0
+        self.udp_rotation = None
+        self.udp_base = 0
+        self.forced_turn = {"tcp":None, "udp":None}
 
     def apply_controls(self, config):
         policy = {**DEFAULT_POLICY, **config.get("policy", {})}
+        manual = config.get("manualPath")
+        if manual != self.manual_path:
+            LOG.info("manual_path=%s", manual or "automatic")
+            self.manual_path = manual
         if self.policy != policy:
             if self.policy["strategy"] != policy["strategy"]:
-                self.primary = None
-                self.rotation_route = None
-            self.challenger = None
-            self.challenger_checks = 0
+                self.primary = self.udp_primary = None
+                self.rotation_route = self.udp_rotation = None
+                self.forced_turn = {"tcp":None, "udp":None}
+                for route in self.routes:
+                    route.credit = route.udp_credit = 0
+            self.challenger = self.udp_challenger = None
+            self.challenger_checks = self.udp_challenger_checks = 0
             self.policy = policy
         configured = config.get("routes", [])
         names = {route.name for route in self.routes}
@@ -571,33 +982,67 @@ class Balancer:
         self.select_primary(count=False)
         selection = config.get("rotationSelection", {})
         if selection.get("id") != self.rotation_selection:
-            requested = next((route for route in self.candidates() if route.name == selection.get("name")), None)
-            if requested is not None:
-                self.rotation_selection = selection.get("id")
-                self.begin_rotation(requested)
+            self.rotation_selection = selection.get("id")
+            if self.rotation_selection is None:
+                self.forced_turn = {"tcp":None, "udp":None}
+            for candidates, protocol in ((self.candidates(), "tcp"), (self.udp_candidates(), "udp")):
+                requested = next((route for route in candidates if route.name == selection.get("name")), None)
+                if requested is not None:
+                    self.begin_rotation(requested, protocol, forced=True)
 
-    def begin_rotation(self, route):
-        self.rotation_route = route
-        self.rotation_base = route.uploaded + route.downloaded
+    def begin_rotation(self, route, protocol="tcp", *, forced=False):
+        self.forced_turn[protocol] = route if forced else None
+        if protocol == "udp":
+            self.udp_rotation = route
+            self.udp_base = route.udp_up + route.udp_down
+            self.udp_started = time.monotonic()
+        else:
+            self.rotation_route = route
+            self.rotation_base = route.uploaded + route.downloaded
+            self.rotation_started = time.monotonic()
+        LOG.info("rotation_%s=%s", protocol, route.name)
 
     def rotation_bytes(self):
         route = self.rotation_route
         return route.uploaded + route.downloaded - self.rotation_base if route is not None else 0
 
-    def rotation_path(self, candidates):
-        if not candidates:
+    def udp_rotation_bytes(self):
+        route = self.udp_rotation
+        return route.udp_up + route.udp_down - self.udp_base if route is not None else 0
+
+    def rotation_due(self, started, byte_count):
+        seconds = self.policy["rotationSeconds"]
+        return byte_count >= self.policy["rotationGB"] * 10**9 or (seconds > 0 and time.monotonic() - started >= seconds)
+
+    def ordered_after(self, route):
+        index = self.routes.index(route) + 1 if route in self.routes else 0
+        return self.routes[index:] + self.routes[:index]
+
+    def quality_pool(self, candidates, protocol):
+        score = Route.udp_score if protocol == "udp" else Route.score
+        ranked = sorted(candidates, key=score, reverse=True)
+        if len(ranked) <= 2:
+            return ranked
+        floor = score(ranked[0]) / (1 + self.policy["switchMargin"] / 100)
+        return ranked[:2] + [route for route in ranked[2:] if score(route) >= floor]
+
+    def rotation_path(self, candidates, protocol="tcp"):
+        pool = self.quality_pool(candidates, protocol)
+        if not pool:
             return None
-        current = self.rotation_route
-        if current in candidates and (len(candidates) == 1 or self.rotation_bytes() < self.policy["rotationGB"] * 10**9):
-            return current
-        index = self.routes.index(current) + 1 if current in self.routes else 0
-        order = self.routes[index:] + self.routes[:index]
-        selected = next(route for route in order if route in candidates)
-        self.begin_rotation(selected)
-        return selected
+        if protocol == "udp":
+            current, started, used = self.udp_rotation, self.udp_started, self.udp_rotation_bytes()
+        else:
+            current, started, used = self.rotation_route, self.rotation_started, self.rotation_bytes()
+        if current in pool or (current in candidates and self.forced_turn[protocol] is current):
+            if (len(pool) == 1 and current in pool) or not self.rotation_due(started, used):
+                return current
+        else:
+            return pool[0]
+        return next(route for route in self.ordered_after(current) if route in pool)
 
     def candidates(self, exclude=()):
-        return [route for route in self.routes if route.healthy and not route.draining and route not in exclude
+        return [route for route in self.routes if "tcp" in route.protocols and route.healthy and not route.draining and route not in exclude
                 and (not route.check_destination or route.destination_ready is True)]
 
     def select_primary(self, count):
@@ -618,36 +1063,82 @@ class Balancer:
                 self.challenger = None
                 self.challenger_checks = 0
 
+    def select_udp_primary(self, candidates, *, count=False):
+        best = max(candidates, key=Route.udp_score, default=None)
+        if self.udp_primary not in candidates:
+            self.udp_primary = best
+        if best is self.udp_primary or best.udp_score() <= self.udp_primary.udp_score() * (1 + self.policy["switchMargin"] / 100):
+            self.udp_challenger = None
+            self.udp_challenger_checks = 0
+        elif count:
+            if self.udp_challenger is not best:
+                self.udp_challenger = best
+                self.udp_challenger_checks = 0
+            self.udp_challenger_checks += 1
+            if self.udp_challenger_checks >= self.policy["switchChecks"]:
+                self.udp_primary = best
+                self.udp_challenger = None
+                self.udp_challenger_checks = 0
+        return self.udp_primary
+
     def weights(self, candidates):
         scores = {route: route.score() for route in candidates}
-        top = max(scores.values(), default=1)
+        top = max(scores.values(), default=1) or 1
         return {route: max(1, round(4 * score / top)) for route, score in scores.items()}
 
     def publish(self):
         strategy = self.policy["strategy"]
         candidates = self.candidates()
         weights = self.weights(candidates) if strategy == "balanced" else {}
+        tcp_pending = udp_pending = None
+        udp_routes = self.udp_candidates()
         if strategy == "rotation":
-            preferred = self.rotation_path(candidates)
+            tcp_pending = self.rotation_path(candidates)
+            udp_pending = self.rotation_path(udp_routes, "udp")
+            preferred = self.rotation_route if self.rotation_route in candidates else tcp_pending
+            udp_preferred = self.udp_rotation if self.udp_rotation in udp_routes else udp_pending
         else:
             preferred = self.primary if strategy == "best" else max(weights, key=Route.score, default=None)
+            udp_preferred = self.udp_preferred(udp_routes) if udp_routes else None
+        preferred = next((r for r in candidates if r.name == self.manual_path), preferred)
+        udp_preferred = next((r for r in udp_routes if r.name == self.manual_path), udp_preferred)
         state = dict(strategy=strategy, preferred=preferred.name if preferred else None,
-                     lastAssigned=self.last_assigned, rejected=self.rejected,
+                     lastAssigned=self.last_assigned, rejected=self.rejected, lastUDP=self.last_udp,
+                     udpPreferred=udp_preferred.name if udp_preferred else None, udpRejected=self.udp_rejected,
                      rotationBytes=self.rotation_bytes() if strategy == "rotation" else None,
+                     udpRotationBytes=self.udp_rotation_bytes() if strategy == "rotation" else None,
+                     rotationNext=tcp_pending.name if tcp_pending and tcp_pending is not self.rotation_route else None,
+                     udpRotationNext=udp_pending.name if udp_pending and udp_pending is not self.udp_rotation else None,
+                     rotationPool=[r.name for r in self.quality_pool(candidates, "tcp")] if strategy == "rotation" else [],
+                     udpRotationPool=[r.name for r in self.quality_pool(udp_routes, "udp")] if strategy == "rotation" else [],
                      routes=[route.report(weights.get(route, 0), route is preferred) for route in self.routes])
         write_atomic(STATUS, json.dumps(state).encode())
 
     async def check_all(self, speed=False):
-        await asyncio.gather(*(route.check(self.key, speed) for route in self.routes))
+        jobs = [route.check(self.key, speed) for route in self.routes]
+        if not speed and any("udp" in route.protocols for route in self.routes):
+            listeners = udp_listeners()
+            jobs.extend(route.check_udp(self.key, listeners) for route in self.routes)
+        await asyncio.gather(*jobs)
         if not speed:
             self.select_primary(count=True)
+            self.select_udp_primary(self.udp_candidates(), count=True)
         self.publish()
 
     def choose(self, tried):
         candidates = self.candidates(tried)
+        manual = next((r for r in candidates if r.name == self.manual_path), None)
+        if manual is not None:
+            return manual
         if self.policy["strategy"] == "rotation":
-            preferred = self.rotation_path(self.candidates())
-            return preferred if preferred in candidates else next(iter(candidates), None)
+            if tried:
+                ring = [route for route in self.ordered_after(self.rotation_route) if route in candidates]
+                pool = self.quality_pool(self.candidates(), "tcp")
+                return next((route for route in ring if route in pool), next(iter(ring), None))
+            preferred = self.rotation_path(candidates)
+            if preferred is not None and preferred is not self.rotation_route:
+                self.begin_rotation(preferred)
+            return preferred
         if self.policy["strategy"] == "best":
             if self.primary in candidates:
                 return self.primary
@@ -659,6 +1150,35 @@ class Balancer:
             route.credit += weight
         selected = max(weights, key=lambda route: route.credit)
         selected.credit -= sum(weights.values())
+        return selected
+
+    def udp_candidates(self):
+        return [route for route in self.routes if route.udp_healthy and not route.draining]
+
+    def udp_preferred(self, candidates):
+        manual = next((r for r in candidates if r.name == self.manual_path), None)
+        if manual is not None:
+            return manual
+        if self.policy["strategy"] == "rotation":
+            return self.rotation_path(candidates, "udp")
+        if self.policy["strategy"] == "best":
+            return self.select_udp_primary(candidates)
+        # Prefer measured paths, then shed load when qualities are tied.
+        return max(candidates, key=lambda route: (route.udp_score(), -route.udp_active))
+
+    def choose_datagram(self):
+        candidates = self.udp_candidates()
+        if not candidates:
+            return None
+        preferred = self.udp_preferred(candidates)
+        if self.policy["strategy"] == "rotation" and preferred is not self.udp_rotation and preferred.name != self.manual_path:
+            self.begin_rotation(preferred, "udp")
+        if self.policy["strategy"] != "balanced" or preferred.name == self.manual_path:
+            return preferred
+        for route in candidates:
+            route.udp_credit += 2 if route is preferred else 1
+        selected = max(candidates, key=lambda r: r.udp_credit)
+        selected.udp_credit -= len(candidates) + 1
         return selected
 
     async def accept(self, reader, writer):
@@ -729,6 +1249,106 @@ class Balancer:
             await asyncio.gather(*pending, return_exceptions=True)
 
 
+class DatagramFlow(asyncio.DatagramProtocol):
+    def __init__(self, front, client, route):
+        self.front, self.client, self.route = front, client, route
+        self.pending = deque(maxlen=16)
+        self.transport = None
+        self.last = time.monotonic()
+
+    def connection_made(self, transport):
+        self.transport = transport
+        if self.front.flows.get(self.client) is not self:
+            transport.close()
+            return
+        while self.pending:
+            self.send(self.pending.popleft())
+
+    def send(self, data):
+        self.last = time.monotonic()
+        if self.transport is None:
+            if len(self.pending) < self.pending.maxlen:
+                self.pending.append(data)
+            else:
+                self.front.balancer.udp_rejected += 1
+            return
+        self.transport.sendto(data)
+        self.route.udp_up += len(data)
+
+    def datagram_received(self, data, _address):
+        if self.front.flows.get(self.client) is self:
+            self.last = time.monotonic()
+            self.front.transport.sendto(data, self.client)
+            self.route.udp_down += len(data)
+
+    def error_received(self, _error):
+        self.route.udp_risk += 1
+        if self.route.udp_risk >= 2:
+            before = self.route.udp_healthy, self.route.udp_reason
+            self.route.udp_healthy = False
+            self.route.udp_successes = 0
+            self.route.udp_reason = "traffic_refused"
+            self.route.log_change(before, "udp")
+        self.front.drop(self.client, self)
+
+
+class DatagramIngress(asyncio.DatagramProtocol):
+    def __init__(self, balancer):
+        self.balancer = balancer
+        self.flows = {}
+        self.jobs = set()
+
+    def connection_made(self, transport):
+        self.transport = transport
+        self.cleaner = asyncio.create_task(self.reap())
+
+    def datagram_received(self, data, client):
+        flow = self.flows.get(client)
+        if flow is None:
+            route = self.balancer.choose_datagram() if len(self.flows) < UDP_LIMIT else None
+            if route is None:
+                self.balancer.udp_rejected += 1
+                return
+            flow = self.flows[client] = DatagramFlow(self, client, route)
+            route.udp_active += 1
+            route.udp_total += 1
+            self.balancer.last_udp = route.name
+            job = asyncio.create_task(self.open(flow))
+            self.jobs.add(job)
+            job.add_done_callback(self.jobs.discard)
+        flow.send(data)
+
+    async def open(self, flow):
+        try:
+            await asyncio.get_running_loop().create_datagram_endpoint(
+                lambda: flow, remote_addr=(LOOPBACK, flow.route.traffic), family=socket.AF_INET)
+        except OSError:
+            self.drop(flow.client, flow)
+            self.balancer.udp_rejected += 1
+
+    def drop(self, client, flow):
+        if self.flows.get(client) is flow:
+            del self.flows[client]
+            flow.route.udp_active -= 1
+            if flow.transport is not None:
+                flow.transport.close()
+
+    async def reap(self):
+        while True:
+            await asyncio.sleep(5)
+            now = time.monotonic()
+            for client, flow in list(self.flows.items()):
+                if now - flow.last >= UDP_IDLE:
+                    self.drop(client, flow)
+
+    def connection_lost(self, _error):
+        self.cleaner.cancel()
+        for job in self.jobs:
+            job.cancel()
+        for client, flow in list(self.flows.items()):
+            self.drop(client, flow)
+
+
 async def copy_stream(reader, writer, route, counter):
     while chunk := await reader.read(65536):
         writer.write(chunk)
@@ -750,26 +1370,48 @@ async def relay(reader, writer, upstream_reader, upstream, route):
 
 async def serve(mode):
     config = settings(mode)
+    loop = asyncio.get_running_loop()
     if mode == "probe":
-        receiver = Responder(bytes.fromhex(config["key"]), config.get("target"))
+        key = bytes.fromhex(config["key"])
+        receiver = Responder(key, config.get("target"))
         async with await asyncio.start_server(receiver.accept, LOOPBACK, config["port"]) as server:
-            ready()
-            await server.serve_forever()
-    else:
-        balancer = Balancer(config)
-        # Bind first to check for conflicts, but only accept after preflight.
-        async with await asyncio.start_server(balancer.accept, config["address"], config["port"],
-                                             start_serving=False) as server:
-            await balancer.check_all()
-            await asyncio.gather(balancer.check_all(), balancer.check_all(speed=True))
-            balancer.primary = None
-            await balancer.check_all()
+            udp, _ = await loop.create_datagram_endpoint(lambda: DatagramProbe(key),
+                                                        local_addr=(LOOPBACK, config["port"]))
+            try:
+                ready()
+                await server.serve_forever()
+            finally:
+                udp.close()
+        return
+    balancer = Balancer(config)
+    endpoints = config.get("protocols", ["tcp"])
+    server = udp = None
+    try:
+        if "tcp" in endpoints:
+            server = await asyncio.start_server(balancer.accept, config["address"], config["port"], start_serving=False)
+        await balancer.check_all()
+        await asyncio.gather(balancer.check_all(), balancer.check_all(speed=True))
+        balancer.primary = None
+        await balancer.check_all()
+        if "udp" in endpoints:
+            udp, _ = await loop.create_datagram_endpoint(lambda: DatagramIngress(balancer),
+                                                         local_addr=(config["address"], config["port"]))
+        if server:
             await server.start_serving()
-            ready()
-            await balancer.monitor()
+        LOG.info("listener=%s:%s protocols=%s routes=%s", config["address"], config["port"], ",".join(endpoints),
+                 ",".join(route.name for route in balancer.routes))
+        ready()
+        await balancer.monitor()
+    finally:
+        if udp:
+            udp.close()
+        if server:
+            server.close()
+            await server.wait_closed()
 
 
 if __name__ == "__main__":
     if len(sys.argv) != 2 or sys.argv[1] not in MODES:
         raise SystemExit("Expected entry or probe.")
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
     asyncio.run(serve(sys.argv[1]))

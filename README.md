@@ -1,4 +1,4 @@
-# Kerov Tunnel v2.3.29
+# Kerov Tunnel v2.3.30
 
 Multi-core tunnel manager & smart benchmark CLI for Ubuntu 22.04+ (amd64 / arm64).
 
@@ -18,7 +18,8 @@ Multi-core tunnel manager & smart benchmark CLI for Ubuntu 22.04+ (amd64 / arm64
 
 ## Web panel appearance
 
-The panel uses a charcoal and orange interface inspired by the Kerov
+The panel uses a charcoal and orange interface inspired by the
+[MIT-licensed NeoTunnel panel](https://github.com/neoauroraproject/neotunnel).
 Vazirmatn and Unbounded are bundled for offline use. The top bar switches the
 language, light or dark theme, and live monitoring. The overview shows measured
 interface traffic for the paths displayed. The Statistics page charts up to
@@ -51,149 +52,55 @@ v2.3.20 on both ends. Classic mode retains the fixed-size protocol for older
 peers. The comparison wizard guides the existing Kerov benchmark and ranks
 successful download results with separate download and upload bars.
 
-## Install
-Online:
-```bash
-curl -fsSL https://raw.githubusercontent.com/Mahansimon/kerov-tunnel-fresh/main/setup-kerov.sh | sudo bash
-```
+## TCP and UDP load balancing
 
-Offline (Iran server without GitHub access):
-```bash
-# On the foreign server (creates ./kerov-tunnel-full-offline.zip in the current directory)
-curl -fsSL https://raw.githubusercontent.com/Mahansimon/kerov-tunnel-fresh/main/setup-kerov.sh | sudo bash -s -- --offline
-# Copy kerov-tunnel-full-offline.zip to the Iran server, then:
-unzip kerov-tunnel-full-offline.zip && cd kerov-tunnel && sudo bash kerov-install.sh
-```
+### Automatic setup
 
-## Optional adaptive TCP load balancing
+Upgrade both servers to the same version. On entry run **11 → 9 Create automatic group** or use **Load balancing → Start on entry server** in the web panel. Choose **TCP**, **UDP**, or **both** for the public listener. On exit use **11 → 10 Join automatic group** or its web equivalent and paste the private pairing link. The link pins a disposable TLS 1.3 certificate and contains a one-use pairing token. Allow the pairing port (TCP 49150 by default) and temporary carrier ports 49200–49263 between the servers.
 
-### Build a balancing group on both servers
+TCP covers the supported DaggerConnect, Backhaul, BrokenNode, paqet-plus, C-Tunnel Layer 4 and GRE/IPsec cases. For UDP forwarding the automatic setup tests DaggerConnect, BrokenNode, paqet-plus and native C-Tunnel Layer 4 and checks the actual authenticated datagram replies for each transport. In a dual-protocol group the selected paths must pass both checks. UDP trials measure echo success, RTT and jitter. TCP results include upload and download. GRE/IPsec requires StrongSwan VICI, matching interface addresses, iproute2, iptables, and reachable GRE and IKE/IPsec between the hosts.
 
-On the entry use **11 → 9 Create automatic group**, or **Load balancing →
-Create automatic group** in the web panel. On the exit use **11 → 10 Join
-automatic group**, or its web equivalent, and paste the private pairing link.
-Both servers need v2.3.27 or later. Allow the pairing port (TCP 49150 by default)
-on entry and temporary TCP/UDP 49200–49263 between the two servers during
-testing. The encrypted pairing link pins the server certificate.
+Select up to five best passing paths automatically or choose two to eight yourself. Enter the preferred **carrier** port, one shared **public inbound** port, and the destination service port at exit. Several transports from the same core can share the public inbound. Each backend gets separate carrier and forwarding sockets. If the preferred carrier is occupied, Kerov uses a nearby available port. Apply the firewall rules for the final carrier ports printed at setup.
 
-Kerov compares 56 candidates, including the GRE/IPsec path and the existing
-TCP-forwarding candidates in DaggerConnect, Backhaul, BrokenNode, paqet-plus
-and C-Tunnel Layer 4. It tests only engines available at both ends and reports
-skipped or failed candidates. TUN/IPX, standalone ICMP, Kerov-UDP, BrokenNode
-Spoof, Dagger DC6 and C-Tunnel Layer 3 are excluded from this workflow.
-XHTTPS uses direct-origin mode, without CDN configuration.
+Kerov records successful trial results for the server pair and public protocol. When rebuilding, choose **Saved** to skip the trial matrix, or **Retest** to refresh the results. The cache stays available when you delete individual tunnels. It is scoped to the server pair, protocol and core inventory recorded at testing. Newly installed tunnels still get a short authenticated health check. If at least two selected paths work, failed routes are dropped and the healthy members are retained. If fewer than two work, setup rolls back. A TCP destination that is currently closed is reported separately and rechecked while running.
 
-For GRE/IPsec, both hosts need a running StrongSwan daemon with the standard
-local VICI socket, GRETAP/XFRM support, iproute2 and iptables. The IPv4 used for
-pairing must be assigned to each host's underlay interface. Allow UDP 500 and
-4500 between the two hosts for IKEv2 and UDP-encapsulated ESP. Kerov derives the
-private addresses and credentials and loads a dedicated GRE transport policy
-without restarting StrongSwan. The GRE member does not consume an ordinary
-carrier port. Kerov skips GRE when it detects an existing GRE/IPsec path for
-the same IPv4 pair. Only a group that also has a second healthy path can start.
+### Manual setup
 
-After ranking by measured throughput, RTT, jitter and echo success, use the
-automatic selection for up to five paths or manually select two to eight
-responding paths. Only paths that delivered data in both directions are
-eligible. The setup asks for the first carrier port, a public TCP inbound and
-the real destination service port. Automatic setup checks that the permanent
-forwarding paths reach their authenticated probe before it commits. A stopped
-destination service does not prevent installation. For automatic groups, Kerov
-reports destination reachability separately and only forwards user traffic once
-the service accepts TCP on 127.0.0.1 on exit (a wildcard IPv4 listener also
-works). The group rechecks that destination automatically.
+In **Create tunnel**, enable free internal port allocation when a requested port is already taken. In the CLI, answer **Yes** to the free internal port prompt. Share the generated sync link with the other server. For a direct tunnel, choose a free carrier port on the foreign server since that is where the listener will run. The public service port on entry belongs to the load balancer. Give each backend a distinct local forwarding socket targeting the same service port on exit.
 
-Kerov starts the listening sides before the dialing sides and checks every
-selected permanent route before activation. It assigns additional carrier
-ports as needed and separate internal forwarding ports. C-Tunnel, Backhaul
-and BrokenNode require IPv4 and IPv6 iptables on entry to block external
-access to group-only forwards. paqet-plus needs iptables and compatible
-Ethernet/raw networking on exit. Allow the chosen carrier ports on their
-listening servers and the public TCP listener on entry.
+| Socket | Example |
+| --- | --- |
+| Public listener on entry | 2053 |
+| First backend on entry | 2061 → destination 443 |
+| Second backend on entry | 2062 → destination 443 |
 
-The web and CLI status views show each route's engine, transport and direction
-alongside its ID and separate active and total assigned connection counts.
-The most recent assignment is shown separately from the preferred path.
-Counters and the most recent assignment are scoped to the running entry
-balancer process. Upgrading the panel alone can label existing counters.
-An entry process started with v2.3.28 or newer records the last assignment.
+Open **11 → 2 Start balancing** or **Load balancing → Use existing tunnels** and select the forwards. One forward per tunnel is enough. Create and select the forwards on the entry server. Kerov reads installed forwarding configurations, including those from older versions without a sync link. C-Tunnel Layer 4 forwards open TCP and UDP together. Select TCP, UDP or both as the public group protocol. For end-to-end checks, start the exit responder and select separate TCP and/or UDP probe forwards to its port, using the same 64-character hex key on both servers. Without a dedicated probe, the route is marked as locally checked. A UDP listening socket alone cannot establish whether the remote application is responding.
 
-To rotate by traffic, set **Rotate by traffic** in the entry group's live
-policy. The default threshold is 10 GB (decimal). The current path's sent
-and received user bytes count toward its turn. At the threshold the next
-healthy path gets new connections, and established ones continue on their
-original path. An operator can select a healthy member immediately for new
-connections. Probes do not count toward the traffic limit.
+In a live group you can add compatible members, drain a path, select a path for new connections, and return to automatic selection. Failed or draining routes stop accepting new connections. Established TCP connections and active UDP flows stay on their original route until the connection closes or a UDP flow becomes idle. A failed backend can still interrupt sessions already using that backend. A running balancing service requires a restart after the upgrade to load the new runtime. Upgrade both ends to this build before pairing a new group. Saved results from the preceding build can still be used with the same core inventory. Choose Retest to include C-Tunnel in a UDP or dual-protocol group for the first time.
 
-In the live group controls, attach an unused managed tunnel with forwards
-to the group's existing destination and probe ports. The new member must
-pass the normal health checks before receiving traffic. Drain a previous
-path to leave its open connections in place and send new traffic elsewhere.
-For a different transport that is not already available, create it as a
-separate tunnel with distinct local ports on the entry and the same service
-and probe targets on exit, then add it to the group.
+### Rotation, counters, and logs
 
-These settings apply live once the entry balancer is running v2.3.29.
-Restarting a balancer left running on the older code disconnects its active
-TCP connections, so schedule that first restart for a suitable time.
+**Rotate by traffic** starts a fresh turn after 10 GB of upload plus download.
+It cycles through the best healthy paths and wraps around. A route that fails
+health checks is skipped. TCP and UDP have separate health and rotation state.
+The optional time limit defaults to zero. In previously configured groups,
+set the time limit to zero to rotate by volume alone.
 
-### Bring existing tunnels
+Status shows the eligible group, traffic this turn, next path, latest assigned
+connection, and per-protocol counters. Open **Balancing logs** in the web
+panel or **11 → 14** in the CLI for health transitions and errors. Use the web
+restart buttons or **11 → 15/16** to restart the group on the current server.
+Restart resets runtime state and interrupts active connections. On exit,
+automatic groups created with this build also restart their registered
+members. Older or manual exit groups restart only the responder.
 
+[Full Persian release report](docs/Kerov-v2.3.30-Release-Report-FA.md)
 
+### Speed Test
 
-Open **11 Load Balancing** in the CLI or **Load balancing** in the web panel.
-The web wizard separates the listener, member tunnels, strategy and preflight.
-It verifies the selected TCP forwards and peer probe before offering to
-activate the group.
-Single tunnels are managed as usual when the balancer is off. Set up Kerov
-v2.3.20 on the entry and destination servers. Use two or more supported
-managed tunnels with TCP port forwards on the entry server. This covers
-BrokenNode, Dagger and Backhaul in reverse port-forward mode, paqet-plus
-forward mode and C-Tunnel Layer 4 forwarding.
+Start on the server with the local forward or private interface. Open **Speed Test** in the web panel or the matching CLI option. Pick a running tunnel. If shown, choose **Isolated** for a temporary TCP test on the same carrier type or **Existing** to measure through a configured TCP forward to an unused exit port. An isolated test uses its own carrier and defaults for that carrier. Existing mode measures the configured path and requires an unused destination port for the responder.
 
-1. On the destination, generate and copy a shared probe key. Start the exit
-   probe responder on an unused port, such as TCP 29500. It listens on
-   `127.0.0.1`. Repeat at each destination using the same port and key if
-   the tunnels terminate on different hosts.
-2. On the entry, give each tunnel two distinct TCP forwards. For example,
-   tunnel A has `31001 → 2053` and `32001 → 29500`. Tunnel B has
-   `31002 → 2053` and `32002 → 29500`. Port 2053 on the destination is
-   your own service. Use your firewall to restrict these internal entry
-   forwards to local traffic if the tunnel engine listens on all interfaces.
-3. In the entry's load balancing screen, select both tunnels and specify the
-   corresponding user and test forwards. Set the public TCP port, for example
-   2053, and paste the probe key. The public port must be free on the entry
-   server and separate from the individual tunnel forwards.
-4. Choose **Weighted Balance** to share new connections between healthy
-   paths, or **Best Path** to send them to the highest scoring eligible path.
-   Start the group. Every path is tested end to end before it accepts traffic.
-5. The default health and latency check runs every 5 seconds and the 256 KiB
-   download sample runs every 180 seconds per path. You can tune both
-   intervals. A failed speed sample clears the speed reading and does not
-   by itself remove a path.
-6. In Best Path mode, the active route is replaced immediately on confirmed
-   failure. When both paths are healthy, the challenger must score at least
-   15% higher for 3 consecutive health checks by default. You can tune both
-   thresholds. Weighted Balance spreads new connections while giving stronger
-   paths a larger share.
-7. Change the policy live using **7 Change strategy and probe settings**, or
-   the policy form in the web panel. Use **8 Drain or resume a path** to stop
-   sending new connections to a tunnel during maintenance. Connections
-   already open on a drained path can finish normally. If a carrier goes
-   down, sessions already going through it must reconnect.
-
-Status shows the preferred path, sampled speed, latency, success rate, score,
-current connections, transferred bytes and reasons for failed checks. Counters
-start over when the balancer service restarts.
-
-If the v2.3.16 balancer was running during a package update, restart it once
-with `sudo systemctl restart kerov-balance` when you can interrupt its TCP
-connections. Existing policy and port settings are preserved. The probe
-responder wire protocol is compatible with v2.3.16.
-
-Stopping the group stops its public listener and its proxied connections.
-It does not stop or change the underlying Kerov tunnel instances. Configure
-UDP, TUN-only and SOCKS-only tunnels separately.
+Copy the private link to **Speed test peer** on the other server. Wait for the readiness message, then confirm on the initiating server. Timed mode reports TCP upload and download. Automatic UDP trials provide separate authenticated loss and delay statistics.
 
 ## Update from the CLI
 
@@ -219,8 +126,8 @@ update the CLI and install the bundled cores without downloading packages or
 restarting existing tunnels.
 
 ```bash
-unzip Kerov-Tunnel-v2.3.29-Panel.zip -d kerov-v2.3.29
-cd kerov-v2.3.29/kerov-tunnel
+unzip Kerov-Tunnel-v2.3.30-Panel.zip -d kerov-v2.3.30
+cd kerov-v2.3.30/kerov-tunnel
 sudo bash kerov-install.sh --offline
 sudo kerov
 ```
@@ -445,6 +352,20 @@ Ping the peer's private address to check traffic across the tunnel.
 After upgrading from an earlier release, select a **Retired Private IP** entry
 in **Manage Tunnels** and confirm removal. Repeat on each host that has an
 instance. The upgrade itself leaves installed instances in place.
+
+## Install
+Online:
+```bash
+curl -fsSL https://raw.githubusercontent.com/Mahansimon/kerov-tunnel-fresh/main/setup-kerov.sh | sudo bash
+```
+
+Offline (Iran server without GitHub access):
+```bash
+# On the foreign server (creates ./kerov-tunnel-full-offline.zip in the current directory)
+curl -fsSL https://raw.githubusercontent.com/Mahansimon/kerov-tunnel-fresh/main/setup-kerov.sh | sudo bash -s -- --offline
+# Copy kerov-tunnel-full-offline.zip to the Iran server, then:
+unzip kerov-tunnel-full-offline.zip && cd kerov-tunnel && sudo bash kerov-install.sh
+```
 
 ## Usage
 ```bash

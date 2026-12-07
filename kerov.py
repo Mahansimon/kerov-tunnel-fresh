@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Kerov Tunnel v2.3.29 — Multi-Core Tunnel Manager & Smart Benchmark CLI
+Kerov Tunnel v2.3.30 — Multi-Core Tunnel Manager & Smart Benchmark CLI
 Engines:
   [Reverse] BrokenNode (12 transports incl. ip-spoofing)
             DaggerConnect v4.3.1 (13 transports)
@@ -304,8 +304,7 @@ def list_tunnels(*, include_retired=False, traffic=False):
 
 
 def save_meta(meta: dict):
-    META_DIR.mkdir(parents=True, exist_ok=True)
-    (META_DIR / f"{meta['name']}.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    _write_private_json(META_DIR / f"{meta['name']}.json", meta)
 
 
 def is_balance_route(tunnel):
@@ -409,7 +408,7 @@ def _sample_net_mbps(interval: float = 0.25):
 
 
 UI_MAX_W = 112
-KEROV_VERSION = "v2.3.29"
+KEROV_VERSION = "v2.3.30"
 if console.color_system in ("256", "truecolor"):
     ACCENT, DIVIDER = "#ff7861", "#785a50"
     CREAM, MUTED = "#f3eee7", "#b5ada4"
@@ -1472,7 +1471,7 @@ def wizard_ctunnel(name, iran_ip, foreign_ip, direction, *, transport=None):
     cfg = {"name": name, "engine": "ctunnel", "direction": direction, "transport": method,
            "iran_ip": iran_ip, "foreign_ip": foreign_ip, "token": secrets.token_hex(32),
            "ct_index": index, "ct_port": port, "ct_profile": profile,
-           "ports": ask_port_mappings(default_443=False, protocols=("tcp",))}
+           "ports": ask_port_mappings(default_443=False, protocols=("both",) if method in CTUNNEL_L4 else ("tcp",))}
     if method in ("gre", "ip6gre", "xgre", "xgre-ip"):
         cfg["ct_lanes"] = IntPrompt.ask("ECMP Lanes", default=4 if method in ("xgre", "xgre-ip") else 1)
     if method.startswith("ws") or method == "stealth-ws":
@@ -1518,8 +1517,11 @@ def _ctunnel_payload(cfg, side):
         raise ValueError("C-Tunnel index or port out of range.")
     token = _added_secret(cfg["token"], 64)
     forwards = cfg.get("ports") or []
-    if any(p["proto"] != "tcp" for p in forwards):
-        raise ValueError("Use C-Tunnel port mappings from the Kerov wizard.")
+    protocols = ("tcp", "both") if transport in CTUNNEL_L4 else ("tcp",)
+    if any(p["proto"] not in protocols for p in forwards):
+        raise ValueError("C-Tunnel Layer 4 opens TCP and UDP together. Use a combined forward.")
+    if len({p["bind"] for p in forwards}) != len(forwards):
+        raise ValueError("Use each C-Tunnel forwarding port only once.")
     if cfg.get("ct_backup", "off") != "off":
         backup = cfg["ct_backup"]
         if (backup not in choices or backup == transport or (backup in CTUNNEL_L4) != (transport in CTUNNEL_L4)
@@ -1564,11 +1566,11 @@ def _remove_ctunnel_native(native_name):
     entries = state.get("tunnels") or []
     if any(row.get("name") == native_name for row in entries):
         state["tunnels"] = [row for row in entries if row.get("name") != native_name]
-        _write_ctunnel_json(CTUNNEL_STATE / "state.json", state)
+        _write_private_json(CTUNNEL_STATE / "state.json", state)
     env_path.unlink(missing_ok=True)
 
 
-def _write_ctunnel_json(path, data):
+def _write_private_json(path, data):
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", encoding="utf-8", delete=False) as stage:
         pending = Path(stage.name)
@@ -1606,8 +1608,8 @@ def deploy_ctunnel(cfg, side, link, *, update=False):
                 console.print(Text("C-Tunnel agent failed to start. Automatic profiles, quotas and failover need the agent.", style=WARN_C))
         service = _ctunnel_service(native_name)
         try:
-            _write_ctunnel_json(config_path, cfg)
-            _write_ctunnel_json(meta_path, {
+            _write_private_json(config_path, cfg)
+            _write_private_json(meta_path, {
                 "name": name, "role": side, "engine": "ctunnel", "direction": cfg["direction"],
                 "transport": cfg["transport"], "config": str(config_path), "service": service,
                 "native_name": native_name, "endpoint": native["remote_ip"], "sync_link": link,
@@ -1757,6 +1759,77 @@ def create_tunnel_menu():
     pause()
 
 
+def allocate_local_tunnel_ports(cfg, *, remap=False):
+    """Reserve separate socket ports for a new entry-side instance."""
+    import kerov_balance as balance
+
+    engine, transport = cfg["engine"], cfg["transport"]
+    mappings = balance.tunnel_forwards(
+        {"engine":engine, "role":"iran" if engine == "ctunnel" else
+         "server" if cfg["direction"] == "reverse" else "client"}, cfg)
+    if not mappings and engine not in ("dagger", "backhaul", "brokennode", "ctunnel"):
+        return []
+    carrier_key = "ct_port" if engine == "ctunnel" else "tunnel_port"
+    carrier = cfg.get(carrier_key)
+    slots = []
+    if cfg["direction"] == "reverse" and carrier and transport != "spoof":
+        # Some cores use both protocols internally. Check the actual ports
+        # conservatively rather than taking down an existing listener.
+        slots.append((cfg, carrier_key, ("tcp", "udp"), "carrier"))
+    if mappings:
+        slots.extend((m, "bind", balance.mapping_protocols(m), "forward") for m in cfg["ports"])
+    reserved = {(protocol, mapping["bind"]) for row in balance.catalog() if row["name"] != cfg.get("name")
+                for mapping in row["ports"] for protocol in balance.mapping_protocols(mapping)}
+    for metadata in META_DIR.glob("*.json"):
+        try:
+            tunnel = json.loads(metadata.read_text())
+            if tunnel.get("name") == cfg.get("name") or tunnel["direction"] != "reverse":
+                continue
+            if tunnel["role"] not in ("server", "iran"):
+                continue
+            saved = _validate_cfg(decode_link(tunnel["sync_link"], "kerov"))
+            value = saved.get("tunnel_port") or saved.get("ct_port")
+            if value:
+                reserved.update((protocol, value) for protocol in ("tcp", "udp"))
+        except (KeyError, ValueError, TypeError, AttributeError, OSError, zlib.error):
+            continue
+    for protocol, flag in (("tcp", "-t"), ("udp", "-u")):
+        output = run_cmd(["ss","-H","-l","-n",flag],check=True).stdout
+        for row in output.splitlines():
+            fields = row.split()
+            if len(fields) >= 4:
+                local = fields[3].rsplit(":", 1)[-1]
+                if local.isdecimal():
+                    reserved.add((protocol, int(local)))
+    changes = []
+    for item, key, protocols, label in slots:
+        old = item[key]
+        def free(number):
+            return all((protocol, number) not in reserved for protocol in protocols)
+        number = old
+        if not free(old):
+            if not remap:
+                raise ValueError(f"Local {label} port {old} is already in use. Choose another port or enable free-port allocation.")
+            low = max(1024, min(old + 1, 65535 - 256))
+            number = next((n for n in range(low, low + 256) if free(n)), None)
+            if number is None:
+                raise ValueError(f"No available local {label} port near {old}.")
+            item[key] = number
+            changes.append((label, old, number))
+        reserved.update((protocol, number) for protocol in protocols)
+    return changes
+
+
+def iran_sync_link(cfg):
+    scalable = cfg["engine"] in ("brokennode", "dagger", "backhaul", "ctunnel", "paqet")
+    if scalable:
+        remap = Confirm.ask("Assign a free internal port if a local port is already in use?", default=False)
+        for kind, old, new in allocate_local_tunnel_ports(cfg, remap=remap):
+            console.print(Text(f"{kind} port {old} → {new}. The sync link uses the assigned port.", style=ACCENT))
+    return encode_link("kerov", cfg)
+
+
+
 def _iran_engine_flow(dir_choice: str, name: str, iran_ip: str):
     if dir_choice == "1":
         _print_cli_options("REVERSE / ENGINE", (
@@ -1768,19 +1841,19 @@ def _iran_engine_flow(dir_choice: str, name: str, iran_ip: str):
         eng_c = Prompt.ask("Select Engine", choices=["1", "2", "3", "4"], default="1")
         if eng_c == "1":
             cfg = wizard_brokennode(name, iran_ip)
-            sync_link = encode_link("kerov", cfg)
+            sync_link = iran_sync_link(cfg)
             svc = deploy_brokennode(cfg, "iran", sync_link)
         elif eng_c == "2":
             cfg = wizard_dagger(name, iran_ip)
-            sync_link = encode_link("kerov", cfg)
+            sync_link = iran_sync_link(cfg)
             svc = deploy_dagger(cfg, "iran", sync_link)
         elif eng_c == "3":
             cfg = wizard_backhaul(name, iran_ip)
-            sync_link = encode_link("kerov", cfg)
+            sync_link = iran_sync_link(cfg)
             svc = deploy_backhaul(cfg, "iran", sync_link)
         else:
             cfg = wizard_ctunnel(name, iran_ip, "", "reverse")
-            sync_link = encode_link("kerov", cfg)
+            sync_link = iran_sync_link(cfg)
             svc = deploy_ctunnel(cfg, "iran", sync_link)
     else:
         _print_cli_options("DIRECT / ENGINE", (
@@ -1798,23 +1871,23 @@ def _iran_engine_flow(dir_choice: str, name: str, iran_ip: str):
                 console.print("[red]Invalid IP address.[/]")
         if eng_c == "1":
             cfg = wizard_paqet(name, iran_ip, foreign_ip)
-            sync_link = encode_link("kerov", cfg)
+            sync_link = iran_sync_link(cfg)
             svc = deploy_paqet(cfg, "iran", sync_link)
         elif eng_c == "2":
             cfg = wizard_gretap(name, iran_ip, foreign_ip)
-            sync_link = encode_link("kerov", cfg)
+            sync_link = iran_sync_link(cfg)
             svc = deploy_gretap_ipsec(cfg, "iran", sync_link)
         elif eng_c == "3":
             cfg = wizard_kerov_udp(name, iran_ip, foreign_ip)
-            sync_link = encode_link("kerov", cfg)
+            sync_link = iran_sync_link(cfg)
             svc = deploy_kerov_udp(cfg, "iran", sync_link)
         elif eng_c == "5":
             cfg = wizard_ctunnel(name, iran_ip, foreign_ip, "direct")
-            sync_link = encode_link("kerov", cfg)
+            sync_link = iran_sync_link(cfg)
             svc = deploy_ctunnel(cfg, "iran", sync_link)
         else:
             cfg = wizard_icmp(name, iran_ip, foreign_ip)
-            sync_link = encode_link("kerov", cfg)
+            sync_link = iran_sync_link(cfg)
             svc = deploy_added_engine(cfg, "iran", sync_link)
     return svc, sync_link
 
@@ -3049,6 +3122,39 @@ def _dial_bench_tun(device, source, target, port, timeout):
         raise
 
 
+def _managed_speed_case(tunnel, cfg):
+    from kerov_balance_auto import CASES
+    case = (cfg.get("engine"), cfg.get("kcp_mode", cfg.get("transport")) if cfg.get("engine") == "paqet"
+            else cfg.get("transport"), cfg.get("direction"))
+    entry_role = {"ctunnel":"iran", "paqet":"client"}.get(tunnel["engine"], "server")
+    return case if case in CASES and tunnel["role"] == entry_role and tunnel["engine"] != "gretap-ipsec" else None
+
+
+def _speed_trial_config(spec, port, key):
+    from kerov_balance_auto import TRIAL_PORTS, route_config
+    if not isinstance(spec, dict) or spec.get("carrier") not in TRIAL_PORTS:
+        raise ValueError("Invalid isolated speed-test carrier port.")
+    return route_config(spec["transport"], f"kb-{key[:12]}-1", spec["iran"], spec["foreign"],
+                        spec["carrier"], spec["bind"], port, None, None, key,
+                        engine=spec["engine"], direction=spec["direction"])
+
+
+def _isolated_speed_trial(tunnel, cfg, port, key):
+    from kerov_balance_auto import TRIAL_PORTS, free_port, has_carrier_port
+    engine, transport, direction = _managed_speed_case(tunnel, cfg)
+    start = secrets.randbelow(len(TRIAL_PORTS))
+    candidates = tuple(TRIAL_PORTS)[start:] + tuple(TRIAL_PORTS)[:start]
+    carrier = next((value for value in candidates if has_carrier_port(value)), None)
+    if carrier is None:
+        raise ValueError("No temporary carrier port available in 49200–49263.")
+    foreign = cfg.get("foreign_ip") or Prompt.ask("Foreign server public IPv4").strip()
+    spec = dict(engine=engine, transport=transport, direction=direction, carrier=carrier,
+                bind=free_port({carrier, port}, guarded=True), iran=_added_ipv4(cfg["iran_ip"]),
+                foreign=_added_ipv4(foreign))
+    _speed_trial_config(spec, port, key)
+    return spec
+
+
 def _managed_bench_path(tunnel, cfg, *, dagger_tun=None):
     engine, role = tunnel["engine"], tunnel["role"]
     if dagger_tun is not None:
@@ -3069,10 +3175,19 @@ def _managed_bench_path(tunnel, cfg, *, dagger_tun=None):
         address = _added_ipv4(cfg.get(f"ct_{peer}_tun") or f"10.77.{int(cfg['ct_index'])}.{1 if peer == 'iran' else 2}")
         echo_port = _added_port({"port": IntPrompt.ask("Unused peer echo TCP port", default=49500)}, "port")
         return address, echo_port, lambda timeout: socket.create_connection((address, echo_port), timeout=timeout)
+    if engine in ("gretap-ipsec", "kerov-udp") and not cfg.get("balance_local"):
+        field = "wg_ip" if engine == "kerov-udp" else "tun_ip"
+        device = ("kwg" if engine == "kerov-udp" else "kgt") + tunnel["name"][:8]
+        side = "iran" if role == "client" else "foreign"
+        peer = "foreign" if side == "iran" else "iran"
+        local, address = _added_ipv4(cfg[f"{side}_{field}"]), _added_ipv4(cfg[f"{peer}_{field}"])
+        echo_port = _added_port({"port": IntPrompt.ask("Unused peer tunnel echo TCP port", default=49500)}, "port")
+        return address, echo_port, lambda timeout: _dial_bench_tun(device, local, address, echo_port, timeout)
     if engine == "ctunnel" and role != "iran":
         raise ValueError("Start the C-Tunnel Layer 4 benchmark on Iran, where the ports are forwarded.")
     _validate_cfg(cfg)
-    mappings = cfg.get("ports", [])
+    from kerov_balance import tunnel_forwards
+    mappings = [row for row in tunnel_forwards(tunnel, cfg) if row["proto"] in ("tcp", "both")]
     if not mappings:
         raise ValueError("Create a TCP mapping to an unused peer port for this benchmark.")
     for number, mapping in enumerate(mappings, 1):
@@ -3086,6 +3201,16 @@ def _managed_bench_path(tunnel, cfg, *, dagger_tun=None):
 
 
 def _serve_managed_benchmark(cfg):
+    if trial := cfg.get("isolated"):
+        from kerov_balance_auto import temporary_route
+        key = _added_secret(cfg["secret"], 64)
+        port = _added_port(cfg, "echo_port")
+        path = _speed_trial_config(trial, port, key)
+        if cfg.get("echo_ip") != "127.0.0.1" or cfg.get("echo_iface"):
+            raise ValueError("The isolated speed test must use peer loopback.")
+        with tempfile.TemporaryDirectory(prefix="kerov-speed-") as directory, temporary_route(path, "foreign", Path(directory)):
+            _serve_managed_benchmark({k:v for k,v in cfg.items() if k != "isolated"})
+        return
     address = ipaddress.IPv4Address(cfg["echo_ip"])
     if address != ipaddress.IPv4Address("127.0.0.1") and not any(address in net for net in PRIVATE_V4_NETWORKS):
         raise ValueError("The managed benchmark echo endpoint must use loopback or private TUN IPv4.")
@@ -3858,9 +3983,19 @@ def _managed_bench_eligible(tunnel):
     engine = tunnel["engine"]
     if engine == "icmp":
         return tunnel["role"] == "client"
-    if engine == "ctunnel":
-        return tunnel["transport"] not in CTUNNEL_L4 or tunnel["role"] == "iran"
-    return engine == "dagger" and tunnel["transport"] == "tun"
+    if engine == "ctunnel" and tunnel["transport"] not in CTUNNEL_L4:
+        return True
+    if engine in ("gretap-ipsec", "kerov-udp") and not is_balance_route(tunnel):
+        return True
+    if engine == "dagger" and tunnel["transport"].split("/", 1)[0] == "tun":
+        return True
+    from kerov_balance import tunnel_forwards
+    try:
+        cfg = decode_link(tunnel["sync_link"], "kerov")
+        return _managed_speed_case(tunnel, cfg) is not None or any(
+            row["proto"] in ("tcp", "both") for row in tunnel_forwards(tunnel, cfg))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, zlib.error):
+        return False
 
 
 def _benchmark_managed_tunnel(measurement=None, *, tunnel_name=None):
@@ -3878,7 +4013,7 @@ def _benchmark_managed_tunnel(measurement=None, *, tunnel_name=None):
 
 def _select_managed_test_tunnel(tunnels):
     if not tunnels:
-        console.print("[yellow]Start a Dagger TUN, ICMP or C-Tunnel instance first.[/]")
+        console.print("[yellow]Start a managed tunnel with a TCP forward, or a supported TUN/SOCKS5 instance, on this server.[/]")
         pause()
         return None
     if options := getattr(console, "benchmark_choices", None):
@@ -3896,31 +4031,54 @@ def _measure_managed_tunnel(tunnel, measurement):
         cfg = decode_link(tunnel["sync_link"], "kerov")
         dagger_tun = None
         transport = tunnel["transport"]
-        if tunnel["engine"] == "dagger":
+        if tunnel["engine"] == "dagger" and cfg["transport"] == "tun":
             doc = json.loads(Path(tunnel["config"]).read_text(encoding="utf-8"))
             dagger_tun = doc["tun"]
             transport = f"tun/{doc['ipx']['profile']}"
-        address, port, dial = _managed_bench_path(tunnel, cfg, dagger_tun=dagger_tun)
+        from kerov_balance import tunnel_forwards
+        from kerov_balance_auto import temporary_route
+        has_mapping = any(row["proto"] in ("tcp", "both") for row in tunnel_forwards(tunnel, cfg))
+        isolated = _managed_speed_case(tunnel, cfg)
+        use_trial = isolated and (
+            not has_mapping or Prompt.ask("Speed test path (isolated carrier or existing TCP forward)",
+                                          choices=["isolated", "existing"], default="isolated") == "isolated")
         key = secrets.token_hex(32)
+        trial = None
+        if use_trial:
+            address, port = "127.0.0.1", _added_port(
+                {"port":IntPrompt.ask("Unused peer echo TCP port", default=49500)}, "port")
+            trial = _isolated_speed_trial(tunnel, cfg, port, key)
+            dial = lambda timeout: socket.create_connection(("127.0.0.1", trial["bind"]), timeout=timeout)
+        else:
+            address, port, dial = _managed_bench_path(tunnel, cfg, dagger_tun=dagger_tun)
         payload = {"kind": "managed", "echo_ip": address, "echo_port": port, "secret": key}
+        if trial is not None:
+            payload["isolated"] = trial
+            console.print(Text(f"Isolated TCP measurement on carrier {trial['carrier']}. Existing user connections stay on their own tunnel."))
         if measurement is not None:
             payload["timed"] = True
         if dagger_tun is not None:
             payload["echo_iface"] = dagger_tun["name"]
         link = encode_link("kerov-test", payload)
         print_copyable_link("MANAGED TUNNEL BENCHMARK", link,
-                            "On the peer select Smart Benchmark → Peer Agent and paste this private link.")
+                            "On the peer select Speed test peer or Smart Benchmark → Peer Agent and paste this private link.")
         if not Confirm.ask("Peer echo ready. Start the measurements?", default=False):
             return
         case = (tunnel["engine"], transport, tunnel["direction"])
         echo_errors = []
-        with BenchmarkBoard(f"MANAGED TEST · {tunnel['name']}", [case]) as board:
+        with ExitStack() as cleanup, BenchmarkBoard(f"MANAGED TEST · {tunnel['name']}", [case]) as board:
+            if trial is not None:
+                directory = cleanup.enter_context(tempfile.TemporaryDirectory(prefix="kerov-speed-"))
+                cleanup.enter_context(temporary_route(_speed_trial_config(trial, port, key), "iran", Path(directory)))
             hooks = dict(on_progress=lambda *event: board.probe(0, *event),
                          on_echo_error=echo_errors.append, on_speed=getattr(board, "speed", None))
-            if measurement is None:
-                metrics = _probe_local_port(port, dial=dial, key=bytes.fromhex(key), **hooks)
+            secret = bytes.fromhex(key)
+            if trial is not None and not _await_benchmark_echo(dial, secret, 25, echo_errors.append):
+                metrics = None
+            elif measurement is None:
+                metrics = _probe_local_port(port, dial=dial, key=secret, **hooks)
             else:
-                metrics = _probe_timed(dial, bytes.fromhex(key), measurement, **hooks)
+                metrics = _probe_timed(dial, secret, measurement, **hooks)
             board.mark(0, _bench_outcome(metrics) if metrics else "NO ECHO", **(metrics or {}))
         if metrics is None:
             console.print("[red]No authenticated echo response from the peer listener.[/]")
@@ -3940,7 +4098,7 @@ def _measure_managed_tunnel(tunnel, measurement):
                 "mode": "managed",
                 "measurement": {"engine": tunnel["engine"], "transport": transport, **metrics},
             })
-    except (ValueError, TypeError, KeyError, OSError) as error:
+    except (ValueError, TypeError, KeyError, OSError, RuntimeError) as error:
         console.print(Text(f"Benchmark failed: {error}", style="red"))
     pause()
 
@@ -4044,7 +4202,7 @@ def benchmark_menu():
         ("1", "Iran Server (Coordinator)", "Create a test link and compare transports"),
         ("2", "Peer Agent", "Join with a kerov-test:// link"),
         ("3", "Benchmark History", "Past rankings and measurements"),
-        ("4", "Benchmark Managed Tunnel", "Test a running Dagger TUN, ICMP or C-Tunnel instance"),
+        ("4", "Speed Test / Managed Tunnel", "Measure upload and download through a running supported tunnel"),
         ("0", "Back to Main Menu", ""),
     ):
         console.print(_menu_cell(*option))
@@ -4055,7 +4213,15 @@ def benchmark_menu():
         _show_bench_history()
         return
     if c == "4":
-        _benchmark_managed_tunnel()
+        tunnels = [item for item in list_tunnels() if _managed_bench_eligible(item)]
+        selected = _select_managed_test_tunnel(tunnels)
+        if selected is not None:
+            mode = Prompt.ask("Speed test mode", choices=["timed", "classic"], default="timed")
+            settings = {"mode": mode}
+            if mode == "timed":
+                settings.update(duration=IntPrompt.ask("Seconds per direction (5–30)", default=10),
+                                streams=IntPrompt.ask("Parallel TCP connections (1–32)", default=4))
+            _measure_managed_tunnel(selected, speed_measurement(settings))
         return
 
     if c == "1":
@@ -5082,9 +5248,9 @@ def uninstall_kerov():
 def load_balancing_menu():
     import kerov_balance
 
-    _print_cli_options("TCP LOAD BALANCING", (
+    _print_cli_options("TCP / UDP LOAD BALANCING", (
         ("1", "View group status", "Latency, sample speed and successful checks"),
-        ("2", "Start balancing", "Select local TCP tunnel forwards"),
+        ("2", "Start balancing", "Select local TCP and UDP forwards"),
         ("3", "Stop balancing", ""),
         ("4", "Start exit probe responder", "Loopback only"),
         ("5", "Stop exit probe responder", ""),
@@ -5094,28 +5260,49 @@ def load_balancing_menu():
         ("9", "Create automatic group", "Test carriers, create both ends, then start balancing"),
         ("10", "Join automatic group", "Paste the private link on the exit server"),
         ("11", "Add an existing tunnel to the live group", "Select a compatible managed transport"),
-        ("12", "Select the path for new connections", "Switch now and keep traffic rotation enabled"),
+        ("12", "Select the path for new connections", "Override the policy for new TCP connections and UDP flows"),
+        ("13", "Return to automatic selection", "Keep the existing strategy and open connections"),
+        ("14", "Show balancing logs", "Recent route changes and service errors"),
+        ("15", "Restart entry group", "Restart its local tunnels and reset the rotation"),
+        ("16", "Restart exit group or responder", "Restart locally registered members and the exit responder"),
     ))
-    action = Prompt.ask("Select", choices=[str(i) for i in range(13)], default="0")
+    action = Prompt.ask("Select", choices=[str(i) for i in range(17)], default="0")
     if action == "0":
         return
     try:
         if action in ("9", "10"):
             from kerov_balance_auto import choose_group, join_group
             (choose_group if action == "9" else join_group)()
+        elif action == "13":
+            kerov_balance.change({"mode":"entry", "action":"automatic"})
+            console.print("Automatic selection restored.")
+        elif action == "14":
+            logs = run_cmd(kerov_balance.journal_arguments())
+            console.print(Text(logs.stdout or logs.stderr or "No balancing logs."))
+        elif action in ("15", "16"):
+            if not Confirm.ask("Restart the group on this server? Active connections may be interrupted.", default=False):
+                return
+            kerov_balance.change({"mode":"entry" if action == "15" else "probe", "action":"restart"})
+            console.print("Local balancing group restarted.")
         elif action == "1":
             view = kerov_balance.overview(include_catalog=False)
             console.print(Text(f"Group: {'running' if view['active'] else 'stopped'} · "
-                               f"Exit probe: {'running' if view['probeActive'] else 'stopped'}"))
+                               f"Exit probe: {'running' if view['probeActive'] else 'stopped'} · "
+                               f"Protocols: {' / '.join(view['protocols']).upper()}"))
             console.print(Text(
                 f"Strategy: {view['appliedStrategy'] or view['policy']['strategy']} · "
                 f"Preferred: {view['preferred'] or '—'} · Rejected connections: {view['rejected']}"
             ))
             if view["active"]:
-                console.print(Text(f"Last connection assigned to: {view.get('lastAssigned') or '—'}"))
-            if view.get("rotationBytes") is not None:
-                console.print(Text(f"Traffic on current rotation path: {view['rotationBytes'] / 1e9:.2f} / "
-                                   f"{view['policy']['rotationGB']} GB"))
+                console.print(Text(f"Last TCP: {view.get('lastAssigned') or '—'} · Last UDP: {view.get('lastUDP') or '—'} · "
+                                   f"Manual path: {view.get('manualPath') or '—'}"))
+            for protocol, size, next_route, pool in (
+                ("TCP", "rotationBytes", "rotationNext", "rotationPool"),
+                ("UDP", "udpRotationBytes", "udpRotationNext", "udpRotationPool"),
+            ):
+                if view.get(size) is not None and protocol.lower() in view["protocols"]:
+                    console.print(Text(f"{protocol} turn: {view[size] / 1e9:.2f} / {view['policy']['rotationGB']} GB · "
+                                       f"Next: {view.get(next_route) or '—'} · Pool: {', '.join(view[pool]) or '—'}"))
             if view["active"] and view.get("destinationPort"):
                 seen = [row.get("destinationReady") for row in view["routes"] if row.get("healthy")]
                 state = "reachable" if True in seen else "waiting for service" if False in seen else "checking"
@@ -5127,7 +5314,9 @@ def load_balancing_menu():
                     f"{route['name']}{' · ' + profile if profile else ''} · {status} · "
                     f"{route['latency']} ms · {route['speed']} Mbps · "
                     f"{route['success']}% · score {route.get('score', '—')} · "
-                    f"{route['active']} active · {route['total']} total assigned"
+                    f"TCP {route['active']}/{route['total']} active/assigned · "
+                    f"UDP {route.get('udpActive',0)}/{route.get('udpTotal',0)} active/assigned "
+                    f"({route.get('udpReason', '—')})"
                 ))
         elif action == "6":
             console.print(Text(secrets.token_hex(32)))
@@ -5156,8 +5345,8 @@ def load_balancing_menu():
             if not view["active"]:
                 raise ValueError("Start a balancing group first.")
             rows = (view["compatibleMembers"] if action == "11" else
-                    [r for r in view["routes"] if r["healthy"] and not r["draining"]
-                     and (not view.get("destinationPort") or r.get("destinationReady") is True)])
+                    [r for r in view["routes"] if not r["draining"] and
+                     (r.get("udpHealthy") or r["healthy"] and (not view.get("destinationPort") or r.get("destinationReady") is True))])
             if not rows:
                 raise ValueError("No compatible path is available.")
             for index, row in enumerate(rows, 1):
@@ -5187,6 +5376,7 @@ def _balance_policy_prompt(previous):
         "strategy": Prompt.ask("Policy (balanced, best, or rotation)",
                                choices=["balanced", "best", "rotation"], default=previous["strategy"]),
         "rotationGB": IntPrompt.ask("Rotate after traffic in GB", default=previous["rotationGB"]),
+        "rotationSeconds": IntPrompt.ask("Maximum seconds before rotation (0 = off)", default=previous.get("rotationSeconds",0)),
         "checkInterval": IntPrompt.ask("Health check interval (seconds)", default=previous["checkInterval"]),
         "speedInterval": IntPrompt.ask("Speed sample interval (seconds)", default=previous["speedInterval"]),
         "switchMargin": IntPrompt.ask("Best Path improvement margin (%)", default=previous["switchMargin"]),
@@ -5195,27 +5385,39 @@ def _balance_policy_prompt(previous):
 
 
 def _start_balancing_group(balance):
-    options = balance.catalog()
+    options, skipped = balance.scan_catalog()
     if len(options) < 2:
-        raise ValueError("Set up at least two supported tunnels with TCP port mappings on this server.")
-    for i, row in enumerate(options, 1):
-        maps = ", ".join(f"{m['bind']} → {m['target']}" for m in row["ports"])
-        console.print(Text(f"{i}. {row['name']} · {row['engine']}/{row['transport']} · {maps}"))
-    picks = Prompt.ask("Select tunnel numbers separated by commas").split(",")
+        for row in skipped:
+            reason = "forward lives on the entry server" if row["reason"] == "remote" else "no local service forward configured"
+            console.print(Text(f"{row['name']} · {reason}", style=MUTED))
+        raise ValueError("Set up at least two managed tunnels with local TCP or UDP port forwards on the entry server.")
+    mode = Prompt.ask("Public traffic protocol", choices=["auto", "tcp", "udp", "both"], default="auto")
+    choices = [(row["name"], f"{row['name']} · {row['engine']}/{row['transport']}",
+                ", ".join(f"{m['proto'].upper()} {m['bind']} → {m['target']}" for m in row["ports"])) for row in options]
+    selection = choose_many("Select tunnels", choices, minimum=2, maximum=min(len(options), balance.MAX_ROUTES))
     routes = []
-    for pick in picks:
-        index = int(pick.strip())
-        if not 1 <= index <= len(options):
-            raise ValueError("Select tunnel numbers from the list.")
-        routes.append({"name": options[index - 1]["name"],
-                       "traffic": IntPrompt.ask(f"User traffic mapping for {options[index - 1]['name']}"),
-                       "probe": IntPrompt.ask(f"Probe mapping for {options[index - 1]['name']}")})
+    for name in selection:
+        row = next(row for row in options if row["name"] == name)
+        mappings = row["ports"]
+        for index, mapping in enumerate(mappings, 1):
+            console.print(Text(f"{index}. {mapping['proto'].upper()} {mapping['bind']} → {mapping['target']}"))
+        number = Prompt.ask(f"Traffic mapping for {name}", choices=[str(i) for i in range(1,len(mappings)+1)], default="1")
+        mapping = mappings[int(number)-1]
+        probe = IntPrompt.ask(f"Optional probe mapping for {name} (0 = local listener only)", default=0)
+        routes.append(dict(name=name, traffic=mapping["bind"], protocol=mapping["proto"], probe=probe))
     policy = _balance_policy_prompt(balance.DEFAULT_POLICY)
-    balance.change({"mode": "entry", "action": "start", "routes": routes, "policy": policy,
-                    "address": Prompt.ask("Public IPv4 bind address", default="0.0.0.0"),
-                    "port": IntPrompt.ask("Public TCP port", default=2053),
-                    "key": Prompt.ask("Shared probe key", password=True)})
-    console.print("Load balancing started. View group status to see the preflight results.")
+    request = {"mode":"entry", "action":"start", "routes":routes, "policy":policy, "protocol":mode,
+               "address":Prompt.ask("Public IPv4 bind address", default="0.0.0.0"),
+               "port":IntPrompt.ask("Shared public port", default=2053),
+               "key":Prompt.ask("Shared probe key", password=True) if any(row["probe"] for row in routes) else ""}
+    result = balance.preview(request)
+    for row in result["routes"]:
+        console.print(Text(f"{row['name']} · TCP {row['reason']} · UDP {row['udpReason']}"))
+    failed = sorted(set(result["protocols"]) - set(result["readyProtocols"]))
+    if failed:
+        raise ValueError(f"No route passed its preflight check for: {', '.join(failed).upper()}.")
+    balance.change(request)
+    console.print("Load balancing started. View group status to see the live routes.")
 
 
 def update_menu():
@@ -5377,14 +5579,18 @@ def main():
             raw = Prompt.ask(f" [bold {ACCENT}]❯[/]", default="", show_default=False).strip().lower()
         except EOFError:
             break
-        if raw.isdigit():
+        if raw.isdecimal() and len(raw.lstrip("0")) <= 2 and len(raw) <= 16:
             raw = str(int(raw))
         choice = key_map.get(raw)
         if choice == "0":
             console.print(Text("\n  ◆ Goodbye.\n", style=ACCENT))
             break
         if choice in actions:
-            actions[choice]()
+            try:
+                actions[choice]()
+            except (ValueError, EOFError, OSError, RuntimeError, subprocess.SubprocessError) as error:
+                console.print(Text(str(error) or "The operation ended before it could finish.", style=BAD_C))
+                pause()
 
 
 if __name__ == "__main__":

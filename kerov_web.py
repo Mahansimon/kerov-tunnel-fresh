@@ -442,7 +442,7 @@ class Monitor:
                     kind = "tcp" if source.startswith("tcp:") else "service" if source.startswith("service:") else "interface"
                     row.update(device=source if kind == "interface" else "", throughput=throughput,
                                trafficSource=kind if source else "", peer=peer_address(item),
-                               speedTest=kerov._managed_bench_eligible(row),
+                               speedTest=kerov._managed_bench_eligible(item),
                                traffic=self.traffic.track(row["name"], source, counters,
                                                           previously_seen, stamp))
                     tunnel_rows.append(row)
@@ -645,9 +645,9 @@ class Panel(ThreadingHTTPServer):
     def change_password(self, address, session, payload):
         current = payload.get("currentPassword")
         new = payload.get("newPassword")
-        if (not isinstance(new, str) or not 12 <= len(new) <= 128 or not new.strip()
+        if (not isinstance(new, str) or not 5 <= len(new) <= 128 or not new.strip()
                 or any(ord(char) < 32 or 127 <= ord(char) < 160 for char in new)):
-            raise APIError(400, "Use a new password between 12 and 128 characters.")
+            raise APIError(400, "Use a new password between 5 and 128 characters.")
         if payload.get("confirmation") != new:
             raise APIError(400, "The new passwords do not match.")
         settings = self.verify_password(address, current, "The current password is incorrect.", 400)
@@ -973,6 +973,9 @@ class Handler(BaseHTTPRequestHandler):
             elif write:
                 raise APIError(404, "Unknown load balancing route.")
             return kerov_balance.overview(include_catalog=path == "/api/balance")
+        if not write and path == "/api/balance/logs":
+            from kerov_balance import journal_arguments
+            return {"logs": command(*journal_arguments(), timeout=8)[-24000:]}
         if not write and path == "/api/snapshot":
             return self.server.monitor.snapshot()
         if not write and path == "/api/history":
