@@ -222,7 +222,9 @@ def deploy(data):
         raise ValueError("Unsupported engine or direction.")
     if role == "foreign" and not cfg.get("foreign_ip") and engine not in kerov.ADDED_ENGINES:
         cfg["foreign_ip"] = kerov.get_public_ip()
-    if role == "iran" and data.get("remapPorts") is True and engine in ("brokennode","dagger","backhaul","ctunnel","paqet"):
+    if role == "iran" and data.get("balanceMember") is True:
+        kerov.prepare_balancing_member(cfg)
+    elif role == "iran" and data.get("remapPorts") is True and engine in ("brokennode","dagger","backhaul","ctunnel","paqet"):
         for kind, old, new in kerov.allocate_local_tunnel_ports(cfg, remap=True):
             kerov.console.print(f"{kind} port {old} → {new}. The sync link uses the assigned port.")
     link = kerov.encode_link("kerov", cfg)

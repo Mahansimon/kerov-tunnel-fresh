@@ -666,6 +666,9 @@ def _brokennode_config(cfg, side):
 
 
 def deploy_brokennode(cfg: dict, side: str, sync_link: str = "", *, checked=False, service_lines=()):
+    if side == "iran" and cfg.get("group_member"):
+        from kerov_balance_auto import service_firewall
+        service_lines = (*service_lines, *service_firewall(cfg, side))
     name, tr = cfg["name"], cfg["transport"]
     role, doc = _brokennode_config(cfg, side)
     direction = cfg.get("direction", "reverse")
@@ -699,7 +702,7 @@ def _dagger_config(cfg, side, *, tun_addresses=None, cert_directory=None):
     tr = cfg["transport"]
     actual_tr = "quantum" if tr == "quantum-gaming" else tr
 
-    mapping_host = "127.0.0.1" if cfg.get("balance_local") is True else "0.0.0.0"
+    mapping_host = "127.0.0.1" if (cfg.get("balance_local") or cfg.get("group_member")) else "0.0.0.0"
     maps = [
         {"type": protocol, "bind": f"{mapping_host}:{p['bind']}", "target": f"127.0.0.1:{p['target']}"}
         for p in cfg["ports"]
@@ -957,6 +960,9 @@ def _backhaul_config(cfg, side, *, tls_directory=None):
 
 
 def deploy_backhaul(cfg: dict, side: str, sync_link: str = "", *, checked=False, service_lines=()):
+    if side == "iran" and cfg.get("group_member"):
+        from kerov_balance_auto import service_firewall
+        service_lines = (*service_lines, *service_firewall(cfg, side))
     name, tr = cfg["name"], cfg["transport"]
     extra = cfg.get("extra", {})
     is_tun = tr == "tun"
@@ -1015,7 +1021,7 @@ def _paqet_config(cfg, side):
             fwds = []
             for p in cfg["ports"]:
                 for pr in (["tcp", "udp"] if p["proto"] == "both" else [p["proto"]]):
-                    host = "127.0.0.1" if cfg.get("balance_local") is True else "0.0.0.0"
+                    host = "127.0.0.1" if (cfg.get("balance_local") or cfg.get("group_member")) else "0.0.0.0"
                     fwds.append({"listen": f"{host}:{p['bind']}", "target": f"127.0.0.1:{p['target']}", "protocol": pr})
             doc["forward"] = fwds
     return role, doc
@@ -1566,6 +1572,10 @@ def _ctunnel_payload(cfg, side):
                 ports=[f"{p['bind']}={p['target']}" for p in forwards] if side == "iran" else [])
 
 
+def _ctunnel_forward_dropin(native_name):
+    return SYSTEMD_DIR / f"ctunnel-engine@{native_name}.service.d" / "60-kerov-group-forward.conf"
+
+
 def _remove_ctunnel_native(native_name):
     if not re.fullmatch(r"(?:ir|kh)-k[a-f0-9]{6}", native_name):
         raise ValueError("Invalid Kerov C-Tunnel instance.")
@@ -1583,6 +1593,10 @@ def _remove_ctunnel_native(native_name):
         state["tunnels"] = [row for row in entries if row.get("name") != native_name]
         _write_private_json(CTUNNEL_STATE / "state.json", state)
     env_path.unlink(missing_ok=True)
+    dropin = _ctunnel_forward_dropin(native_name)
+    if dropin.exists():
+        dropin.unlink()
+        run_cmd(["systemctl", "daemon-reload"])
 
 
 def _write_private_json(path, data):
@@ -1611,12 +1625,29 @@ def deploy_ctunnel(cfg, side, link, *, update=False):
         if not update and (meta_path.exists() or config_path.exists()
                 or any(row.get("name") == native_name for row in (_ctunnel_state().get("tunnels") or []))):
             raise ValueError("Choose a new C-Tunnel instance name.")
-        raw = base64.urlsafe_b64encode(json.dumps(native, separators=(",", ":")).encode()).decode().rstrip("=")
-        result = run_cmd([BINS["ctunnel"], "apply-link", "ctunnel://" + raw])
-        if result.returncode:
+        dropin = _ctunnel_forward_dropin(native_name)
+        created_filter = False
+        try:
+            if side == "iran" and cfg.get("group_member") and not dropin.exists():
+                from kerov_balance_auto import service_firewall
+                if cfg["transport"] not in CTUNNEL_L4:
+                    raise ValueError("Group forwarding is only supported for C-Tunnel Layer 4.")
+                lines = service_firewall(cfg, side)
+                dropin.parent.mkdir(parents=True, exist_ok=True)
+                _write_private(dropin, "[Service]\n" + "\n".join(lines))
+                created_filter = True
+                run_cmd(["systemctl", "daemon-reload"], check=True)
+            raw = base64.urlsafe_b64encode(json.dumps(native, separators=(",", ":")).encode()).decode().rstrip("=")
+            result = run_cmd([BINS["ctunnel"], "apply-link", "ctunnel://" + raw])
+            if result.returncode:
+                raise RuntimeError(result.stderr.strip() or "C-Tunnel could not apply the configuration.")
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
             if not update and any(row.get("name") == native_name for row in (_ctunnel_state().get("tunnels") or [])):
                 _remove_ctunnel_native(native_name)
-            raise RuntimeError(result.stderr.strip() or "C-Tunnel could not apply the configuration.")
+            if created_filter and dropin.exists():
+                dropin.unlink()
+                run_cmd(["systemctl", "daemon-reload"])
+            raise
         if (SYSTEMD_DIR / "ctunnel-agent.service").is_file():
             agent = run_cmd(["systemctl", "enable", "--now", "ctunnel-agent.service"])
             if agent.returncode:
@@ -1774,7 +1805,7 @@ def create_tunnel_menu():
     pause()
 
 
-def allocate_local_tunnel_ports(cfg, *, remap=False):
+def allocate_local_tunnel_ports(cfg, *, remap=False, reserved_ports=()):
     """Reserve separate socket ports for a new entry-side instance."""
     import kerov_balance as balance
 
@@ -1795,6 +1826,7 @@ def allocate_local_tunnel_ports(cfg, *, remap=False):
         slots.extend((m, "bind", balance.mapping_protocols(m), "forward") for m in cfg["ports"])
     reserved = {(protocol, mapping["bind"]) for row in balance.catalog() if row["name"] != cfg.get("name")
                 for mapping in row["ports"] for protocol in balance.mapping_protocols(mapping)}
+    reserved.update((protocol, number) for number in reserved_ports for protocol in ("tcp", "udp"))
     for metadata in META_DIR.glob("*.json"):
         try:
             tunnel = json.loads(metadata.read_text())
@@ -1835,7 +1867,22 @@ def allocate_local_tunnel_ports(cfg, *, remap=False):
     return changes
 
 
+def prepare_balancing_member(cfg):
+    from kerov_balance import prepare_member
+    planned = prepare_member(cfg)
+    console.print(Text(f"Public port {planned['public']} → local forward {planned['traffic']} → exit {planned['target']}.",
+                       style=ACCENT))
+    if planned["probe"]:
+        console.print(Text(f"Dedicated local health forward: {planned['probe']}.", style=ACCENT))
+    console.print("Apply the sync link on the exit, then add this member to the running group.")
+
+
 def iran_sync_link(cfg):
+    import kerov_balance as balance
+    if balance.supports_member(cfg) and balance.running("entry") and Confirm.ask(
+            "Prepare this tunnel for the running load-balancing group?", default=False):
+        prepare_balancing_member(cfg)
+        return encode_link("kerov", cfg)
     scalable = cfg["engine"] in ("brokennode", "dagger", "backhaul", "ctunnel", "paqet")
     if scalable:
         remap = Confirm.ask("Assign a free internal port if a local port is already in use?", default=False)

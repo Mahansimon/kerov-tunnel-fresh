@@ -273,6 +273,46 @@ def member_targets(members, options):
     return {key: pins.get(anchor.get(key)) for key in ("traffic", "probe")}
 
 
+def supports_member(cfg):
+    import kerov
+    engine, method = cfg["engine"], cfg["transport"]
+    if engine == "ctunnel":
+        return method in kerov.CTUNNEL_L4
+    if engine in ("dagger", "brokennode", "backhaul"):
+        return cfg["direction"] == "reverse" and method not in ("tun", "spoof")
+    return engine == "paqet" and cfg["direction"] == "direct"
+
+
+def prepare_member(cfg):
+    """Plan a standalone tunnel against the active group's real destination."""
+    import kerov
+    if not supports_member(cfg):
+        raise ValueError("Select a supported local port-forwarding transport for this group.")
+    entry = settings("entry")
+    if not running("entry") or len(entry.get("routes", [])) >= MAX_ROUTES:
+        raise ValueError("Start a balancing group with an available member slot first.")
+    targets = member_targets(entry["routes"], catalog())
+    if not targets.get("traffic"):
+        raise ValueError("The group has no identifiable destination forward.")
+    protocols = set(entry.get("protocols", ["tcp"]))
+    engine, method = cfg["engine"], cfg["transport"]
+    if engine == "backhaul":
+        if method != "tcp":
+            protocols.discard("udp")
+        else:
+            cfg.setdefault("extra", {})["accept_udp"] = "udp" in protocols
+    if not protocols:
+        raise ValueError("This transport cannot serve the active group's public protocol.")
+    protocol = "both" if engine == "ctunnel" or len(protocols) == 2 else next(iter(protocols))
+    public = port(entry["port"])
+    cfg["ports"] = [dict(bind=public, target=port(targets[label]), proto=protocol)
+                    for label in ("traffic", "probe") if targets.get(label)]
+    kerov.allocate_local_tunnel_ports(cfg, remap=True, reserved_ports=(public,))
+    cfg["group_member"] = True
+    return {"public":public, "traffic":cfg["ports"][0]["bind"], "target":targets["traffic"],
+            "probe":cfg["ports"][1]["bind"] if len(cfg["ports"]) > 1 else None}
+
+
 def compatible_members(config, options):
     members = config.get("routes", [])
     targets = member_targets(members, options)
@@ -288,11 +328,18 @@ def compatible_members(config, options):
                 continue
             probes = [None] if not targets.get("probe") else [
                 p["bind"] for p in tunnel["ports"] if p["target"] == targets["probe"]]
+            public_protocols = set(config.get("protocols") or ("tcp",))
+            available = set(mapping_protocols(traffic)) & public_protocols
+            if not available:
+                continue
+            protocol = "both" if len(available) == 2 else next(iter(available))
             for probe in probes:
-                pick = dict(name=tunnel["name"], traffic=traffic["bind"], probe=probe, protocol=traffic.get("proto", "tcp"))
+                pick = dict(name=tunnel["name"], traffic=traffic["bind"], probe=probe, protocol=protocol)
                 try:
-                    validate_entry({**config, "routes": [*members, pick]}, config["key"], options=options)
+                    candidate = validate_entry({**config, "routes": [*members, pick]}, config["key"], options=options)
                 except ValueError:
+                    continue
+                if set(candidate["protocols"]) != public_protocols:
                     continue
                 choices.append({**pick, "engine":tunnel["engine"], "transport":tunnel["transport"]})
                 break
