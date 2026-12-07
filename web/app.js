@@ -1843,7 +1843,11 @@ function renderSettings() {
   renderCreationSummary();
 }
 function portSection(settings) {
-  const rows = state.create.draft.ports;
+  const draft = state.create.draft;
+  const rows = draft.ports;
+  if (draft.balanceMember) {
+    return formCard(t("balCreateMember"),make("p",{},t("balMemberPorts")));
+  }
   const nextRow = () => ({bind:"",target:"",proto:settings.protocols.at(-1)});
   return formCard(t("forward"),make("p",{className:"muted"},t(settings.default443 ? "defaultForward" : "noForward")),
     ...rows.map((row,index) => make("div",{className:"port-row"},
@@ -1897,6 +1901,7 @@ async function submitCreation(event) {
   const c = state.create;
   if ((state.job && !state.job.finished) || c.submitting || (c.role === "iran" && (!c.schema || c.loading))) return;
   const data = creationData();
+  if (data.balanceMember === true && data.role === "iran") data.ports = [];
   data.link = data.link.replace(/\s+/g,"");
   if (data.role === "iran") data.values = Object.fromEntries(c.schema.fields.map(field => [field.id,workingValue(field)]));
   c.submitting = true;
@@ -1947,6 +1952,8 @@ function newCreation() {
 }
 
 Object.assign(translations, {
+  balCreateMember:["Create member tunnel","ساخت تونل برای گروه فعال"],
+  balMemberPorts:["Kerov will choose free internal ports and use the group's existing public port and destination. Apply the link on the exit and then add the member.","Kerov پورت‌های داخلی آزاد را انتخاب می‌کند و از همان پورت عمومی و مقصد گروه استفاده می‌کند. لینک را در خروجی وارد کنید و سپس عضو را اضافه کنید."],
   settings:["Settings","تنظیمات"],
   settingsDesc:["Manage the administrator password for this panel.","رمز ورود مدیر پنل را تغییر دهید."],
   changePassword:["Change password","تغییر رمز ورود"],
@@ -2417,6 +2424,11 @@ $("balance-back").addEventListener("click",() => {
   balanceWizardBusy = false;
   setText("balance-wizard-error","");
   renderBalanceWizard();
+});
+$("balance-create-member").addEventListener("click",() => {
+  state.create = newCreation();
+  state.create.draft.balanceMember = true;
+  navigate("create");
 });
 $("balance-automatic").addEventListener("click",event =>
   changeBalance({mode:"entry",action:"automatic"},event.currentTarget));
