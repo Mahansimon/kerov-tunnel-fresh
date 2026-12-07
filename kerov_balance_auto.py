@@ -5,6 +5,7 @@ import hmac
 import ipaddress
 import json
 import os
+import platform
 from pathlib import Path
 import re
 import secrets
@@ -37,7 +38,7 @@ CASES = [(engine, transport, CASE_DIRECTIONS[engine])
 CASES += [("ctunnel", transport, "direct") for transport in kerov.CTUNNEL_L4]
 UNIT_PREFIXES = {"dagger":("dc", "json"), "backhaul":("bh", "toml"),
                  "brokennode":("bn", "json"), "paqet":("pq", "yaml"), "ctunnel":("ct", "env"), gre.ENGINE:("l2", "json")}
-PROTOCOL_VERSION = 7
+PROTOCOL_VERSION = 8
 AUTO_PATHS = 5
 PORT_LIMIT = 65535
 LINK = "kerov-balance"
@@ -173,12 +174,20 @@ def free_port(reserved, host=LOCAL, *, guarded=False):
 UDP_ENGINES = {"dagger", "brokennode", "paqet", "ctunnel"}
 
 
+def supports_udp(engine, carrier):
+    return engine in UDP_ENGINES or (engine, carrier) == ("backhaul", "tcp")
+
+
+def trial_protocol(engine, carrier, requested):
+    return requested if requested == "tcp" or supports_udp(engine, carrier) else "tcp"
+
+
 def route_config(carrier, name, entry, exit_ip, carrier_port, traffic, target, probe, echo, key, *,
                  engine="dagger", direction=None, protocol="tcp"):
     direction = direction or CASE_DIRECTIONS.get(engine)
     if (engine, carrier, direction) not in CASES or not isinstance(name, str) or not re.fullmatch(r"kb-[a-f0-9]{12}-[1-9][0-9]?", name):
         raise ValueError("Unknown carrier or invalid group route name.")
-    if protocol not in ("tcp", "udp", "both") or (protocol != "tcp" and engine not in UDP_ENGINES):
+    if protocol not in ("tcp", "udp", "both") or (protocol != "tcp" and not supports_udp(engine, carrier)):
         raise ValueError("This carrier does not expose a supported UDP forward.")
     key = kerov._added_secret(key, 64)
     ports = [dict(bind=balance.port(traffic), target=balance.port(target), proto=protocol)]
@@ -195,7 +204,7 @@ def route_config(carrier, name, entry, exit_ip, carrier_port, traffic, target, p
     if engine in ("brokennode", "backhaul"):
         cfg.update(token=key[:24], preset=(10, "fast", 10, 3))
     if engine == "backhaul":
-        cfg["extra"].update(connection_pool=4)
+        cfg["extra"].update(connection_pool=4, accept_udp=protocol in ("udp", "both"))
     if engine == "paqet":
         cfg.update(key=key, kcp_mode=carrier, conn=4)
     if any(p["bind"] == cfg.get("tunnel_port") for p in ports) or len({p["bind"] for p in ports}) != len(ports):
@@ -203,13 +212,36 @@ def route_config(carrier, name, entry, exit_ip, carrier_port, traffic, target, p
     return kerov._validate_cfg(cfg)
 
 
-def core_inventory():
-    return {engine for engine in ENGINE_TRANSPORTS
-            if (gre.available() if engine == gre.ENGINE else os.access(core_binary(engine), os.X_OK))}
-
-
 def core_binary(engine):
-    return kerov.BINS["ctunnel-engine" if engine == "ctunnel" else engine]
+    return kerov.core_executable("ctunnel-engine" if engine == "ctunnel" else engine)
+
+
+def core_problem(engine):
+    if engine == gre.ENGINE:
+        return "" if gre.available() else "StrongSwan VICI, iproute2 and iptables are required."
+    path = Path(core_binary(engine))
+    machine = platform.machine().lower()
+    try:
+        if not path.is_file():
+            if engine in ("backhaul", "brokennode") and machine in ("aarch64", "arm64"):
+                return "The bundled core is amd64. Install a compatible arm64 executable on this server."
+            return f"Core executable is missing at {path}."
+        if not os.access(path, os.X_OK):
+            return f"Core exists but is not executable at {path}."
+        with path.open("rb") as binary:
+            header = binary.read(20)
+        expected = {"x86_64":62,"amd64":62,"aarch64":183,"arm64":183,"armv7l":40}.get(machine)
+        if expected and len(header) >= 20 and header.startswith(b"\x7fELF") and header[5] in (1, 2):
+            byteorder = "little" if header[5] == 1 else "big"
+            if int.from_bytes(header[18:20], byteorder) != expected:
+                return f"Core executable architecture does not match server {machine}."
+    except OSError as error:
+        return f"Could not inspect core: {error.strerror or type(error).__name__}."
+    return ""
+
+
+def core_inventory():
+    return {engine for engine in ENGINE_TRANSPORTS if not core_problem(engine)}
 
 
 def check_core():
@@ -398,29 +430,44 @@ def udp_trial_echo(port, key):
             worker.join(1)
 
 
+def udp_echo_sample(sock, key, deadline):
+    started = time.monotonic()
+    marker = balance.UDP_PROBE + secrets.token_bytes(16)
+    expected = balance.signature(key, b"R" + marker)
+    try:
+        sock.send(marker + balance.signature(key, b"Q" + marker))
+        while (remaining := deadline - time.monotonic()) > 0:
+            sock.settimeout(remaining)
+            if hmac.compare_digest(sock.recv(64), expected):
+                return (time.monotonic() - started) * 1000
+    except OSError:
+        pass
+    return None
+
+
 def udp_trial(port, key, timeout=8):
+    import statistics
     samples = []
-    deadline = time.monotonic() + timeout
+    attempts = 0
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
         sock.connect((LOCAL, port))
+        warming = time.monotonic() + min(3, timeout / 2)
+        while time.monotonic() < warming:
+            if udp_echo_sample(sock, key, min(warming, time.monotonic() + 0.4)) is not None:
+                break
+            time.sleep(.06)
+        deadline = time.monotonic() + timeout
         for _ in range(12):
             if time.monotonic() >= deadline:
                 break
-            start = time.monotonic()
-            marker = balance.UDP_PROBE + secrets.token_bytes(16)
-            request = marker + balance.signature(key, b"Q" + marker)
-            try:
-                sock.settimeout(min(.65, max(.01, deadline - start)))
-                sock.send(request)
-                if hmac.compare_digest(sock.recv(64), balance.signature(key, b"R" + marker)):
-                    samples.append((time.monotonic() - start) * 1000)
-            except OSError:
-                time.sleep(.07)
-            time.sleep(.06)
+            attempts += 1
+            rtt = udp_echo_sample(sock, key, min(deadline, time.monotonic() + .6))
+            if rtt is not None:
+                samples.append(rtt)
+            time.sleep(.04)
     if not samples:
         return None
-    import statistics
-    return dict(rtt=statistics.median(samples), loss=100 * (1 - len(samples) / 12),
+    return dict(rtt=statistics.median(samples), loss=100 * (1 - len(samples) / attempts),
                 jitter=statistics.pstdev(samples), authenticated=len(samples))
 
 
@@ -447,14 +494,21 @@ def cached_results(path, manifest):
     try:
         data = json.loads(path.read_text())
         recorded = data["manifest"]
-        if recorded.get("version") == 6 and manifest.get("version") == 7:
-            # Protocol 7 adds native C-Tunnel UDP candidates. Old measurements
-            # remain valid for the same cores, transports and server pair.
-            recorded["version"] = 7
+        legacy_tcp = recorded.get("version") in (6, 7) and manifest.get("version") == 8 and manifest.get("protocol") == "tcp"
+        if legacy_tcp:
+            # Previously measured TCP routes remain valid for the same
+            # cores and pair. Retest UDP groups to include Backhaul TCP/UDP.
+            recorded["version"] = 8
+            recorded["protocol"] = "tcp"
             for side in ("local", "remote"):
-                if recorded[side].get(gre.ENGINE) == 6:
-                    recorded[side][gre.ENGINE] = 7
+                if recorded[side].get(gre.ENGINE) in (6, 7):
+                    recorded[side][gre.ENGINE] = 8
         if recorded != manifest or not isinstance(data["rows"], list):
+            return []
+        if legacy_tcp and any(
+                isinstance(row, dict) and row.get("display_status") == "SKIPPED"
+                and row.get("engine") in ("brokennode", "backhaul")
+                for row in data["rows"]):
             return []
         return [row for row in data["rows"] if isinstance(row, dict)
                 and (row.get("engine"), row.get("transport"), row.get("direction")) in CASES
@@ -469,7 +523,7 @@ def trial_measure(conn, path, index, engine, carrier, direction, name, entry, pe
          carrier_port=carrier_port, bind=bind, key=key, protocol=protocol)
     remote = expect(conn, "trial-ready")
     if remote.get("ready") is not True:
-        return "START FAIL", None, str(remote.get("reason", ""))[:240]
+        return ("PORT BUSY" if remote.get("portBusy") else "START FAIL"), None, str(remote.get("reason", ""))[:240]
 
     cfg = route_config(carrier, name, entry, peer, carrier_port, bind, remote["echo"], None, None, key,
                        engine=engine, direction=direction, protocol=protocol)
@@ -541,7 +595,11 @@ def rank(row):
     if row.get("udp") and not row["mbps"]:
         return (1 - row["loss"] / 100) ** 3 / (1 + row["rtt"] / 50)
     speed = min(row["mbps"], row["ul_mbps"])
-    return (1 - row["loss"] / 100) ** 3 * (1 + math.log1p(speed)) / (1 + (row["rtt"] + row["jitter"]) / 50)
+    score = (1 - row["loss"] / 100) ** 3 * (1 + math.log1p(speed)) / (1 + (row["rtt"] + row["jitter"]) / 50)
+    udp = row.get("udp")
+    if udp:
+        score *= (1 - udp["loss"] / 100) ** 3 / (1 + (udp["rtt"] + udp["jitter"]) / 50)
+    return score
 
 
 def remove_route(cfg):
@@ -621,7 +679,7 @@ def usable_row(row, protocol):
 def choose_members(rows, protocol="tcp"):
     replying = [row for row in rows if usable_row(row, protocol)]
     if len(replying) < 2:
-        raise ValueError("Fewer than two paths completed both directions. No balancing group was created.")
+        raise ValueError(f"Fewer than two paths passed the {protocol.upper()} tests. Review the reasons next to each result.")
     modes = [("auto","Automatic · best five","Choose the top five paths that passed in both directions"),
              ("manual","Manual · choose paths","Select two to eight responding paths")]
     kerov._print_cli_options("BALANCING · SELECT PATHS", modes)
@@ -665,6 +723,75 @@ def select_destination(conn, inbound, probe_key):
         raise ValueError(f"Exit probe setup failed: {error}") from error
 
 
+def trial_port_order(cursor):
+    ports = tuple(TRIAL_PORTS)
+    offset = cursor % len(ports)
+    return ports[offset:] + ports[:offset]
+
+
+def try_carriers(conn, path, index, engine, carrier, direction, name, entry, peer, protocol, board, remote_ports):
+    listening_here = direction == "reverse"
+    port_list = trial_port_order(index)
+    if engine == gre.ENGINE:
+        port_list = (TRIAL_PORTS.start,)
+    last_note = ""
+    for carrier_port in port_list:
+        if engine != gre.ENGINE:
+            if listening_here and not has_carrier_port(carrier_port):
+                continue
+            if not listening_here and carrier_port not in remote_ports:
+                continue
+        try:
+            bind = free_port({*TRIAL_PORTS, 7777}, guarded=True)
+        except (OSError, ValueError):
+            return "START FAIL", None, "Could not reserve a temporary local forwarding port."
+        board.mark(index, "SETUP")
+        status, metrics, note = trial_measure(conn, path, index, engine, carrier, direction, name,
+                                              entry, peer, carrier_port, bind, secrets.token_hex(32), board, protocol)
+        if status != "PORT BUSY":
+            return status, metrics, note
+        last_note = note
+    side = "entry" if listening_here else "exit"
+    return "SKIPPED", None, last_note or f"No trial carrier port is available on {side} in 49200–49263."
+
+
+def run_trial_matrix(conn, path, entry, peer, group, protocol, local, exit_engines, info):
+    rows = []
+    send(conn, action="trial-ports")
+    reported_ports = expect(conn, "trial-ports").get("available")
+    if not isinstance(reported_ports, list) or not all(type(value) is int for value in reported_ports):
+        raise ValueError("Invalid trial port list from the exit server.")
+    remote_ports = set(reported_ports) & set(TRIAL_PORTS)
+    with kerov.BenchmarkBoard("LOAD BALANCING · TESTING ROUTES", CASES) as board:
+        for index, (engine, carrier, direction) in enumerate(CASES):
+            name = f"kb-{group}-{index + 1}"
+            if engine not in local or engine not in exit_engines:
+                details = []
+                if engine not in local:
+                    details.append(f"Entry: {core_problem(engine) or 'core unavailable'}")
+                if engine not in exit_engines:
+                    problems = info.get("problems", {})
+                    reason = problems.get(engine, "core unavailable") if isinstance(problems, dict) else "core unavailable"
+                    details.append(f"Exit: {str(reason)[:160]}")
+                note = "; ".join(details)
+                outcome, metrics = "SKIPPED", None
+            else:
+                measurement = trial_protocol(engine, carrier, protocol)
+                outcome, metrics, note = try_carriers(conn, path, index, engine, carrier, direction,
+                                                      name, entry, peer, measurement, board, remote_ports)
+                if measurement != protocol:
+                    note = "TCP diagnostic; this transport has no supported UDP forward in this group. " + note
+                    if outcome in ("OK", "UNSTABLE"):
+                        outcome = "TCP ONLY"
+            board.mark(index, outcome, reason=note, **(metrics or {}))
+            scores = dict(metrics or {})
+            if metrics:
+                scores["score"] = rank(metrics)
+            rows.append(result_row(engine, carrier, direction, outcome, note.strip(), **scores))
+    rows.sort(key=lambda row: (usable_row(row, protocol), row.get("score", -1)), reverse=True)
+    return rows
+
+
 def choose_group():
     check_core()
     if balance.running("entry"):
@@ -677,60 +804,22 @@ def choose_group():
     with tempfile.TemporaryDirectory(prefix="kerov-balance-") as directory:
         path = Path(directory)
         with coordinator(entry, control_port, path, token, announce_link) as (conn, peer):
-            rows = []
             local = core_inventory()
             info = expect(conn, "cores")
             reported = info.get("engines")
             if not isinstance(reported, list):
                 raise ValueError("Invalid exit core list.")
             exit_engines = {engine for engine in ENGINE_TRANSPORTS if engine in reported}
-            signature_data = dict(version=PROTOCOL_VERSION, local=core_revision(local), remote=info.get("revision"),
+            signature_data = dict(version=PROTOCOL_VERSION, protocol=protocol, local=core_revision(local), remote=info.get("revision"),
                                   cases=[list(case) for case in CASES])
             results_path = cache_path(entry, peer, protocol)
             cached = cached_results(results_path, signature_data)
             have_cache = sum(usable_row(row, protocol) for row in cached) >= 2
-            if have_cache and protocol != "tcp" and "ctunnel" in local & exit_engines and not any(
-                    row["engine"] == "ctunnel" and row["display_status"] != "SKIPPED" for row in cached):
-                kerov.console.print("Choose retest to include the new C-Tunnel UDP routes.")
             if have_cache and kerov.Prompt.ask("Route test source", choices=["saved", "retest"], default="saved") == "saved":
                 rows = cached
                 kerov.console.print("Using saved results for this server pair. New tunnels will still get a short health check.")
             else:
-                reserved = {control_port, 7777}
-                with kerov.BenchmarkBoard("LOAD BALANCING · TESTING ROUTES", CASES) as board:
-                    for index, (engine, carrier, direction) in enumerate(CASES, 1):
-                        name = f"kb-{group}-{index}"
-                        if protocol != "tcp" and engine not in UDP_ENGINES:
-                            reason = "This core is only available for TCP forwards in automatic groups."
-                            board.mark(index-1, "SKIPPED", reason=reason)
-                            rows.append(result_row(engine, carrier, direction, "SKIPPED", reason))
-                            continue
-                        if engine not in local or engine not in exit_engines:
-                            side = "both servers" if engine not in local and engine not in exit_engines else "entry" if engine not in local else "exit"
-                            reason = (f"GRE/IPsec requires StrongSwan VICI, iproute2 and iptables on {side}."
-                                      if engine == gre.ENGINE else f"{engine} core unavailable on {side}.")
-                            board.mark(index-1, "SKIPPED", reason=reason)
-                            rows.append(result_row(engine, carrier, direction, "SKIPPED", reason))
-                            continue
-                        carrier_port = next((p for p in TRIAL_PORTS if p not in reserved
-                                             and (direction == "direct" or has_carrier_port(p))), None)
-                        if carrier_port is None:
-                            reason = "No carrier port available in 49200–49263."
-                            board.mark(index-1, "SKIPPED", reason=reason)
-                            rows.append(result_row(engine, carrier, direction, "SKIPPED", reason))
-                            continue
-                        reserved.add(carrier_port)
-                        bind = free_port(reserved, guarded=True)
-                        trial_key = secrets.token_hex(32)
-                        board.mark(index-1, "SETUP")
-                        outcome, metrics, note = trial_measure(conn, path, index - 1, engine, carrier, direction, name,
-                                                               entry, peer, carrier_port, bind, trial_key, board, protocol)
-                        board.mark(index-1, outcome, reason=note, **(metrics or {}))
-                        scores = dict(metrics or {})
-                        if metrics:
-                            scores["score"] = rank(metrics)
-                        rows.append(result_row(engine, carrier, direction, outcome, note, **scores))
-                rows.sort(key=lambda row: row.get("score", -1), reverse=True)
+                rows = run_trial_matrix(conn, path, entry, peer, group, protocol, local, exit_engines, info)
                 if sum(usable_row(row, protocol) for row in rows) >= 2:
                     results_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
                     balance.write_atomic(results_path, json.dumps(dict(manifest=signature_data, rows=rows)).encode())
@@ -863,7 +952,8 @@ def join_group():
 def _join(conn, entry, directory):
     peer = conn.getsockname()[0]
     engines = core_inventory()
-    send(conn, action="cores", engines=sorted(engines), revision=core_revision(engines))
+    problems = {engine:core_problem(engine) for engine in ENGINE_TRANSPORTS if engine not in engines}
+    send(conn, action="cores", engines=sorted(engines), revision=core_revision(engines), problems=problems)
     available_ports = set()
     while True:
         task = receive(conn)
@@ -871,6 +961,9 @@ def _join(conn, entry, directory):
             target = balance.port(task["target"])
             exit_key = kerov._added_secret(task["key"],64)
             break
+        if task.get("action") == "trial-ports":
+            send(conn, action="trial-ports", available=[p for p in TRIAL_PORTS if has_carrier_port(p)])
+            continue
         if task.get("action") == "port-check":
             base = balance.port(task["base"])
             start = min(base, PORT_LIMIT - 64)
@@ -883,9 +976,13 @@ def _join(conn, entry, directory):
         if engine not in engines or balance.port(task["carrier_port"]) not in TRIAL_PORTS:
             raise ValueError("Invalid trial engine or port.")
         if task["direction"] == "direct" and engine != gre.ENGINE and not has_carrier_port(task["carrier_port"]):
-            send(conn, action="trial-ready", ready=False, reason="Trial carrier port is in use on the exit server.")
+            send(conn, action="trial-ready", ready=False, portBusy=True, reason="Trial carrier port is in use on the exit server.")
             continue
-        echo = free_port({task["carrier_port"], 7777}, guarded=True)
+        try:
+            echo = free_port({task["carrier_port"], 7777}, guarded=True)
+        except (OSError, ValueError):
+            send(conn, action="trial-ready", ready=False, reason="Could not reserve a temporary exit probe port.")
+            continue
         cfg = route_config(task["carrier"],task["name"],entry,peer,task["carrier_port"],
                            task["bind"],echo,None,None,task["key"],engine=engine,direction=task["direction"],
                            protocol=task.get("protocol", "tcp"))

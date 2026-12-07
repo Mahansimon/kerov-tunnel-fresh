@@ -239,7 +239,7 @@ class Board(original_board):
 
     def mark(self, index, status, **data):
         self.rows[index].update(status=status, **data)
-        if status in ("OK", "UNSTABLE", "NO ECHO", "START FAIL", "SKIPPED"):
+        if status in ("OK", "UNSTABLE", "NO ECHO", "START FAIL", "SKIPPED", "TCP ONLY"):
             self.completed = index + 1
         emit("progress", index=index, status=status, completed=self.completed, data=self.rows[index])
 

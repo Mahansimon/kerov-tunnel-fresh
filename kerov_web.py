@@ -981,8 +981,8 @@ class Handler(BaseHTTPRequestHandler):
         if not write and path == "/api/history":
             return {"history": metadata_history()}
         if not write and path == "/api/cores":
-            return {key: kerov._ctunnel_ready() if key == "ctunnel" else os.access(value, os.X_OK)
-                    for key, value in kerov.BINS.items()}
+            return {key: kerov._ctunnel_ready() if key == "ctunnel" else os.access(kerov.core_executable(key), os.X_OK)
+                    for key in kerov.BINS}
         if not write and path == "/api/jobs/active":
             with self.server.lock:
                 job = next((job for job in self.server.jobs.values() if not job.finished and job.owner == session), None)

@@ -96,6 +96,21 @@ def flush_stdin():
         pass
 
 
+def core_executable(engine):
+    """Use known legacy installation paths without searching the user's PATH."""
+    paths = [BINS[engine]]
+    if engine == "backhaul":
+        paths += ["/root/backhaul-core/backhaul_premium", "/usr/local/bin/backhaul-premium"]
+    elif engine == "brokennode":
+        platform_suffix = {"x86_64":"amd64", "amd64":"amd64", "aarch64":"arm64", "arm64":"arm64"}
+        suffix = platform_suffix.get(platform.machine().lower())
+        if suffix:
+            paths.append(f"/usr/local/bin/brokennode-linux-{suffix}")
+        paths.append("/usr/local/bin/BrokenNode")
+    return next((path for path in paths if Path(path).is_file() and os.access(path, os.X_OK)), paths[0])
+
+
+
 def _valid_ip(value: str) -> bool:
     try:
         ipaddress.ip_address(value)
@@ -668,7 +683,7 @@ def deploy_brokennode(cfg: dict, side: str, sync_link: str = "", *, checked=Fals
     os.chmod(out_file, 0o600)
 
     svc = f"kerov-bn-{name}"
-    write_systemd(svc, f"BrokenNode ({name}/{tr})", f"{BINS['brokennode']} -c {out_file}", check=checked, service_lines=service_lines)
+    write_systemd(svc, f"BrokenNode ({name}/{tr})", f"{core_executable('brokennode')} -c {out_file}", check=checked, service_lines=service_lines)
     save_meta({
         "name": name, "engine": "brokennode", "direction": direction,
         "transport": tr, "role": role, "service": svc, "config": str(out_file),
@@ -953,7 +968,7 @@ def deploy_backhaul(cfg: dict, side: str, sync_link: str = "", *, checked=False,
     os.chmod(out_file, 0o600)
 
     svc = f"kerov-bh-{name}"
-    write_systemd(svc, f"Backhaul Premium ({name}/{tr})", f"{BINS['backhaul']} -c {out_file}", check=checked, service_lines=service_lines)
+    write_systemd(svc, f"Backhaul Premium ({name}/{tr})", f"{core_executable('backhaul')} -c {out_file}", check=checked, service_lines=service_lines)
     save_meta({
         "name": name, "engine": "backhaul", "direction": "reverse",
         "transport": f"{tr}/{extra['tun_encapsulation']}" if is_tun else tr,
@@ -2663,7 +2678,7 @@ def _spawn_bench_proc(
     tport: int, fport: int, secret: str, tmpdir: Path, spoof_opts=None, direction="reverse"
 ):
     if engine == "brokennode":
-        if not os.path.exists(BINS["brokennode"]):
+        if not os.path.exists(core_executable("brokennode")):
             return None
         server_side = "foreign" if direction == "direct" else "iran"
         role = "server" if side == server_side else "client"
@@ -2686,7 +2701,7 @@ def _spawn_bench_proc(
                 cfg["ports"] = [f"{fport}={fport}/tcp"]
             p = tmpdir / f"bn-spoof-{cproto}.json"
             p.write_text(json.dumps(cfg), encoding="utf-8")
-            return subprocess.Popen([BINS["brokennode"], "-c", str(p)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return subprocess.Popen([core_executable("brokennode"), "-c", str(p)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
         cfg = {
             "mode": role, "transport": transport, "token": secret[:24],
@@ -2700,7 +2715,7 @@ def _spawn_bench_proc(
             cfg["target_host"] = "127.0.0.1"
         p = tmpdir / f"bn-{transport}.json"
         p.write_text(json.dumps(cfg), encoding="utf-8")
-        return subprocess.Popen([BINS["brokennode"], "-c", str(p)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return subprocess.Popen([core_executable("brokennode"), "-c", str(p)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     if engine == "dagger":
         if not os.path.exists(BINS["dagger"]):
@@ -2770,7 +2785,7 @@ def _spawn_bench_proc(
         return subprocess.Popen([BINS["dagger"], "-c", str(p)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     if engine == "backhaul":
-        if not os.path.exists(BINS["backhaul"]):
+        if not os.path.exists(core_executable("backhaul")):
             return None
         role = "server" if side == "iran" else "client"
         is_tun = transport.startswith("tun/")
@@ -2869,7 +2884,7 @@ def _spawn_bench_proc(
         safe_name = transport.replace("/", "-")
         p = tmpdir / f"bh-{safe_name}.toml"
         p.write_text("\n".join(lines), encoding="utf-8")
-        return subprocess.Popen([BINS["backhaul"], "-c", str(p)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return subprocess.Popen([core_executable("backhaul"), "-c", str(p)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     if engine == "paqet":
         if not os.access(BINS["paqet"], os.X_OK):
@@ -3854,7 +3869,7 @@ def _run_added_bench(conn, case, iran_ip, foreign_ip, tport, fport, secret, tmpd
 BENCH_STATUS_COLORS = {
     "QUEUED": MUTED, "SETUP": ACCENT, "WARMUP": ACCENT, "ECHO": WARN_C,
     "DOWNLOAD": OK_C, "UPLOAD": OK_C, "OK": OK_C, "UNSTABLE": WARN_C,
-    "NO ECHO": BAD_C, "START FAIL": BAD_C, "SKIPPED": MUTED,
+    "NO ECHO": BAD_C, "START FAIL": BAD_C, "SKIPPED": MUTED, "TCP ONLY": WARN_C,
 }
 
 
@@ -3890,7 +3905,7 @@ class BenchmarkBoard:
     def mark(self, index, status, **data):
         self.current = index
         self.rows[index].update(status=status, **data)
-        if status in ("OK", "UNSTABLE", "NO ECHO", "START FAIL", "SKIPPED"):
+        if status in ("OK", "UNSTABLE", "NO ECHO", "START FAIL", "SKIPPED", "TCP ONLY"):
             self.completed = index + 1
         self.live.update(self.render(), refresh=True)
 
@@ -5133,9 +5148,9 @@ def server_core_status():
     tbl.add_column("Status", style="bold")
 
     rows = [
-        ("BrokenNode (12 Transports + Spoof)", "Reverse (Iran=Srv)", BINS["brokennode"]),
+        ("BrokenNode (12 Transports + Spoof)", "Reverse (Iran=Srv)", core_executable("brokennode")),
         ("DaggerConnect (13 Transports)", "Reverse (Iran=Srv)", BINS["dagger"]),
-        ("Backhaul Premium (10 Transports)", "Reverse (Iran=Srv)", BINS["backhaul"]),
+        ("Backhaul Premium (10 Transports)", "Reverse (Iran=Srv)", core_executable("backhaul")),
         ("paqet-plus (Raw TCP + KCP)", "Direct (Iran=Cli)", BINS["paqet"]),
         ("StrongSwan + GRETAP (L2)", "Direct (Iran=Cli)", BINS["ipsec"]),
         ("Kerov-UDP (udp2raw + WG)", "Direct (Iran=Cli)", BINS["udp2raw"]),
