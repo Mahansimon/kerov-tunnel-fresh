@@ -1,4 +1,4 @@
-# Kerov Tunnel v2.3.30
+# Kerov Tunnel v2.4.0
 
 Multi-core tunnel manager & smart benchmark CLI for Ubuntu 22.04+ (amd64 / arm64).
 
@@ -16,23 +16,10 @@ Multi-core tunnel manager & smart benchmark CLI for Ubuntu 22.04+ (amd64 / arm64
 - ICMP Tunnel — IPv4 ICMP with a local SOCKS5 listener (amd64, separate core)
 - C-Tunnel — native direct transports
 
-## Install
-Online:
-```bash
-curl -fsSL https://raw.githubusercontent.com/Mahansimon/kerov-tunnel-fresh/main/setup-kerov.sh | sudo bash
-```
-
-Offline (Iran server without GitHub access):
-```bash
-# On the foreign server (creates ./kerov-tunnel-full-offline.zip in the current directory)
-curl -fsSL https://raw.githubusercontent.com/Mahansimon/kerov-tunnel-fresh/main/setup-kerov.sh | sudo bash -s -- --offline
-# Copy kerov-tunnel-full-offline.zip to the Iran server, then:
-unzip kerov-tunnel-full-offline.zip && cd kerov-tunnel && sudo bash kerov-install.sh
-```
-
 ## Web panel appearance
 
-The panel uses a charcoal and orange interface inspired by the Kerov
+The panel uses a charcoal and orange interface inspired by the
+[MIT-licensed NeoTunnel panel](https://github.com/neoauroraproject/neotunnel).
 Vazirmatn and Unbounded are bundled for offline use. The top bar switches the
 language, light or dark theme, and live monitoring. The overview shows measured
 interface traffic for the paths displayed. The Statistics page charts up to
@@ -69,13 +56,15 @@ successful download results with separate download and upload bars.
 
 ### Automatic setup
 
-Upgrade both servers to the same version. On entry run **11 → 9 Create automatic group** or use **Load balancing → Start on entry server** in the web panel. Choose **TCP**, **UDP**, or **both** for the public listener. On exit use **11 → 10 Join automatic group** or its web equivalent and paste the private pairing link. The link pins a disposable TLS 1.3 certificate and contains a one-use pairing token. Allow the pairing port (TCP 49150 by default) and temporary carrier ports 49200–49263 between the servers.
+Upgrade both servers to the same version. On entry run **11 → 9 Create and balance new tunnels** or use **Load balancing → Start on entry server** in the web panel. Choose **TCP**, **UDP**, or **both** for the public listener. On exit use **11 → 10 Join from the exit server** or its web equivalent and paste the private pairing link. The link pins a disposable TLS 1.3 certificate and contains a one-use pairing token. Allow the pairing port (TCP 49150 by default) and TCP/UDP carrier ports 49200–49263 between the servers.
 
 TCP covers the supported DaggerConnect, Backhaul, BrokenNode, paqet-plus, C-Tunnel Layer 4 and GRE/IPsec cases. For UDP forwarding the automatic setup tests DaggerConnect, BrokenNode, paqet-plus, native C-Tunnel Layer 4, and the Backhaul TCP transport with its UDP forwarding option enabled. Backhaul's remaining transports run a TCP diagnostic in UDP and dual-protocol groups, and are labelled TCP ONLY when that check succeeds. In a dual-protocol group the selected paths must pass both checks. UDP trials measure echo success, RTT and jitter. TCP results include upload and download. GRE/IPsec requires StrongSwan VICI, matching interface addresses, iproute2, iptables, and reachable GRE and IKE/IPsec between the hosts.
 
-Select up to five best passing paths automatically or choose two to eight yourself. Enter the preferred **carrier** port, one shared **public inbound** port, and the destination service port at exit. Several transports from the same core can share the public inbound. Each backend gets separate carrier and forwarding sockets. If the preferred carrier is occupied, Kerov uses a nearby available port. Apply the firewall rules for the final carrier ports printed at setup.
+Select up to five passing paths automatically or choose two to eight yourself. Leave the **carrier port base** at zero to reuse the tested ports when available, or enter a base to allocate separate nearby carrier ports. Enter one shared **public inbound** port and the **destination service port on the exit server**. Several transports from one core can share the public inbound through separate backend sockets. Check the final carrier ports shown in the setup.
 
-Kerov records successful trial results for the server pair and public protocol. When rebuilding, choose **Saved** to skip the trial matrix, or **Retest** to refresh the results. The cache stays available when you delete individual tunnels. It is scoped to the server pair, protocol and core inventory recorded at testing. Newly installed tunnels still get a short authenticated health check. If at least two selected paths work, failed routes are dropped and the healthy members are retained. If fewer than two work, setup rolls back. A TCP destination that is currently closed is reported separately and rechecked while running.
+A fresh run offers the full native C-Tunnel diagnostics, which include raw and FRP transports. The balancing candidates are checked separately by forwarding authenticated traffic through actual backend sockets. This distinction keeps raw reachability or FRP carrier measurements separate from end-to-end balancing eligibility.
+
+Kerov records successful trial results for the server pair and public protocol. When rebuilding, choose **Saved** to skip the trial matrix, or **Retest** to refresh the results. The cache stays available when you delete individual tunnels. It is scoped to the server pair, protocol and core inventory recorded at testing. Newly installed tunnels still get a short authenticated health check. If at least two selected paths work, confirm whether to continue with just the verified members. If fewer than two work, setup rolls back and shows the failed routes. Kerov reports an unavailable TCP destination before changing any tunnel. Choose to retry, cancel, or install while waiting for the destination to start.
 
 ### Manual setup
 
@@ -87,7 +76,7 @@ In **Create tunnel**, enable free internal port allocation when a requested port
 | First backend on entry | 2061 → destination 443 |
 | Second backend on entry | 2062 → destination 443 |
 
-Open **11 → 2 Start balancing** or **Load balancing → Use existing tunnels** and select the forwards. One forward per tunnel is enough. Create and select the forwards on the entry server. Kerov reads installed forwarding configurations, including those from older versions without a sync link. C-Tunnel Layer 4 forwards open TCP and UDP together. Select TCP, UDP or both as the public group protocol. For end-to-end checks, start the exit responder and select separate TCP and/or UDP probe forwards to its port, using the same 64-character hex key on both servers. Without a dedicated probe, the route is marked as locally checked. A UDP listening socket alone cannot establish whether the remote application is responding.
+Open **11 → 2 Balance existing tunnels** or **Load balancing → Use existing tunnels** and select the forwards. One forward per tunnel is enough. Create and select the forwards on the entry server. Kerov reads installed forwarding configurations, including those from older versions without a sync link. C-Tunnel Layer 4 forwards open TCP and UDP together. Select TCP, UDP or both as the public group protocol. For end-to-end checks, start the exit responder and select separate TCP and/or UDP probe forwards to its port, using the same 64-character hex key on both servers. Without a dedicated probe, the route is marked as locally checked. A UDP listening socket alone cannot establish whether the remote application is responding.
 
 To prepare a fresh member for a running group, use **Create member tunnel**
 on the web balancing page, or answer Yes to **Prepare this tunnel for the
@@ -125,7 +114,7 @@ members. Older or manual exit groups restart only the responder.
 
 ### Speed Test
 
-Start on the server with the local forward or private interface. Open **Speed Test** in the web panel or the matching CLI option. Pick a running tunnel. If shown, choose **Isolated** for a temporary TCP test on the same carrier type or **Existing** to measure through a configured TCP forward to an unused exit port. An isolated test uses its own carrier and defaults for that carrier. Existing mode measures the configured path and requires an unused destination port for the responder.
+Start on the server with the local forward or private interface. Open **Speed Test** in the web panel or **12 → Speed Test** in the CLI. Pick a running tunnel. Timed speed tests for TCP group members use the installed route and its authenticated exit probe. Other tests use a peer link. If shown, choose **Isolated** for a temporary TCP test on the same carrier type or **Existing** to measure through a configured TCP forward to an unused exit port. An isolated test uses its own carrier and defaults for that carrier. Existing mode measures the configured path and requires an unused destination port for the responder.
 
 Copy the private link to **Speed test peer** on the other server. Wait for the readiness message, then confirm on the initiating server. Timed mode reports TCP upload and download. Automatic UDP trials provide separate authenticated loss and delay statistics.
 
@@ -153,8 +142,8 @@ update the CLI and install the bundled cores without downloading packages or
 restarting existing tunnels.
 
 ```bash
-unzip Kerov-Tunnel-v2.3.30-Panel.zip -d kerov-v2.3.30
-cd kerov-v2.3.30/kerov-tunnel
+unzip Kerov-Tunnel-v2.4.0.zip -d kerov-v2.4.0
+cd kerov-v2.4.0/kerov-tunnel
 sudo bash kerov-install.sh --offline
 sudo kerov
 ```
@@ -379,6 +368,20 @@ Ping the peer's private address to check traffic across the tunnel.
 After upgrading from an earlier release, select a **Retired Private IP** entry
 in **Manage Tunnels** and confirm removal. Repeat on each host that has an
 instance. The upgrade itself leaves installed instances in place.
+
+## Install
+Online:
+```bash
+curl -fsSL https://raw.githubusercontent.com/Mahansimon/kerov-tunnel-fresh/main/setup-kerov.sh | sudo bash
+```
+
+Offline (Iran server without GitHub access):
+```bash
+# On the foreign server (creates ./kerov-tunnel-full-offline.zip in the current directory)
+curl -fsSL https://raw.githubusercontent.com/Mahansimon/kerov-tunnel-fresh/main/setup-kerov.sh | sudo bash -s -- --offline
+# Copy kerov-tunnel-full-offline.zip to the Iran server, then:
+unzip kerov-tunnel-full-offline.zip && cd kerov-tunnel && sudo bash kerov-install.sh
+```
 
 ## Usage
 ```bash

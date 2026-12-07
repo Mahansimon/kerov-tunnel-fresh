@@ -27,6 +27,8 @@ SAMPLE = 256 * 1024
 MAX_ROUTES = 8
 UDP_IDLE = 60
 UDP_LIMIT = 1024
+TCP_LIMIT = 1024
+LISTEN_BACKLOG = 512
 UDP_PROBE = b"KEROV-UDP1"
 LOG = logging.getLogger("kerov.balance")
 CHECK_INTERVAL = 3
@@ -245,6 +247,16 @@ def settings(mode):
         return {}
 
 
+def live_speed_probe(name):
+    config = settings("entry")
+    if not config.get("checkDestination") or not running("entry"):
+        return None
+    route = next((row for row in config.get("routes", []) if row["name"] == name), None)
+    if not route or "tcp" not in route.get("probeProtocols", []):
+        return None
+    return port(route["probe"]), config["key"]
+
+
 def describe_routes(routes):
     import kerov
     described = []
@@ -359,12 +371,21 @@ def overview(include_catalog=True):
             state = json.loads(STATUS.read_text())
         except (FileNotFoundError, ValueError):
             pass
+    sample = state.get("sample")
+    if isinstance(sample, (int, float)) and time.time() - sample > 12:
+        state = {}
+    expected = entry.get("routes", [])
+    observed = {row["name"]: row for row in state.get("routes", [])}
+    rows = [observed.get(route["name"], {**route, "healthy":False, "reason":"pending",
+                                         "udpHealthy":False, "udpReason":"pending"})
+            for route in expected] if active else []
     view = {"active": active, "probeActive": running("probe"), "probePort": probe.get("port"),
             "listenPort": entry.get("port"), "listenAddress": entry.get("address"),
-            "configured": entry.get("routes", []), "routes": describe_routes(state.get("routes", [])),
+            "configured": expected, "routes": describe_routes(rows),
             "policy": {**DEFAULT_POLICY, **entry.get("policy", {})}, "appliedStrategy": state.get("strategy"),
             "destinationPort": entry.get("destinationPort"), "protocols": entry.get("protocols", ["tcp"]),
             "protocol": entry.get("protocol", "auto"),
+            "collecting": active and not state,
             "manualPath": entry.get("manualPath"), "lastUDP": state.get("lastUDP"),
             "udpPreferred": state.get("udpPreferred"),
             "udpRejected": state.get("udpRejected", 0),
@@ -645,6 +666,7 @@ UMask=0077
 Restart=on-failure
 RestartSec=5
 TimeoutStartSec=30
+LimitNOFILE=16384
 [Install]
 WantedBy=multi-user.target
 """.encode()
@@ -747,10 +769,12 @@ class Responder:
         await writer.drain()
         request = await reader.readexactly(33)
         mode = request[:1]
-        if mode not in (b"P", b"S", b"D") or not hmac.compare_digest(request[1:], signature(self.key, nonce + mode)):
+        if mode not in (b"P", b"S", b"D", b"U") or not hmac.compare_digest(request[1:], signature(self.key, nonce + mode)):
             return
         payload = (secrets.token_bytes(SAMPLE) if mode == b"S" else
                    await self.check_target() if mode == b"D" else b"")
+        if mode == b"U":
+            await reader.readexactly(SAMPLE)
         writer.write(payload + signature(self.key, nonce + b"R" + mode + payload))
         await writer.drain()
 
@@ -1149,7 +1173,7 @@ class Balancer:
             udp_preferred = self.udp_preferred(udp_routes) if udp_routes else None
         preferred = next((r for r in candidates if r.name == self.manual_path), preferred)
         udp_preferred = next((r for r in udp_routes if r.name == self.manual_path), udp_preferred)
-        state = dict(strategy=strategy, preferred=preferred.name if preferred else None,
+        state = dict(sample=time.time(), strategy=strategy, preferred=preferred.name if preferred else None,
                      lastAssigned=self.last_assigned, rejected=self.rejected, lastUDP=self.last_udp,
                      udpPreferred=udp_preferred.name if udp_preferred else None, udpRejected=self.udp_rejected,
                      rotationBytes=self.rotation_bytes() if strategy == "rotation" else None,
@@ -1229,9 +1253,9 @@ class Balancer:
         return selected
 
     async def accept(self, reader, writer):
-        if self.clients >= 1024:
+        if self.clients >= TCP_LIMIT:
             self.rejected += 1
-            writer.close()
+            await close(writer)
             return
         self.clients += 1
         upstream = None
@@ -1269,7 +1293,7 @@ class Balancer:
 
     async def monitor(self):
         checked = time.monotonic()
-        sampled = checked
+        sampled = None
         probe_job = speed_job = None
         try:
             while True:
@@ -1278,7 +1302,7 @@ class Balancer:
                 if now - checked >= self.policy["checkInterval"] and probe_job is None:
                     checked = now
                     probe_job = asyncio.create_task(self.check_all())
-                if now - sampled >= self.policy["speedInterval"] and speed_job is None:
+                if (sampled is None or now - sampled >= self.policy["speedInterval"]) and speed_job is None:
                     sampled = now
                     speed_job = asyncio.create_task(self.check_all(speed=True))
                 if probe_job is not None and probe_job.done():
@@ -1329,6 +1353,9 @@ class DatagramFlow(asyncio.DatagramProtocol):
             self.route.udp_down += len(data)
 
     def error_received(self, _error):
+        if self.front.flows.get(self.client) is not self:
+            return
+        self.front.balancer.udp_rejected += 1
         self.route.udp_risk += 1
         if self.route.udp_risk >= 2:
             before = self.route.udp_healthy, self.route.udp_reason
@@ -1421,7 +1448,7 @@ async def serve(mode):
     if mode == "probe":
         key = bytes.fromhex(config["key"])
         receiver = Responder(key, config.get("target"))
-        async with await asyncio.start_server(receiver.accept, LOOPBACK, config["port"]) as server:
+        async with await asyncio.start_server(receiver.accept, LOOPBACK, config["port"], backlog=LISTEN_BACKLOG) as server:
             udp, _ = await loop.create_datagram_endpoint(lambda: DatagramProbe(key),
                                                         local_addr=(LOOPBACK, config["port"]))
             try:
@@ -1435,10 +1462,9 @@ async def serve(mode):
     server = udp = None
     try:
         if "tcp" in endpoints:
-            server = await asyncio.start_server(balancer.accept, config["address"], config["port"], start_serving=False)
+            server = await asyncio.start_server(balancer.accept, config["address"], config["port"],
+                                                backlog=LISTEN_BACKLOG, start_serving=False)
         await balancer.check_all()
-        await asyncio.gather(balancer.check_all(), balancer.check_all(speed=True))
-        balancer.primary = None
         await balancer.check_all()
         if "udp" in endpoints:
             udp, _ = await loop.create_datagram_endpoint(lambda: DatagramIngress(balancer),

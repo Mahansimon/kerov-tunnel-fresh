@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-#  Kerov Tunnel v2.3.30 — All-in-One Installer (10 Engines • Offline-First • Ubuntu 22+)
+#  Kerov Tunnel v2.4.0 — All-in-One Installer (10 Engines • Offline-First • Ubuntu 22+)
 # ==============================================================================
 set -euo pipefail
 
@@ -310,11 +310,15 @@ install_cli() {
     install_release_file 0644 "$file" "$KEROV_DIR/web/${file##*/}"
   done
   ln -sfT "$KEROV_DIR/kerov.py" /usr/local/bin/kerov
-  if [ "$upgrade" = false ] && systemctl is-active --quiet kerov-web.service; then
-    systemctl restart kerov-web.service || warn "Could not restart the installed web panel."
+  if [ "$upgrade" = false ]; then
+    for file in kerov-web.service kerov-balance-probe.service; do
+      if systemctl is-active --quiet "$file"; then
+        systemctl restart "$file" || warn "Could not restart $file."
+      fi
+    done
   fi
   if [ "$upgrade" = false ]; then
-    ok "Kerov Tunnel v2.3.30 installed! Launch anytime with: sudo kerov"
+    ok "Kerov Tunnel v2.4.0 installed! Launch anytime with: sudo kerov"
   fi
 }
 
@@ -352,7 +356,7 @@ cat <<'EOF'
   ╦╔═╔═╗╦═╗╔═╗╦  ╦  ╔╦╗╦ ╦╔╗╔╔╗╔╔═╗╦
   ╠╩╗║╣ ╠╦╝║ ║╚╗╔╝   ║ ║ ║║║║║║║║╣ ║
   ╩ ╩╚═╝╩╚═╚═╝ ╚╝    ╩ ╚═╝╝╚╝╝╚╝╚═╝╩═╝
-      All-in-One Installer v2.3.30
+      All-in-One Installer v2.4.0
 EOF
 echo -e "${C_N}"
 
@@ -370,6 +374,10 @@ apt-get install -y -qq -o DPkg::Lock::Timeout=300 \
 apt-get install -y -qq -o DPkg::Lock::Timeout=300 \
   python3 python3-pip curl wget jq tar gzip unzip ca-certificates openssl iproute2 \
   iputils-ping iptables libpcap-dev strongswan wireguard-tools socat nano
+if [ ! -f /etc/strongswan.d/charon/vici.conf ]; then
+  apt-get install -y -qq -o DPkg::Lock::Timeout=300 strongswan-swanctl >/dev/null 2>&1 ||
+    warn "StrongSwan VICI package unavailable. GRE/IPsec balancing may require enabling VICI manually."
+fi
 
 python3 -c "import rich, yaml, psutil" 2>/dev/null || \
   pip3 install --break-system-packages -q rich pyyaml psutil 2>/dev/null || \

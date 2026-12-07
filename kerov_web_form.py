@@ -106,7 +106,9 @@ class Fields:
         self.labels = {str(number): name for number, name, *_ in options}
 
     def mappings_for(self, *, default_443=True, protocols=("tcp", "udp", "both")):
-        self.ports = {"default443": default_443, "protocols": protocols}
+        default_protocol = protocols[-1] if "both" not in protocols else "both"
+        self.ports = {"default443": default_443, "protocols": protocols,
+                      "defaultProtocol": default_protocol}
         if self.inspect_only:
             return []
         if not isinstance(self.mappings, list) or len(self.mappings) > 50:
@@ -117,7 +119,7 @@ class Fields:
                 raise ValueError("Select an available forwarding protocol.")
             result.append(dict(bind=whole_number(entry["bind"]), target=whole_number(entry["target"]), proto=entry["proto"]))
         if not result and default_443:
-            result.append(dict(bind=443, target=443, proto="both"))
+            result.append(dict(bind=443, target=443, proto=default_protocol))
         return result
 
 
@@ -224,20 +226,12 @@ def deploy(data):
         cfg["foreign_ip"] = kerov.get_public_ip()
     if role == "iran" and data.get("balanceMember") is True:
         kerov.prepare_balancing_member(cfg)
-    elif role == "iran" and data.get("remapPorts") is True and engine in ("brokennode","dagger","backhaul","ctunnel","paqet"):
-        for kind, old, new in kerov.allocate_local_tunnel_ports(cfg, remap=True):
+    elif role == "iran" and engine in ("brokennode", "dagger", "backhaul", "ctunnel", "paqet"):
+        for kind, old, new in kerov.allocate_local_tunnel_ports(cfg, remap=data.get("remapPorts") is True):
             kerov.console.print(f"{kind} port {old} → {new}. The sync link uses the assigned port.")
     link = kerov.encode_link("kerov", cfg)
     if (kerov.META_DIR / f"{name}.json").exists():
         raise ValueError("Choose a tunnel name that is unused on this server.")
-    if role == "iran" and engine == "dagger" and cfg["transport"] in {"tcp", "ws", "wss", "http", "https"}:
-        listeners = [("tcp", cfg["tunnel_port"])]
-        for mapping in cfg["ports"]:
-            protocols = ("tcp", "udp") if mapping["proto"] == "both" else (mapping["proto"],)
-            listeners.extend((protocol, mapping["bind"]) for protocol in protocols)
-        if len(listeners) != len(set(listeners)):
-            raise ValueError("A local port is repeated for the same protocol. The carrier and forwarded ports must be different.")
-        kerov._check_added_listeners(listeners)
     functions = {"brokennode": kerov.deploy_brokennode, "dagger": kerov.deploy_dagger, "backhaul": kerov.deploy_backhaul,
                  "paqet": kerov.deploy_paqet, "gretap-ipsec": kerov.deploy_gretap_ipsec,
                  "kerov-udp": kerov.deploy_kerov_udp, "ctunnel": kerov.deploy_ctunnel}
@@ -279,7 +273,7 @@ if __name__ == "__main__":
         sys.exit(130)
     except Exception as error:
         if mode == "provision":
-            emit("error", text=str(error))
+            emit("error", text=kerov.operation_error(error))
         else:
             print(json.dumps({"error": str(error)}))
         sys.exit(1)

@@ -35,7 +35,7 @@ update_project() (
     etc/systemd/system/{ctunnel@.service,ctunnel-engine@.service,ctunnel-agent.service}
   )
   local -a active_services=()
-  for unit in kerov-web.service kerov-watchdog.service; do
+  for unit in kerov-web.service kerov-watchdog.service kerov-balance-probe.service; do
     if systemctl is-active --quiet "$unit"; then
       active_services+=("$unit")
     fi

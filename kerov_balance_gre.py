@@ -18,7 +18,7 @@ import kerov
 
 ENGINE = "gretap-ipsec"
 TRANSPORT = "gretap-l2/ikev2"
-VICI = "/run/charon.vici"
+VICI_SOCKETS = ("/run/charon.vici", "/run/strongswan/charon.vici")
 LOOPBACK = "127.0.0.1"
 
 
@@ -50,7 +50,14 @@ def vici_message(fields):
 def vici(command, fields, *, checked=True):
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
         conn.settimeout(4)
-        conn.connect(VICI)
+        for path in VICI_SOCKETS:
+            try:
+                conn.connect(path)
+                break
+            except (FileNotFoundError, ConnectionRefusedError):
+                continue
+        else:
+            raise OSError("The charon VICI socket is missing or inactive.")
         payload = b"\x00" + sized(command, 1) + vici_message(fields)
         conn.sendall(sized(payload, 4))
         size, = struct.unpack("!I", kerov._bench_read_exact(conn, 4))
@@ -64,14 +71,17 @@ def vici(command, fields, *, checked=True):
     return response
 
 
-def available():
-    if not shutil.which("ip") or not shutil.which("iptables"):
-        return False
+def problem():
+    missing = [tool for tool in ("ip", "iptables") if not shutil.which(tool)]
+    if missing:
+        return "GRE/IPsec requires " + ", ".join(missing) + "."
     try:
         vici("version", {})
-    except (OSError, EOFError, RuntimeError):
-        return False
-    return True
+    except PermissionError:
+        return "Permission denied on the StrongSwan VICI socket. Run Kerov as root."
+    except (OSError, EOFError, RuntimeError) as error:
+        return f"StrongSwan VICI is unavailable: {error} Check that charon is running with the vici plugin loaded."
+    return ""
 
 
 def settings(cfg, side):

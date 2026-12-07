@@ -8,7 +8,6 @@ import json
 from pathlib import Path
 import re
 import secrets
-import stat
 import sys
 import tarfile
 import time
@@ -47,7 +46,9 @@ class Journal:
                 if line.strip().startswith("Peer echo ready on "):
                     emit("speed-peer-ready", text=line.strip()[:400])
                 error = any(phrase in line for phrase in ("Deployment failed:", "Sync setup failed:", "Invalid sync link:",
-                                                         "Invalid test link:", "Benchmark failed:", "Timed out waiting"))
+                                                         "Invalid test link:", "Benchmark failed:", "Timed out waiting",
+                                                         "No ICMP reply. Path MTU could not be measured.",
+                                                         "Tuning warning:", "Could not start the watchdog.", "Could not stop the watchdog."))
                 reported_failure |= error
                 emit("error" if error else "log", text=line[:4000])
 
@@ -238,9 +239,7 @@ class Board(original_board):
         pass
 
     def mark(self, index, status, **data):
-        self.rows[index].update(status=status, **data)
-        if status in ("OK", "UNSTABLE", "NO ECHO", "START FAIL", "SKIPPED", "TCP ONLY"):
-            self.completed = index + 1
+        self.record(index, status, **data)
         emit("progress", index=index, status=status, completed=self.completed, data=self.rows[index])
 
 
@@ -265,16 +264,7 @@ def backup():
         for unit in kerov.SYSTEMD_DIR.glob("kerov-*.service"):
             if unit.name != "kerov-web.service" and unit.is_file() and not unit.is_symlink():
                 archive.add(unit, arcname=f"etc/systemd/system/{unit.name}")
-        for tunnel in kerov.list_tunnels():
-            if tunnel["engine"] == "kerov-udp":
-                config = Path(tunnel["config"])
-                if config.is_file() and re.fullmatch(r"kwg[A-Za-z0-9_-]{1,8}\.conf", config.name):
-                    archive.add(config, arcname=f"etc/wireguard/{config.name}")
-            if tunnel["engine"] == "gretap-ipsec":
-                for suffix in ("conf", "secrets"):
-                    config = Path("/etc/ipsec.d/kerov") / f'{tunnel["name"]}.{suffix}'
-                    if config.is_file():
-                        archive.add(config, arcname=f"etc/ipsec.d/kerov/{config.name}")
+        kerov.backup_engine_configs(archive, kerov.list_tunnels())
     path.chmod(0o600)
     write_private(path.with_suffix(".sig"), hmac.digest(bytes.fromhex(key_path.read_text()), path.read_bytes(), "sha256").hex())
     emit("download", filename=name)
@@ -298,26 +288,10 @@ def restore():
     if not hmac.compare_digest(digest, path.with_suffix(".sig").read_text()):
         raise ValueError("Backup signature mismatch.")
     with tarfile.open(path, "r:gz") as archive:
-        files = []
-        for member in archive.getmembers():
-            relative = Path(member.name)
-            if relative.is_absolute() or ".." in relative.parts or not re.fullmatch(
-                r"etc/(?:kerov/(?!web(?:/|$))[A-Za-z0-9_./-]+|systemd/system/kerov-(?!web\.service)[A-Za-z0-9_@.-]+\.service|wireguard/kwg[A-Za-z0-9_-]{1,8}\.conf|ipsec\.d/kerov/[A-Za-z0-9_-]+\.(?:conf|secrets))",
-                member.name):
-                raise ValueError("Unexpected path in the backup.")
-            destination = Path("/") / relative
-            if destination.resolve() != destination or not (member.isdir() or member.isfile()):
-                raise ValueError("Unexpected file type in the backup.")
-            if member.isfile():
-                files.append((member, destination))
-        for member, destination in files:
-            destination.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-            with archive.extractfile(member) as source:
-                write_private(destination, source.read().decode("utf-8"))
-            destination.chmod(0o700 if stat.S_IMODE(member.mode) & 0o100 else 0o600)
+        kerov.restore_backup_files(archive, panel=True)
     kerov.run_cmd(["systemctl", "daemon-reload"], check=True)
     for tunnel in kerov.list_tunnels():
-        if tunnel["engine"] == "ctunnel":
+        if tunnel["engine"] == "ctunnel" and tunnel.get("native_name"):
             cfg = json.loads(Path(tunnel["config"]).read_text())
             kerov.deploy_ctunnel(cfg, tunnel["role"], tunnel.get("sync_link", ""), update=True)
         else:
@@ -358,6 +332,15 @@ def main(flow, measurement=None, tunnel=None):
     if flow == "tune" and not Confirm.ask("Apply BBR, TCP Fast Open and Kerov firewall tuning?", default=False):
         return
     class WorkflowConsole(Console):
+        def workflow_stage(self, stage):
+            emit("stage", value=stage)
+
+        def workflow_note(self, title, rows):
+            emit("note", title=title, rows=rows)
+
+        def workflow_diagnostics(self, report):
+            emit("diagnostics", text=report)
+
         def benchmark_choices(self, tunnels):
             global choices_for_prompt
             choices_for_prompt = [(str(i), row["name"] + " · " + row["engine"] + " / " + row["transport"])

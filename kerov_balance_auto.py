@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import ipaddress
 import json
+import math
 import os
 import platform
 from pathlib import Path
@@ -38,11 +39,13 @@ CASES = [(engine, transport, CASE_DIRECTIONS[engine])
 CASES += [("ctunnel", transport, "direct") for transport in kerov.CTUNNEL_L4]
 UNIT_PREFIXES = {"dagger":("dc", "json"), "backhaul":("bh", "toml"),
                  "brokennode":("bn", "json"), "paqet":("pq", "yaml"), "ctunnel":("ct", "env"), gre.ENGINE:("l2", "json")}
-PROTOCOL_VERSION = 8
+PROTOCOL_VERSION = 9
+MAX_CONTROL_BYTES = 131072
 AUTO_PATHS = 5
 PORT_LIMIT = 65535
 LINK = "kerov-balance"
 CONTROL_TIMEOUT = 300
+WORKFLOW_TIMEOUT = 900
 TRIAL_PORTS = range(49200, 49264)
 LOCAL = "127.0.0.1"
 ANY = "0.0.0.0"
@@ -54,10 +57,15 @@ def send(conn, **message):
 
 
 def receive(conn):
-    size, = struct.unpack("!I", kerov._bench_read_exact(conn, 4))
-    if not 0 < size <= 16384:
-        raise ValueError("Invalid group control message length.")
-    message = json.loads(kerov._bench_read_exact(conn, size))
+    try:
+        size, = struct.unpack("!I", kerov._bench_read_exact(conn, 4))
+        if not 0 < size <= MAX_CONTROL_BYTES:
+            raise ValueError("Invalid group control message length.")
+        message = json.loads(kerov._bench_read_exact(conn, size))
+    except EOFError as error:
+        raise ConnectionError("The paired server disconnected. Check its Load Balancing workflow and pair again.") from error
+    except socket.timeout as error:
+        raise TimeoutError("The paired server stopped responding. Open its Load Balancing workflow and check the last step.") from error
     if not isinstance(message, dict):
         raise ValueError("Invalid group control message.")
     if message.get("error"):
@@ -129,7 +137,7 @@ def coordinator(entry, port, path, token, publish):
                     continue
                 listener.close()
                 with conn:
-                    conn.settimeout(CONTROL_TIMEOUT)
+                    conn.settimeout(WORKFLOW_TIMEOUT)
                     send(conn, action="paired", version=PROTOCOL_VERSION)
                     yield conn, peer[0]
                     return
@@ -150,7 +158,7 @@ def peer_connection(config):
             send(conn, action="pair", token=config["token"], version=PROTOCOL_VERSION)
             if expect(conn, "paired").get("version") != PROTOCOL_VERSION:
                 raise ValueError("Install the same Kerov version on both servers.")
-            conn.settimeout(CONTROL_TIMEOUT)
+            conn.settimeout(WORKFLOW_TIMEOUT)
             yield conn
 
 
@@ -218,7 +226,7 @@ def core_binary(engine):
 
 def core_problem(engine):
     if engine == gre.ENGINE:
-        return "" if gre.available() else "StrongSwan VICI, iproute2 and iptables are required."
+        return gre.problem()
     path = Path(core_binary(engine))
     machine = platform.machine().lower()
     try:
@@ -398,6 +406,8 @@ def measure(port, key, *, seconds=25, progress=None, on_error=None):
     def dial(timeout):
         return socket.create_connection((LOCAL, port), timeout=timeout)
 
+    if progress:
+        progress("WAITING ECHO", 0)
     if not kerov._await_benchmark_echo(dial, key, seconds, on_error):
         return None
     return kerov._probe_local_port(port, dial=dial, key=key, on_progress=progress, on_echo_error=on_error)
@@ -494,31 +504,29 @@ def cached_results(path, manifest):
     try:
         data = json.loads(path.read_text())
         recorded = data["manifest"]
-        legacy_tcp = recorded.get("version") in (6, 7) and manifest.get("version") == 8 and manifest.get("protocol") == "tcp"
-        if legacy_tcp:
-            # Previously measured TCP routes remain valid for the same
-            # cores and pair. Retest UDP groups to include Backhaul TCP/UDP.
-            recorded["version"] = 8
-            recorded["protocol"] = "tcp"
+        if recorded.get("version") == 8 and manifest["version"] == 9:
+            recorded["version"] = 9
             for side in ("local", "remote"):
-                if recorded[side].get(gre.ENGINE) in (6, 7):
-                    recorded[side][gre.ENGINE] = 8
+                if recorded[side].get(gre.ENGINE) == 8:
+                    recorded[side][gre.ENGINE] = 9
         if recorded != manifest or not isinstance(data["rows"], list):
-            return []
-        if legacy_tcp and any(
-                isinstance(row, dict) and row.get("display_status") == "SKIPPED"
-                and row.get("engine") in ("brokennode", "backhaul")
-                for row in data["rows"]):
             return []
         return [row for row in data["rows"] if isinstance(row, dict)
                 and (row.get("engine"), row.get("transport"), row.get("direction")) in CASES
-                and all(type(row.get(field)) in (int, float) for field in ("mbps", "ul_mbps"))]
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                and row.get("display_status") in kerov.BENCH_TERMINAL_STATES
+                and all(type(row.get(field)) in (int, float) and math.isfinite(row[field]) and row[field] >= 0
+                        for field in ("mbps", "ul_mbps", "loss"))
+                and (row.get("display_status") not in ("OK", "UNSTABLE")
+                     or all(type(row.get(field)) in (int, float) and math.isfinite(row[field]) and row[field] >= 0
+                            for field in ("rtt", "jitter")))
+                and (row.get("udp") is None or isinstance(row["udp"], dict)
+                     and type(row["udp"].get("authenticated")) is int)]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError):
         return []
 
 
 def trial_measure(conn, path, index, engine, carrier, direction, name, entry, peer, carrier_port, bind, key, board,
-                  protocol="tcp"):
+                  protocol="tcp", *, retry=False):
     send(conn, action="trial", name=name, engine=engine, direction=direction, carrier=carrier,
          carrier_port=carrier_port, bind=bind, key=key, protocol=protocol)
     remote = expect(conn, "trial-ready")
@@ -544,11 +552,12 @@ def trial_measure(conn, path, index, engine, carrier, direction, name, entry, pe
                     describe = trial.enter_context(temporary_route(cfg, "iran", path))
                 if protocol != "udp":
                     metrics = measure(bind, bytes.fromhex(key),
-                                      seconds=35 if engine in ("paqet", gre.ENGINE) else 25,
+                                      seconds=12 if retry else (35 if engine in ("paqet", gre.ENGINE) else 25),
                                       progress=lambda phase, echoes, down=None: board.probe(index, phase, echoes, down),
                                       on_error=lambda error: last_errors.append(str(error)))
                 if protocol != "tcp":
-                    datagrams = udp_trial(bind, bytes.fromhex(key))
+                    board.mark(index, "UDP ECHO")
+                    datagrams = udp_trial(bind, bytes.fromhex(key), timeout=5 if retry else 8)
                     if protocol == "udp":
                         metrics = {**datagrams, "mbps":0, "ul_mbps":0} if datagrams else None
                     if metrics is not None:
@@ -591,7 +600,6 @@ def trial_measure(conn, path, index, engine, carrier, direction, name, entry, pe
 
 
 def rank(row):
-    import math
     if row.get("udp") and not row["mbps"]:
         return (1 - row["loss"] / 100) ** 3 / (1 + row["rtt"] / 50)
     speed = min(row["mbps"], row["ul_mbps"])
@@ -635,6 +643,27 @@ def install_routes(configs, side, pending):
             raise RuntimeError(f"Could not start {service}.")
 
 
+def route_label(cfg):
+    port = cfg.get("tunnel_port", "UDP 500/4500")
+    return f"{cfg['engine']}/{cfg['transport']} ({cfg['direction']}, {port})"
+
+
+def route_error(cfg, error):
+    prefix = UNIT_PREFIXES[cfg["engine"]][0]
+    text = str(error)
+    if isinstance(error, subprocess.CalledProcessError):
+        text = (error.stderr or error.stdout or text).strip()
+    try:
+        result = subprocess.run(["journalctl", "-u", f"kerov-{prefix}-{cfg['name']}",
+                                 "-n", "7", "--no-pager", "-o", "cat"],
+                                capture_output=True, text=True, timeout=3)
+        if result.returncode == 0:
+            text += " | " + result.stdout
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return kerov._bench_log_excerpt(text, cfg, limit=460)
+
+
 def install_group_routes(configs, side, pending):
     failures = {}
     for cfg in configs:
@@ -643,7 +672,7 @@ def install_group_routes(configs, side, pending):
                 install_routes([cfg], side, route)
                 pending.callback(route.pop_all().close)
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
-            failures[cfg["name"]] = str(error)[:220]
+            failures[cfg["name"]] = f"{side}: {route_error(cfg, error)}"
     return failures
 
 
@@ -698,24 +727,49 @@ def choose_members(rows, protocol="tcp"):
 def carrier_allocation(conn, selected, base, reserved):
     send(conn, action="port-check", base=base)
     remote = set(expect(conn, "ports")["available"])
-    port_numbers = []
-    for row in selected:
-        if row["engine"] == gre.ENGINE:
-            continue
-        def usable(port):
-            return port in remote if row["direction"] == "direct" else has_carrier_port(port)
-        start = min(base, PORT_LIMIT - 64)
-        candidates = [base, *range(start, min(start + 65, PORT_LIMIT + 1))]
-        port = next((p for p in candidates if p not in reserved and usable(p)), None)
-        if port is None:
-            raise ValueError(f"No available carrier port for {row['engine']}/{row['transport']} near {base}.")
-        reserved.add(port)
-        port_numbers.append(port)
-    return iter(port_numbers)
+    start = min(base, PORT_LIMIT - 64) if base else TRIAL_PORTS.start
+    nearby = range(start, start + (65 if base else len(TRIAL_PORTS)))
+    seen = set(reserved)
+    ports = {}
+    members = [row for row in selected if row["engine"] != gre.ENGINE]
+    # Give each member first claim on its own tested port before allocating substitutes.
+    for reuse in (True, False):
+        for row in members:
+            identity = (row["engine"], row["transport"], row["direction"])
+            if identity in ports:
+                continue
+            tested = row.get("carrierPort")
+            if reuse:
+                candidates = (tested,) if not base and tested in TRIAL_PORTS else ()
+            else:
+                candidates = (base, *nearby) if base else nearby
+            for value in candidates:
+                if value in seen or value == 7777:
+                    continue
+                if (value in remote if row["direction"] == "direct" else has_carrier_port(value)):
+                    ports[identity] = value
+                    seen.add(value)
+                    break
+            if not reuse and identity not in ports:
+                raise ValueError(f"No free carrier port for {row['engine']}/{row['transport']} in {nearby.start}–{nearby.stop - 1}.")
+    reserved.update(seen)
+    return iter(ports[(row["engine"], row["transport"], row["direction"])] for row in members)
 
 
-def select_destination(conn, inbound, probe_key):
-    target = balance.port(kerov.IntPrompt.ask("Destination service port", default=inbound))
+def select_destination(conn, inbound, probe_key, protocol):
+    while True:
+        target = balance.port(kerov.IntPrompt.ask("Destination service port on the exit server", default=inbound))
+        send(conn, action="check-target", target=target, tcp=protocol != "udp")
+        state = expect(conn, "target-checked")
+        if state.get("ready") is True:
+            break
+        kerov.console.print(kerov.Text(f"Exit TCP service 127.0.0.1:{target} is unavailable: {state.get('reason', 'no connection')}.",
+                                       style=kerov.WARN_C))
+        choice = kerov.Prompt.ask("Destination unavailable", choices=["retry", "wait", "cancel"], default="retry")
+        if choice == "wait":
+            break
+        if choice == "cancel":
+            raise ValueError("Group creation cancelled before installing any tunnel.")
     send(conn, action="prepare", target=target, key=probe_key)
     try:
         return target, balance.port(expect(conn, "prepared")["port"])
@@ -735,6 +789,7 @@ def try_carriers(conn, path, index, engine, carrier, direction, name, entry, pee
     if engine == gre.ENGINE:
         port_list = (TRIAL_PORTS.start,)
     last_note = ""
+    first_timeout = None
     for carrier_port in port_list:
         if engine != gre.ENGINE:
             if listening_here and not has_carrier_port(carrier_port):
@@ -744,15 +799,24 @@ def try_carriers(conn, path, index, engine, carrier, direction, name, entry, pee
         try:
             bind = free_port({*TRIAL_PORTS, 7777}, guarded=True)
         except (OSError, ValueError):
-            return "START FAIL", None, "Could not reserve a temporary local forwarding port."
-        board.mark(index, "SETUP")
+            return "START FAIL", None, "Could not reserve a temporary local forwarding port.", None
+        board.mark(index, "RETRY" if first_timeout else "SETUP", carrierPort=carrier_port)
         status, metrics, note = trial_measure(conn, path, index, engine, carrier, direction, name,
-                                              entry, peer, carrier_port, bind, secrets.token_hex(32), board, protocol)
-        if status != "PORT BUSY":
-            return status, metrics, note
-        last_note = note
+                                              entry, peer, carrier_port, bind, secrets.token_hex(32), board, protocol,
+                                              retry=first_timeout is not None)
+        if status == "PORT BUSY":
+            last_note = note
+            continue
+        if status == "NO ECHO" and engine in ("ctunnel", "backhaul", "brokennode") and first_timeout is None:
+            first_timeout = (status, metrics, note, carrier_port)
+            continue
+        if first_timeout is not None:
+            note = (f"Retried on carrier {carrier_port} after no reply on {first_timeout[3]}. " + note).strip()
+        return status, metrics, note, carrier_port
+    if first_timeout is not None:
+        return first_timeout
     side = "entry" if listening_here else "exit"
-    return "SKIPPED", None, last_note or f"No trial carrier port is available on {side} in 49200–49263."
+    return "SKIPPED", None, last_note or f"No trial carrier port is available on {side} in 49200–49263.", None
 
 
 def run_trial_matrix(conn, path, entry, peer, group, protocol, local, exit_engines, info):
@@ -774,22 +838,36 @@ def run_trial_matrix(conn, path, entry, peer, group, protocol, local, exit_engin
                     reason = problems.get(engine, "core unavailable") if isinstance(problems, dict) else "core unavailable"
                     details.append(f"Exit: {str(reason)[:160]}")
                 note = "; ".join(details)
-                outcome, metrics = "SKIPPED", None
+                outcome, metrics, carrier_port = "SKIPPED", None, None
             else:
                 measurement = trial_protocol(engine, carrier, protocol)
-                outcome, metrics, note = try_carriers(conn, path, index, engine, carrier, direction,
+                outcome, metrics, note, carrier_port = try_carriers(conn, path, index, engine, carrier, direction,
                                                       name, entry, peer, measurement, board, remote_ports)
                 if measurement != protocol:
                     note = "TCP diagnostic; this transport has no supported UDP forward in this group. " + note
                     if outcome in ("OK", "UNSTABLE"):
                         outcome = "TCP ONLY"
             board.mark(index, outcome, reason=note, **(metrics or {}))
-            scores = dict(metrics or {})
+            scores = dict(metrics or {}, carrierPort=carrier_port if engine != gre.ENGINE else None)
             if metrics:
                 scores["score"] = rank(metrics)
             rows.append(result_row(engine, carrier, direction, outcome, note.strip(), **scores))
     rows.sort(key=lambda row: (usable_row(row, protocol), row.get("score", -1)), reverse=True)
     return rows
+
+
+def ctunnel_diagnostics(conn, entry):
+    def peer_test(control, link):
+        previous_timeout = control.gettimeout()
+        control.settimeout(570)
+        try:
+            send(control, action="ctunnel-diagnostics", link=link)
+            return str(expect(control, "ctunnel-diagnostic-result").get("report", ""))[:48000]
+        finally:
+            control.settimeout(previous_timeout)
+
+    report = kerov._run_ctunnel_benchmark(conn, entry, peer_test=peer_test)
+    kerov.workflow_diagnostics(report)
 
 
 def choose_group():
@@ -803,6 +881,7 @@ def choose_group():
     group = secrets.token_hex(6)
     with tempfile.TemporaryDirectory(prefix="kerov-balance-") as directory:
         path = Path(directory)
+        kerov.workflow_stage("balancePair")
         with coordinator(entry, control_port, path, token, announce_link) as (conn, peer):
             local = core_inventory()
             info = expect(conn, "cores")
@@ -815,17 +894,30 @@ def choose_group():
             results_path = cache_path(entry, peer, protocol)
             cached = cached_results(results_path, signature_data)
             have_cache = sum(usable_row(row, protocol) for row in cached) >= 2
-            if have_cache and kerov.Prompt.ask("Route test source", choices=["saved", "retest"], default="saved") == "saved":
+            kerov.workflow_stage("testMeasure")
+            reuse_results = have_cache and kerov.Prompt.ask(
+                "Route test source", choices=["saved", "retest"], default="saved") == "saved"
+            if reuse_results:
                 rows = cached
-                kerov.console.print("Using saved results for this server pair. New tunnels will still get a short health check.")
+                kerov.workflow_note("Using saved results for this server pair.", ["Each permanent route will be verified before activation."])
             else:
                 rows = run_trial_matrix(conn, path, entry, peer, group, protocol, local, exit_engines, info)
                 if sum(usable_row(row, protocol) for row in rows) >= 2:
                     results_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
                     balance.write_atomic(results_path, json.dumps(dict(manifest=signature_data, rows=rows)).encode())
+            rows = [{**row, "eligible":usable_row(row, protocol)} for row in rows]
             kerov._render_bench_results(rows, title=f"LOAD BALANCING PATH RANKING · {protocol.upper()}")
+            if "ctunnel" in local and "ctunnel" in exit_engines:
+                if kerov.Confirm.ask("Run the full C-Tunnel diagnostic suite (includes raw and FRP transports)?",
+                                     default=not reuse_results):
+                    kerov.workflow_stage("balanceDiagnostics")
+                    ctunnel_diagnostics(conn, entry)
+            kerov.workflow_stage("balanceMembers")
             selected = choose_members(rows, protocol)
-            base = balance.port(kerov.IntPrompt.ask("Preferred carrier port (additional carriers use nearby free ports)", default=2330))
+            kerov.workflow_stage("balanceEntry")
+            base = kerov.IntPrompt.ask("Carrier port base (0 reuses tested ports)", default=0)
+            if base != 0:
+                base = balance.port(base)
             inbound = balance.port(kerov.IntPrompt.ask("Shared public inbound port", default=2053))
             if inbound in (control_port, 7777):
                 raise ValueError("Choose a public inbound port different from the pairing and panel ports.")
@@ -836,7 +928,7 @@ def choose_group():
             before = balance.config_path("entry")
             original = before.read_bytes() if before.exists() else None
             probe_key = secrets.token_hex(32)
-            target, remote_probe = select_destination(conn, inbound, probe_key)
+            target, remote_probe = select_destination(conn, inbound, probe_key, protocol)
             strategy = kerov.Prompt.ask("Balancing strategy (balanced, best, or rotation)",
                                         choices=["balanced","best","rotation"], default="balanced")
             policy = {"strategy":strategy}
@@ -849,6 +941,8 @@ def choose_group():
                                     free_port(used, guarded=True),target,free_port(used, guarded=True),remote_probe,secrets.token_hex(32),
                                     engine=row["engine"], direction=row["direction"], protocol=protocol)
                        for i,row in enumerate(selected,1)]
+            kerov.workflow_stage("balanceInstall")
+            kerov.workflow_note("Installing selected routes on both servers.", [route_label(cfg) for cfg in configs])
             with ExitStack() as pending:
                 send(conn, action="install", routes=configs)
                 errors = expect(conn, "exit-listeners").get("failed", {})
@@ -868,10 +962,19 @@ def choose_group():
                 def qualified(row):
                     return (protocol == "udp" or row["healthy"]) and (protocol == "tcp" or row["udpHealthy"])
 
-                deadline = time.monotonic() + 35
+                kerov.workflow_stage("balanceVerify")
+                deadline = time.monotonic() + 40
+                last_health = []
                 while True:
                     preflight = balance.preview({**request, "sampleSpeed": False})
                     verified = {row["name"] for row in preflight["routes"] if qualified(row)}
+                    health = [f"{route_label(cfg)} · " +
+                              ("Ready" if row["name"] in verified else
+                               f"TCP {row['reason']} · UDP {row.get('udpReason', '—')}")
+                              for cfg, row in zip(installed, preflight["routes"])]
+                    if health != last_health:
+                        kerov.workflow_note("Checking the permanent routes.", health)
+                        last_health = health
                     if len(verified) == len(installed) or time.monotonic() >= deadline:
                         break
                     time.sleep(0.5)
@@ -884,7 +987,15 @@ def choose_group():
                             kerov.console.print(kerov.Text(
                                 f'{cfg["engine"]}/{cfg["transport"]}: {errors[cfg["name"]]}', style=kerov.WARN_C))
                 if len(verified) < 2:
-                    raise ValueError("Fewer than two permanent routes passed health checks. Changes were rolled back. Retest if using saved results.")
+                    details = " | ".join(f"{route_label(cfg)}: {errors.get(cfg['name'], 'passed')}" for cfg in configs)
+                    raise ValueError("Fewer than two routes passed verification. Changes were rolled back. "
+                                     "Check the listed carrier ports and run a fresh test. " + details)
+                if len(verified) != len(configs):
+                    kerov.workflow_note("Some selected routes failed.", [
+                        f"{route_label(cfg)}: {errors.get(cfg['name'], 'verification failed')}"
+                        for cfg in configs if cfg["name"] not in verified])
+                    if not kerov.Confirm.ask("Start with only the verified routes?", default=False):
+                        raise ValueError("Group creation cancelled. Changes were rolled back.")
                 # Keep only authenticated healthy paths. Discard unsuccessful
                 # members on both sides before final commit.
                 for cfg in installed:
@@ -903,17 +1014,12 @@ def choose_group():
                 send(conn, action="commit", keep=sorted(verified))
                 expect(conn, "committed")
                 pending.pop_all()
-            carriers = [f'{cfg["engine"]}/{cfg["transport"]}:' +
-                        (str(cfg["tunnel_port"]) if "tunnel_port" in cfg else "IKE UDP 500/4500")
-                        for cfg in configs]
-            destination_ready = protocol == "udp" or any(row.get("destinationReady") is True for row in preflight["routes"])
-            state = "Load balancing active" if destination_ready else "Tunnel group installed"
-            kerov.console.print(kerov.Text(f"{state}: {protocol.upper()} {inbound} → peer {target}; "
-                                           f"carriers {', '.join(carriers)}."))
-            if not destination_ready:
-                kerov.console.print(kerov.Text(
-                    f"Tunnels are installed. Waiting for the exit service on 127.0.0.1:{target}.",
-                    style=kerov.WARN_C))
+            kerov.workflow_stage("results")
+            destination_ready = protocol == "udp" or any(
+                row["name"] in verified and row.get("destinationReady") is True for row in preflight["routes"])
+            state = "Load balancing active." if destination_ready else "Group installed. Waiting for the exit TCP service."
+            kerov.workflow_note(state, [f"{protocol.upper()} {inbound} → {peer} · 127.0.0.1:{target}",
+                                       *[f"{cfg['name']} · {route_label(cfg)}" for cfg in configs]])
 
 
 def restore_group(previous):
@@ -937,7 +1043,7 @@ def restore_probe(previous):
 def join_group():
     check_core()
     if balance.running("probe"):
-        raise ValueError("A balancing probe is already in use on this exit server.")
+        raise ValueError("A balancing probe is already running on this exit server. Restart the existing group or stop its exit responder before creating a replacement.")
     link = control_link(kerov.read_sync_link("Paste the kerov-balance:// pairing link:"))
     with tempfile.TemporaryDirectory(prefix="kerov-balance-peer-") as directory:
         with peer_connection(link) as conn:
@@ -950,6 +1056,7 @@ def join_group():
 
 
 def _join(conn, entry, directory):
+    kerov.workflow_stage("balancePair")
     peer = conn.getsockname()[0]
     engines = core_inventory()
     problems = {engine:core_problem(engine) for engine in ENGINE_TRANSPORTS if engine not in engines}
@@ -957,17 +1064,36 @@ def _join(conn, entry, directory):
     available_ports = set()
     while True:
         task = receive(conn)
+        if task.get("action") == "check-target":
+            target = balance.port(task["target"])
+            try:
+                if task.get("tcp") is True:
+                    with socket.create_connection((LOCAL, target), timeout=1):
+                        pass
+            except OSError as error:
+                send(conn, action="target-checked", ready=False, reason=error.strerror or str(error))
+            else:
+                send(conn, action="target-checked", ready=True)
+            continue
         if task.get("action") == "prepare":
             target = balance.port(task["target"])
             exit_key = kerov._added_secret(task["key"],64)
             break
+        if task.get("action") == "ctunnel-diagnostics":
+            kerov.workflow_stage("balanceDiagnostics")
+            send(conn, action="ctunnel-diagnostic-result", report=kerov._run_ctunnel_peer_test(task.get("link", "")))
+            continue
         if task.get("action") == "trial-ports":
+            kerov.workflow_stage("testMeasure")
             send(conn, action="trial-ports", available=[p for p in TRIAL_PORTS if has_carrier_port(p)])
             continue
         if task.get("action") == "port-check":
-            base = balance.port(task["base"])
+            base = task["base"]
+            if type(base) is not int or not 0 <= base <= PORT_LIMIT:
+                raise ValueError("Invalid carrier port base.")
             start = min(base, PORT_LIMIT - 64)
-            available_ports = {p for p in range(start, min(start + 65, PORT_LIMIT + 1)) if has_carrier_port(p)}
+            allowed_ports = range(start, start + 65) if base else TRIAL_PORTS
+            available_ports = {p for p in allowed_ports if has_carrier_port(p)}
             send(conn, action="ports", available=sorted(available_ports))
             continue
         if task.get("action") != "trial":
@@ -1018,6 +1144,7 @@ def _join(conn, entry, directory):
         pending.callback(restore_probe, previous)
         send(conn, action="prepared", ready=True, port=echo)
         values = expect(conn, "install")["routes"]
+        kerov.workflow_stage("balanceInstall")
         if not isinstance(values,list) or not 2 <= len(values) <= balance.MAX_ROUTES:
             raise ValueError(f"Choose between 2 and {balance.MAX_ROUTES} validated group routes.")
         configs = []
@@ -1043,6 +1170,7 @@ def _join(conn, entry, directory):
         failures.update(install_group_routes(
             [cfg for cfg in configs if cfg["direction"] == "reverse" and cfg["name"] not in skipped], "foreign", pending))
         send(conn, action="installed", failed=failures)
+        kerov.workflow_stage("balanceVerify")
         commit = expect(conn, "commit")
         keep = commit.get("keep", [cfg["name"] for cfg in configs])
         if (not isinstance(keep,list) or any(not isinstance(name,str) for name in keep)
@@ -1058,4 +1186,5 @@ def _join(conn, entry, directory):
             balance.write_atomic(previous_path, json.dumps(config).encode())
         send(conn, action="committed")
         pending.pop_all()
-        kerov.console.print("Exit routes and probe are running.")
+        kerov.workflow_stage("results")
+        kerov.workflow_note("Exit routes and probe are running.", [route_label(cfg) for cfg in configs if cfg["name"] in keep])

@@ -409,6 +409,21 @@ class Monitor:
         self.stop = threading.Event()
         self.traffic = TrafficLedger(STATE / "tunnel-traffic.json")
         self.tunnel_traffic = kerov.TunnelTraffic()
+        self.speed_eligibility = {}
+
+    def speed_available(self, tunnel):
+        if tunnel["status"] != "active":
+            return False
+        name = tunnel["name"]
+        try:
+            stat_result = Path(tunnel.get("config") or "").stat() if tunnel.get("config") else None
+        except OSError:
+            stat_result = None
+        stamp = (tunnel.get("sync_link"), tunnel["engine"], tunnel["transport"], tunnel["role"],
+                 tunnel.get("config"), stat_result.st_mtime_ns if stat_result else None)
+        if name not in self.speed_eligibility or self.speed_eligibility[name][0] != stamp:
+            self.speed_eligibility[name] = (stamp, kerov._managed_bench_eligible(tunnel))
+        return self.speed_eligibility[name][1]
 
     def run(self):
         previous = {}
@@ -434,6 +449,8 @@ class Monitor:
                 previously_seen = self.traffic.begin_sample()
                 stamp = time.localtime()
                 tunnels = kerov.list_tunnels(include_retired=True, traffic=True)
+                self.speed_eligibility = {row["name"]: self.speed_eligibility[row["name"]] for row in tunnels
+                                          if row["status"] == "active" and row["name"] in self.speed_eligibility}
                 tunnel_samples = self.tunnel_traffic.sample(tunnels, current)
                 for item in tunnels:
                     row = {key: item.get(key, "") for key in (
@@ -442,7 +459,7 @@ class Monitor:
                     kind = "tcp" if source.startswith("tcp:") else "service" if source.startswith("service:") else "interface"
                     row.update(device=source if kind == "interface" else "", throughput=throughput,
                                trafficSource=kind if source else "", peer=peer_address(item),
-                               speedTest=kerov._managed_bench_eligible(item),
+                               speedTest=self.speed_available(item),
                                traffic=self.traffic.track(row["name"], source, counters,
                                                           previously_seen, stamp))
                     tunnel_rows.append(row)
@@ -505,7 +522,21 @@ class Job:
         item["seq"] = self.sequence
         self.events.append(item)
         if len(self.events) > 1600:
-            del self.events[:400]
+            # Keep a resumable board and current wizard state for browser reloads.
+            snapshot = {}
+            for event in self.events[:-400]:
+                kind = event["type"]
+                if kind == "board":
+                    snapshot = {key: value for key, value in snapshot.items()
+                                if not (isinstance(key, tuple) and key[0] == "progress")}
+                if kind in {"board", "stage", "note", "diagnostics", "options",
+                            "prompt", "accepted", "results", "speed-peer-ready", "deployed"}:
+                    snapshot[kind] = event
+                elif kind == "progress":
+                    snapshot[(kind, event["index"])] = event
+                elif kind in ("link", "download"):
+                    snapshot[(kind, event["seq"])] = event
+            self.events = sorted(snapshot.values(), key=lambda event:event["seq"]) + self.events[-400:]
 
     def read(self):
         for line in self.process.stdout:
@@ -953,10 +984,12 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(error.status, {"error": str(error)})
         except (ValueError, KeyError, TypeError, RecursionError) as error:
             self.reply(400, {"error": str(error)})
-        except (BrokenPipeError, ConnectionError, TimeoutError):
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             pass
-        except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
-            self.reply(500, {"error": str(error)})
+        except (TimeoutError, subprocess.TimeoutExpired) as error:
+            self.reply(504, {"error": kerov.operation_error(error)})
+        except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
+            self.reply(500, {"error": kerov.operation_error(error)})
 
     def api(self, path, query, session, data, write):
         if path in ("/api/balance", "/api/balance/status"):
