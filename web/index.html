@@ -24,8 +24,12 @@
   <div id="panel" class="layout" hidden>
     <div class="workspace">
       <header class="topbar">
-        <a class="brand" href="#" data-page="overview"><span class="brand-mark" aria-hidden="true">⌁</span><strong>Kerov</strong><small>v2.3.30</small></a>
-        <nav class="panel-nav" aria-label="Panel navigation" data-aria="panelNav">
+        <a class="brand" href="#" data-page="overview"><span class="brand-mark" aria-hidden="true">⌁</span><strong>Kerov</strong><small>v2.4.0</small></a>
+        <button type="button" id="mobile-nav-toggle" class="button ghost mobile-nav-toggle"
+          data-act="mobile-navigation" data-aria="panelNav" aria-controls="panel-nav" aria-expanded="false">
+          <span id="mobile-nav-label"></span><span aria-hidden="true">▾</span>
+        </button>
+        <nav id="panel-nav" class="panel-nav" aria-label="Panel navigation" data-aria="panelNav">
           <button type="button" class="nav-item" data-page="overview" data-text="overview">Overview</button>
           <button type="button" class="nav-item" data-page="tunnels" data-text="tunnels">Tunnels</button>
           <button type="button" class="nav-item" data-page="statistics" data-text="statistics">Statistics</button>
@@ -163,9 +167,12 @@
           <div id="balance-workflow"></div>
           <article class="card form-card settings-card">
             <h2 data-text="balGroup">TCP / UDP balancing group</h2>
-            <div id="balance-status" aria-live="polite"></div>
+            <p id="balance-read-error" class="error" role="status"></p>
+            <div id="balance-status"></div>
             <button type="button" id="balance-automatic" class="button ghost" data-text="balAutomatic" hidden>Return to automatic selection</button>
             <details class="balance-logs"><summary data-text="balLogs">Balancing logs</summary><pre id="balance-logs" dir="ltr"></pre></details>
+            <details id="balance-running-actions" class="balance-controls" hidden>
+              <summary data-text="balRunningActions">Routing policy and group members</summary>
             <h3 id="balance-custom-title" data-text="balCustomize">Customize routing</h3>
             <form id="balance-policy">
               <div class="balance-policy-grid">
@@ -192,6 +199,7 @@
               <div id="balance-compatible-members"></div>
               <button type="button" id="balance-create-member" class="button ghost" data-text="balCreateMember">Create member tunnel</button>
             </section>
+            </details>
             <button type="button" class="button primary" id="balance-add" data-text="balanceManual">Use existing tunnels</button>
             <button type="button" class="button ghost" id="balance-restart" data-text="balRestart" hidden>Restart entry group</button>
             <button type="button" class="button ghost" id="balance-stop" data-text="balStop">Stop balancing</button>

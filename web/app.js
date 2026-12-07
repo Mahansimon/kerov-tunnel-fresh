@@ -88,6 +88,9 @@ const persianPrompts = new Map(Object.entries({
   "Set Check Interval":"تنظیم فاصلهٔ بررسی", "Configure Telegram Bot Alerts":"تنظیم هشدارهای ربات تلگرام",
   "Send Test Telegram Alert":"ارسال پیام آزمایشی تلگرام", "Back to Main Menu":"بازگشت به منوی اصلی",
   "Workflow cancelled.":"عملیات لغو شد.",
+  "The operation timed out. Check the service logs and retry.":"مهلت عملیات تمام شد. گزارش‌های سرویس رو بررسی و دوباره تلاش کن.",
+  "The operation ended before it could finish. Check the other server if this operation uses pairing.":"عملیات نیمه‌تمام موند. اگر عملیات به جفت‌سازی نیاز داره، وضعیت سرور مقابل رو بررسی کن.",
+  "The operation could not finish.":"عملیات کامل نشد.",
   "Create a tunnel and generate a sync link":"ساخت تونل و تولید لینک همگام‌سازی",
   "Apply a kerov:// link":"وارد کردن لینک kerov://",
   "Apply a sync link to a backup":"وارد کردن لینک همگام‌سازی برای سرور پشتیبان",
@@ -187,7 +190,7 @@ async function api(path, data) {
   const body = await response.json().catch(() => null);
   if (!response.ok) {
     if (response.status === 401 && path !== "/api/login" &&
-        (path === "/api/settings/password" || (!state.rotatingPassword && revision === state.authRevision))) showLogin();
+        revision === state.authRevision && (path === "/api/settings/password" || !state.rotatingPassword)) showLogin();
     const error = new Error(body?.error || response.statusText || t("requestTimeout"));
     error.status = response.status;
     throw error;
@@ -234,9 +237,15 @@ function updateLanguage() {
   if ($("jump-dialog").open) renderJumpResults();
 }
 
+function setMobileMenu(open) {
+  $("panel-nav").classList.toggle("nav-open",open);
+  $("mobile-nav-toggle").setAttribute("aria-expanded",String(open));
+}
+
 function renderPageHeader() {
   const page = state.page === "create" ? state.createFrom : state.page === "tunnelDetail" ? "tunnels" : state.page;
   setText("page-title",t(page));
+  setText("mobile-nav-label",t(page));
   setText("page-summary",t(page + "Desc"));
   $("create-button").hidden = !["overview","tunnels"].includes(page);
   document.querySelectorAll(".page").forEach(section => {
@@ -264,6 +273,10 @@ function updateStatus() {
 }
 
 function showLogin() {
+  state.authRevision++;
+  setMobileMenu(false);
+  clearTimeout(balanceTimer);
+  clearTimeout(state.logTimer);
   if ($("jump-dialog").open) $("jump-dialog").close();
   clearPasswordSettings();
   clearTimeout(state.poll);
@@ -278,7 +291,7 @@ function showLogin() {
   renderSpeedMeter();
   state.tunnel = null;
   state.create = newCreation();
-  state.loadingCatalog = false;
+  state.catalogRequest = null;
   state.catalog = null;
   state.cachedServerIp = null;
   state.page = "overview";
@@ -325,6 +338,7 @@ async function navigate(page) {
     $("balance-probe-key").value = "";
   }
   if (state.page !== page) $("workflow-conflict")?.remove();
+  setMobileMenu(false);
   state.page = page;
   if (page !== "create" && $("creation-dialog").open) $("creation-dialog").close();
   renderPageHeader();
@@ -360,8 +374,10 @@ async function poll() {
   clearTimeout(state.poll);
   if (!state.live || state.polling) return;
   state.polling = true;
+  const revision = state.authRevision;
   try {
     const snapshot = await api("/api/snapshot");
+    if (revision !== state.authRevision || $("panel").hidden) return;
     if (snapshot.metrics.sample && state.samples.at(-1)?.sample !== snapshot.metrics.sample) {
       state.samples.push(snapshot.metrics);
       const measured = new Map();
@@ -380,7 +396,7 @@ async function poll() {
       ? (Date.now() / 1000 - snapshot.metrics.sample < 20 ? "live" : "stale") : "loading";
     if (document.visibilityState !== "hidden" && !document.querySelector("dialog[open]")) drawLivePage();
   } catch {
-    state.status = "stale";
+    if (revision === state.authRevision) state.status = "stale";
   } finally {
     state.polling = false;
     updateStatus();
@@ -834,9 +850,12 @@ function renderTunnelModal() {
       managedSpeedCompatible(tunnel) ? button("◉ " + t("speed"),{onclick:() => startTunnelSpeed(tunnel.name)}) : null,
       tunnel.peer && tunnel.engine !== "manual-ip" ? button("⌁ " + t("runPing"),{onclick:() => tunnelRequest("ping")}) : null,
       tunnel.engine !== "manual-ip" ? button("↻ " + t("restart"),{onclick:() => tunnelRequest("restart")}) : null,
-      tunnel.engine !== "manual-ip" ? button(t(tunnel.status === "active" ? "stop" : "start"),{onclick:() => {
-        if (tunnel.status !== "active" || window.confirm(t("confirmStop"))) tunnelRequest(tunnel.status === "active" ? "stop" : "start");
-      }},tunnel.status === "active" ? "ghost" : "primary") : null,
+      tunnel.engine !== "manual-ip" ? button("",{id:"tunnel-toggle-service",onclick:() => {
+        const current = state.snapshot.tunnels.find(item => item.name === view.name);
+        if (!current) return;
+        const active = current.status === "active";
+        if (!active || window.confirm(t("confirmStop"))) tunnelRequest(active ? "stop" : "start");
+      }}) : null,
       make("div",{className:"inline-actions",id:"tunnel-hero-status"})),
     make("div",{className:"detail-tabs",role:"group","aria-label":t("tunnelDetail")},tabs.map(id => button(t(id),{
       "aria-pressed":String(view.tab === id), onclick:() => switchTunnelTab(id)
@@ -850,6 +869,13 @@ function refreshTunnelHeader() {
   const tunnel = state.snapshot.tunnels.find(item => item.name === state.tunnel?.name);
   if (!tunnel) return;
   $("tunnel-hero-status")?.replaceChildren(serviceStatus(tunnel.status),tag(t(tunnel.direction)),tag(t(tunnel.role)));
+  const toggle = $("tunnel-toggle-service");
+  if (toggle) {
+    const running = tunnel.status === "active";
+    toggle.textContent = t(running ? "stop" : "start");
+    toggle.classList.toggle("ghost",running);
+    toggle.classList.toggle("primary",!running);
+  }
   setTextIfPresent("detail-rx",metricRate(tunnel.throughput?.[0]));
   setTextIfPresent("detail-tx",metricRate(tunnel.throughput?.[1]));
   setTextIfPresent("detail-traffic-source",tunnel.trafficSource
@@ -1162,10 +1188,15 @@ async function pollJob() {
       if (event.type === "speed-peer-ready") job.peerReady = event.text;
       if (event.type === "deployed") job.deployed = event;
       if (event.type === "link" || event.type === "download") job.links.push(event);
-      if (event.type === "board") job.board = {...event,rows:[],completed:0};
+      if (event.type === "stage") job.stage = event.value;
+      if (event.type === "note") job.note = event;
+      if (event.type === "diagnostics") job.diagnostics = event.text;
+      if (event.type === "board") job.board = {...event,rows:[],completed:0,index:0,seq:event.seq};
       if (event.type === "progress" && job.board) {
         job.board.rows[event.index] = event;
         job.board.completed = event.completed;
+        job.board.index = event.index;
+        job.board.seq = event.seq;
       }
       if (event.type === "results") job.results = event.rows;
       if (event.type === "speed") (job.speed ??= []).push(event);
@@ -1211,7 +1242,7 @@ async function pollJob() {
     }
   }
   finally { job.fetching = false; }
-  if (state.job === job && !job.finished) state.jobTimer = setTimeout(pollJob,950);
+  if (state.job === job && !job.finished) state.jobTimer = setTimeout(pollJob,document.hidden ? 5000 : 950);
 }
 
 function updateWorkflowBadge() {
@@ -1261,6 +1292,9 @@ function renderWorkflow(force = false) {
   $("workflow-header").replaceChildren(...header);
   const stages = inline ? [benchStepper(job)] : [];
   if (job.peerReady && !job.finished) stages.push(message(t("speedPeerReady")));
+  if (job.note) stages.push(make("section",{className:"workflow-note"},
+    make("strong",{},tr(t(job.note.title))),make("ul",{},job.note.rows.map(row => make("li",{},tr(t(row)))))));
+  if (job.lastError) stages.push(message(tr(job.lastError),"error"));
   $("workflow-stage").replaceChildren(...stages);
   $("workflow-links").replaceChildren(...job.links.map(item => {
     if (item.type === "download") return make("div",{className:"workflow-prompt"},make("p",{className:"muted"},t("backupNotice")),
@@ -1270,7 +1304,22 @@ function renderWorkflow(force = false) {
         item.value.startsWith("kerov-balance") ? make("p",{className:"muted"},t("balancePairHint")) : null,
       copyLink(item.value,"link"));
   }));
-  $("workflow-board").replaceChildren(...benchmarkBoard(job));
+  const boardHost = $("workflow-board");
+  const boardKey = JSON.stringify([job.id,state.lang,job.board?.seq,job.results?.length,job.diagnostics,job.stage,job.finished]);
+  if (boardHost.dataset.key !== boardKey) {
+    boardHost.dataset.key = boardKey;
+    const oldScroll = boardHost.querySelector(".bench-live-table");
+    const oldTop = oldScroll?.scrollTop ?? 0;
+    boardHost.replaceChildren(...benchmarkBoard(job));
+    const newScroll = boardHost.querySelector(".bench-live-table");
+    if (newScroll) {
+      newScroll.scrollTop = oldTop;
+      const active = newScroll.querySelector("tr[aria-current]");
+      if (active && (active.offsetTop < oldTop || active.offsetTop + active.offsetHeight > oldTop + newScroll.clientHeight)) {
+        newScroll.scrollTop = Math.max(0,active.offsetTop - newScroll.clientHeight / 2);
+      }
+    }
+  }
   const slot = $("workflow-prompt-slot");
   if (job.prompt && (force || slot.dataset.seq !== String(job.prompt.seq))) {
     slot.dataset.seq = String(job.prompt.seq);
@@ -1360,10 +1409,11 @@ function benchStepper(job) {
     return make("ol",{className:"wizard-steps workflow-steps","aria-label":t("testSteps")},stepStrip(labels,active));
   }
   if (balanceFlow(job.flow)) {
-    const labels = job.flow === "balance-auto" ? ["balancePair","testMeasure","balanceMembers","balanceEntry","results"] : ["balancePair","balance-join","results"];
-    const configuring = job.results?.length && job.prompt &&
-      !["Select balancing members","Select responding paths"].includes(job.prompt.label);
-    const step = job.finished ? labels.length - 1 : configuring ? 3 : job.results?.length ? 2 : job.board || job.promptCount > 1 ? 1 : 0;
+    const labels = job.flow === "balance-auto" ?
+      ["balancePair","testMeasure","balanceMembers","balanceEntry","balanceInstall","balanceVerify","results"] :
+      ["balancePair","testMeasure","balanceInstall","balanceVerify","results"];
+    const stage = job.stage === "balanceDiagnostics" ? "testMeasure" : job.stage;
+    const step = Math.max(0,labels.indexOf(stage));
     return make("ol",{className:"wizard-steps workflow-steps","aria-label":t("testSteps")},stepStrip(labels,step));
   }
   const stages = job.flow === "peer" ? ["peer","testMeasure","results"] :
@@ -1385,18 +1435,40 @@ function benchStepper(job) {
 
 function benchmarkBoard(job) {
   const sections = [];
-  if (job.board && (!job.finished || !(job.results?.length))) {
-    const {cases,rows,completed} = job.board;
-    sections.push(make("h3",{},t("cases") + " · " + num(completed) + " / " + num(cases.length)),
-      make("progress",{max:Math.max(1,cases.length),value:completed,"aria-label":t("complete")}),
-      table(["engine","transport","direction","status","throughput"].map(t),cases.map(([engine,transport,direction],index) => {
-        const item = rows[index];
-        return [ltr(engine),ltr(transport),t(direction),tag(item?.status || t("queue"),item?.status === "OK" ? "good" : ""),
+  if (job.stage === "balanceDiagnostics" && !job.diagnostics) {
+    sections.push(message(t("balanceDiagnosticsRunning")));
+  }
+  if (job.diagnostics) {
+    sections.push(make("details",{className:"workflow-note"},make("summary",{},t("balanceDiagnostics")),
+      make("pre",{className:"tech-output",dir:"ltr"},job.diagnostics)));
+  }
+  if (job.board && !job.results?.length) {
+    const {cases,rows,completed,index} = job.board;
+    const route = cases[index];
+    const current = rows[index];
+    const live = make("div",{className:"bench-current","aria-live":"polite"},
+      make("strong",{dir:"auto"},route ? route[0] + " / " + route[1] : ""),
+      route ? tag(t(route[2])) : null, current ? tag(t("benchState_" + current.status)) : null,
+      current?.data?.carrierPort ? ltr(":" + current.data.carrierPort) : null);
+    const matrix = table(["engine","transport","direction","status","throughput"].map(t),
+      cases.map(([engine,transport,direction],n) => {
+        const item = rows[n];
+        return [ltr(engine),ltr(transport),t(direction),make("div",{},
+          tag(t(item ? "benchState_" + item.status : "queue"),item?.status === "OK" ? "good" : ""),
+          item?.data?.reason ? make("small",{className:"bench-reason"},tr(item.data.reason)) : null),
           ltr(rate(item?.data?.mbps) + " / " + rate(item?.data?.ul_mbps))];
-      })));
+      }));
+    matrix.classList.add("bench-live-table");
+    matrix.querySelectorAll("tbody tr")[index]?.setAttribute("aria-current","true");
+    sections.push(make("h3",{},t("cases") + " · " + num(completed) + " / " + num(cases.length)),
+      live, make("progress",{max:Math.max(1,cases.length),value:completed,"aria-label":t("complete")}),matrix);
   }
   if (job.results?.length) {
-    sections.push(make("h3",{},t("results")),comparisonRows(job.results,job.flow === "coordinator" || job.flow === "balance-auto", job.flow === "coordinator", job.flow === "balance-auto"));
+    const comparison = comparisonRows(job.results,job.flow === "coordinator" || job.flow === "balance-auto",
+      job.flow === "coordinator", job.flow === "balance-auto");
+    if (job.flow === "balance-auto") {
+      sections.push(make("details",{className:"workflow-note"},make("summary",{},t("results") + " · " + num(job.results.length)),comparison));
+    } else sections.push(make("h3",{},t("results")),comparison);
   } else if (job.finished && job.board) {
     sections.push(message(t("testNoResult")));
   }
@@ -1409,22 +1481,24 @@ function comparisonRows(rows, comparison = false, deploy = false, ranked = false
     make("progress",{max,value:Number.isFinite(value) ? Math.max(0,value) : 0,"aria-label":t(sense === "down" ? "rx" : "tx")}),
     make("strong",{dir:"ltr"},Number.isFinite(value) ? rate(value) + " Mbps" : "—"));
   const sorted = ranked ? rows : [...rows].sort((a,b) => (b.mbps || 0) - (a.mbps || 0));
-  const passed = sorted.filter(row => row.display_status === "OK" && row.mbps > 0);
+  const passed = sorted.filter(row => ranked ? row.eligible === true : row.display_status === "OK" && row.mbps > 0);
   const best = passed[0];
   return make("div",{className:"compare-results"},
     comparison ? make("div",{className:"compare-summary"},
       make("div",{},make("small",{},t("testSuccess")),make("b",{},num(passed.length) + " / " + num(rows.length))),
       best ? make("div",{},make("small",{},t(ranked ? "balanceTop" : "testFastest")),make("b",{dir:"ltr"},best.engine + " / " + best.transport),
-        make("span",{dir:"ltr"},metricRate(best.mbps)),
+        make("span",{dir:"ltr"},best.mbps > 0 ? metricRate(best.mbps) : num(best.rtt,1) + " ms"),
         deploy ? button(t("testUseRoute"),{onclick:() => createFromBenchmark(best)},"primary") : null) : null) : null,
     make("div",{className:"compare-legend"},make("span",{},t("rx")),make("span",{},t("tx"))),
     sorted.map(row =>
       make("article",{className:"compare-row" + (comparison && row === best ? " fastest" : "")},
         make("div",{className:"compare-route"},
-          make("strong",{},ltr(row.engine + " / " + row.transport)),tag(row.display_status || "—",row.display_status === "OK" ? "good" : ""),
+          make("strong",{},ltr(row.engine + " / " + row.transport)),tag(row.display_status ? t("benchState_" + row.display_status) : "—",row.display_status === "OK" ? "good" : ""),
           row.direction ? tag(t(row.direction)) : null,
+          ranked && row.eligible ? tag(t("balEligible"),"good") : null,
           make("small",{},[t("rtt") + " " + num(row.rtt,1) + " ms",t("jitter") + " " + num(row.jitter,1) + " ms",
              t("loss") + " " + num(row.loss,1) + "%"].join(" · ")),
+          row.carrierPort ? make("small",{},t("balCarrierPort") + " " + row.carrierPort) : null,
           row.reason ? make("small",{},tr(row.reason)) : null),
         make("div",{className:"bench-bars"},bar(row.mbps,"down"),bar(row.ul_mbps,"up")))));
 }
@@ -1623,20 +1697,26 @@ function creationData() {
 }
 async function openCreation() {
   if (!$("creation-dialog").open) $("creation-dialog").showModal();
-  const draft = state.create;
-  if (!state.catalog && !state.loadingCatalog) {
-    state.loadingCatalog = true;
+  const auth = state.authRevision;
+  if (!state.catalog) {
+    state.create.error = "";
     renderCreation();
     try {
-      const response = await api("/api/tunnel-form");
-      if (state.create !== draft) return;
+      if (!state.catalogRequest) {
+        const request = api("/api/tunnel-form").finally(() => {
+          if (state.catalogRequest === request) state.catalogRequest = null;
+        });
+        state.catalogRequest = request;
+      }
+      const response = await state.catalogRequest;
+      if (auth !== state.authRevision) return;
       state.catalog = response.directions;
       state.cachedServerIp = response.serverIp;
-      state.create.draft.iranIp ||= response.serverIp;
     } catch (error) {
-      if (state.create === draft) state.create.error = error.message;
-    } finally { if (state.create === draft) state.loadingCatalog = false; }
+      if (auth === state.authRevision && state.page === "create") state.create.error = error.message;
+    }
   }
+  if (auth !== state.authRevision || state.page !== "create") return;
   if (!state.create.draft.iranIp && state.cachedServerIp) state.create.draft.iranIp = state.cachedServerIp;
   if (state.catalog && state.createCandidate) {
     const row = state.createCandidate;
@@ -1848,7 +1928,7 @@ function portSection(settings) {
   if (draft.balanceMember) {
     return formCard(t("balCreateMember"),make("p",{},t("balMemberPorts")));
   }
-  const nextRow = () => ({bind:"",target:"",proto:settings.protocols.at(-1)});
+  const nextRow = () => ({bind:"",target:"",proto:settings.defaultProtocol || settings.protocols.at(-1)});
   return formCard(t("forward"),make("p",{className:"muted"},t(settings.default443 ? "defaultForward" : "noForward")),
     ...rows.map((row,index) => make("div",{className:"port-row"},
       controlField(t("entryPort"),make("input",{type:"number",min:1,max:65535,required:"",value:row.bind,dir:"ltr",
@@ -1992,7 +2072,7 @@ Object.assign(translations, {
   balanceDestinationWaiting:["Tunnels are up. Waiting for the exit service","تونل‌ها برقرارند. در انتظار سرویس مقصد"],
   balanceDestinationChecking:["Checking the exit destination","در حال بررسی سرویس مقصد"],
   balance:["Load balancing","توزیع بار"],
-  balanceDesc:["Distribute new TCP connections across selected tunnels.","اتصال‌های جدید TCP را بین تانل‌های انتخابی پخش کنید."],
+  balanceDesc:["Distribute new TCP connections and UDP flows across selected tunnels.","اتصال‌های جدید TCP و جریان‌های UDP را بین تونل‌های انتخابی پخش کنید."],
   balGroup:["TCP / UDP balancing group","گروه توزیع بار TCP و UDP"],
   remapLocalPorts:["Assign a free internal port if the requested local port is occupied","اگر پورت محلی اشغال بود، خودکار پورت داخلی آزاد انتخاب شود"],
   balAutomatic:["Return to automatic selection","بازگشت به انتخاب خودکار"],
@@ -2009,13 +2089,45 @@ Object.assign(translations, {
   balReason_local_only:["Local listener detected; peer is unverified","پورت محلی فعال است، مسیر تا مقصد تأیید نشده"],
   balReason_udp_timeout:["No authenticated UDP reply","پاسخ معتبر UDP دریافت نشد"],
   balReason_ready:["Authenticated probe","تست معتبر تا مقصد"],
-  "balance-auto":["Create automatic group","ساخت خودکار گروه"],
-  "balance-join":["Join automatic group","پیوستن به گروه خودکار"],
+  "balance-auto":["Test and create a new group","آزمون و ساخت گروه تازه"],
+  "balance-join":["Join from the exit server","پیوستن از سرور خارج"],
   "balance-autoDesc":["Tests supported forwarding modes across DaggerConnect, Backhaul, BrokenNode, paqet-plus, C-Tunnel and GRE/IPsec. The five highest-scoring healthy paths (or up to eight chosen manually) share one public TCP and/or UDP port.","حالت‌های فوروارد سازگار در DaggerConnect، Backhaul، BrokenNode، paqet-plus، C-Tunnel و GRE/IPsec تست می‌شوند. تا پنج مسیر برتر خودکار انتخاب می‌شوند یا مسیرها را دستی انتخاب کن."],
   "balance-joinDesc":["On the exit server open Load Balancing → Join automatic group and paste this private link.","روی سرور خارج وارد توزیع بار ← پیوستن به گروه خودکار شوید و این لینک خصوصی را بچسبانید."],
   balanceAutoStart:["Start on entry server","شروع روی سرور ورودی"], balanceJoinStart:["Join on exit server","پیوستن روی سرور خارج"],
+  balanceInstall:["Install on both servers","ساخت روی هر دو سرور"], balanceVerify:["Verify paths","بررسی تونل‌های ساخته‌شده"],
+  balanceDiagnostics:["Full C-Tunnel diagnostics","آزمون کامل C-Tunnel"],
+  balanceDiagnosticsRunning:["Running C-Tunnel's native raw, FRP and transport diagnostics. Route selection resumes after it completes.","آزمون خام، FRP و ترنسپورت‌های C-Tunnel در حال اجراست. بعد از پایان، انتخاب مسیر ادامه پیدا می‌کند."],
+  balUsableRoutes:["Ready / configured paths","مسیر آماده / تنظیم‌شده"],
+  balCollecting:["Waiting for a fresh group status sample.","در انتظار وضعیت تازهٔ گروه."],
+  balStatusUnavailable:["Live status is temporarily unavailable. Retrying…","وضعیت زنده فعلاً در دسترس نیست. در حال تلاش مجدد…"],
+  balRunningActions:["Routing policy and group members","سیاست توزیع و اعضای گروه"],
+  balEligible:["Eligible for this group","قابل انتخاب برای این گروه"],
+  balCarrierPort:["Tested carrier port","پورت ارتباطی تست‌شده"],
+  "Carrier port base (0 reuses tested ports)":["Carrier port base (0 reuses tested ports)","پورت پایهٔ ارتباط بین دو سرور. صفر یعنی استفاده از پورت‌های تست‌شده"],
+  "Destination service port on the exit server":["Destination service port on the exit server","پورت سرویس مقصد روی سرور خارج"],
+  "Destination unavailable":["Destination unavailable","سرویس مقصد در دسترس نیست"],
+  retry:["Check the destination again","بررسی دوبارهٔ مقصد"], wait:["Install and wait for the service","ساخت تونل و انتظار برای سرویس مقصد"],
+  "Start with only the verified routes?":["Start with only the verified routes?","گروه فقط با مسیرهای تأییدشده شروع شود؟"],
+  "Run the full C-Tunnel diagnostic suite (includes raw and FRP transports)?":["Run the full C-Tunnel diagnostic suite (includes raw and FRP transports)?","آزمون کامل C-Tunnel، شامل حالت‌های خام و FRP، اجرا شود؟"],
+  "Installing selected routes on both servers.":["Installing selected routes on both servers.","مسیرهای انتخاب‌شده روی هر دو سرور در حال ساخت هستند."],
+  "Checking the permanent routes.":["Checking the permanent routes.","در حال آزمون مسیرهای ساخته‌شده."],
+  "Some selected routes failed.":["Some selected routes failed.","بعضی مسیرهای انتخاب‌شده در آزمون نهایی ناموفق بودند."],
+  "Using saved results for this server pair.":["Using saved results for this server pair.","نتایج ذخیره‌شدهٔ این جفت‌سرور استفاده می‌شود."],
+  "Each permanent route will be verified before activation.":["Each permanent route will be verified before activation.","هر تونل پیش از فعال شدن دوباره بررسی می‌شود."],
+  "Exit routes and probe are running.":["Exit routes and probe are running.","مسیرها و پاسخ‌دهنده روی سرور خارج اجرا شده‌اند."],
+  "Load balancing active.":["Load balancing active.","توزیع بار فعال است."],
+  "Testing the running tunnel through its existing group probe.":["Testing the running tunnel through its existing group probe.","تست روی همین تونلِ فعال با پاسخ‌دهندهٔ گروه در حال اجراست."],
+  "Group installed. Waiting for the exit TCP service.":["Group installed. Waiting for the exit TCP service.","گروه نصب شد و منتظر سرویس TCP روی سرور خارج است."],
+  "benchState_OK":["Passed","موفق"], "benchState_UNSTABLE":["Unstable","ناپایدار"],
+  "benchState_NO ECHO":["No response","بدون پاسخ"], "benchState_START FAIL":["Startup failed","خطا در اجرا"],
+  "benchState_SKIPPED":["Skipped","رد شد"], "benchState_TCP ONLY":["TCP only","فقط TCP"],
+  "benchState_SETUP":["Starting tunnel","راه‌اندازی تونل"],
+  "benchState_RETRY":["Trying another carrier port","آزمون دوباره روی پورت دیگر"],
+  "benchState_WAITING ECHO":["Waiting for peer","در انتظار پاسخ سرور مقابل"],
+  "benchState_ECHO":["Measuring latency","اندازه‌گیری تأخیر"], "benchState_UDP ECHO":["Checking UDP","آزمون UDP"],
+  "benchState_DOWNLOAD":["Downloading","در حال دانلود"], "benchState_UPLOAD":["Uploading","در حال آپلود"],
   balancePair:["Pair servers","اتصال دو سرور"],
-  balancePairHint:["Paste in Join automatic group on exit. Allow the pairing TCP port on entry and temporary TCP/UDP 49200–49263 between both servers.","در سرور خارج وارد پیوستن به گروه خودکار شوید. پورت TCP جفت‌سازی را روی سرور ورودی و بازهٔ موقت TCP/UDP 49200 تا 49263 را بین دو سرور باز کنید."],
+  balancePairHint:["Paste the link in the exit-server step. Allow the TCP pairing port on entry and TCP/UDP 49200–49263 between the servers for testing and default installation.","لینک را در مرحلهٔ پیوستن روی سرور خارج وارد کن. پورت TCP جفت‌سازی روی ورودی و بازهٔ TCP/UDP 49200 تا 49263 برای تست و نصب پیش‌فرض بین دو سرور باید در دسترس باشد."],
   balanceTop:["Highest-scoring path","مسیر با بالاترین امتیاز"],
   balanceManual:["Use existing tunnels","گروه دستی با تونل‌های موجود"],
   "Entry server public IPv4":["Entry server public IPv4","IPv4 عمومی سرور ورودی"],
@@ -2127,14 +2239,17 @@ function formatBalanceBytes(bytes) {
   return (bytes / 1024 ** 2).toFixed(1) + " MiB";
 }
 
-function renderBalanceStatus(view) {
+function renderBalanceStatus(view, force = false) {
+  const status = $("balance-status");
+  if (!force && (balanceMutation || status.contains(document.activeElement))) return;
   const key = JSON.stringify([state.lang,view.active,view.probeActive,view.destinationPort,view.configured,
     view.routes,view.protocols,view.manualPath,view.lastAssigned,view.lastUDP,view.udpPreferred,view.udpRejected,
     view.preferred,view.rejected,view.rotationBytes,view.rotationNext,view.udpRotationBytes,view.udpRotationNext,
-    view.rotationPool,view.udpRotationPool,view.policy,view.appliedStrategy,view.listenPort,view.listenAddress]);
+    view.rotationPool,view.udpRotationPool,view.policy,view.appliedStrategy,view.listenPort,view.listenAddress,view.collecting]);
   if (key === balanceStatusKey) return;
   balanceStatusKey = key;
   $("balance-add").hidden = view.active;
+  $("balance-running-actions").hidden = !view.active;
   $("balance-auto-start").disabled = view.active;
   $("balance-stop").hidden = !view.active;
   $("balance-restart").hidden = !view.listenPort;
@@ -2147,10 +2262,10 @@ function renderBalanceStatus(view) {
   $("balance-probe").hidden = view.probeActive;
   $("balance-probe-stop").hidden = !view.probeActive;
   $("balance-probe-status").textContent = t(view.probeActive ? "balOn" : "balOff");
-  const status = $("balance-status");
   status.replaceChildren(make("p", {}, t(view.active ? "balOn" : "balOff") +
     (view.active ? " · " + (view.protocols || ["tcp"]).join(" / ").toUpperCase() + " " + view.listenAddress + ":" + view.listenPort : "")));
   if (!view.active) return;
+  if (view.collecting) status.append(message(t("balCollecting")));
   if (view.destinationPort) {
     const healthy = view.routes.filter(row => row.healthy);
     const ready = healthy.some(row => row.destinationReady === true);
@@ -2161,6 +2276,8 @@ function renderBalanceStatus(view) {
   }
   status.append(make("div",{className:"balance-summary"},
     balanceMetric("balStrategy",balanceStrategyLabel(view.appliedStrategy)),
+    balanceMetric("balUsableRoutes",num(view.routes.filter(route => !route.draining &&
+      (route.udpHealthy || route.healthy && route.routingBlock !== "destination")).length) + " / " + num(view.configured.length)),
     balanceMetric("balPreferred",view.preferred || t("balNoPath")),
     view.manualPath ? balanceMetric("balManualActive",view.manualPath) : null,
     balanceMetric("balLastAssigned",view.lastAssigned || "—"),
@@ -2197,7 +2314,10 @@ function balanceRouteCard(route,current,preview = false) {
   const healthy = route.healthy || route.udpHealthy;
   const includesUDP = route.protocols?.includes("udp");
   const waiting = route.routingBlock === "destination" && !route.udpHealthy;
-  const stateLabel = draining ? "balDraining" : waiting ? "balanceDestinationWaiting" : healthy ? "balHealthy" : "balDown";
+  const pending = !healthy && [route.reason,route.udpReason].includes("pending") &&
+    route.protocols?.every(protocol => (protocol === "tcp" ? route.reason : route.udpReason) === "pending");
+  const stateLabel = draining ? "balDraining" : waiting ? "balanceDestinationWaiting" :
+    healthy ? "balHealthy" : pending ? "balReason_pending" : "balDown";
   const reason = route.reason && route.reason !== "ready" && (!route.protocols || route.protocols.includes("tcp")) ?
     "TCP · " + t("balReason_" + route.reason) : null;
   const udpReason = includesUDP && route.udpReason ? "UDP · " + t("balReason_" + route.udpReason) : null;
@@ -2205,10 +2325,17 @@ function balanceRouteCard(route,current,preview = false) {
   const engine = ({dagger:"DaggerConnect",backhaul:"Backhaul",brokennode:"BrokenNode",ctunnel:"C-Tunnel",
     paqet:"paqet-plus","gretap-ipsec":"GRE/IPsec"})[route.engine] || route.engine;
   return make("article",{className:"card balance-route" + (route.preferred ? " preferred" : "")},
-    make("header",{},make("h3",{dir:"auto"},route.name),tag(t(stateLabel),healthy && !draining && !waiting ? "good" : "bad"),
+    make("header",{},make("h3",{dir:"auto"},route.name),tag(t(stateLabel),pending || waiting ? "" : healthy && !draining ? "good" : "bad"),
       route.preferred ? tag(t("balPreferred"),"good") : null),
     engine ? make("div",{className:"balance-route-profile"},ltr(engine + (route.transport ? " / " + route.transport : "")),
       route.direction ? make("span",{className:"muted"},t(route.direction)) : null) : null,
+    route.protocols ? make("div",{className:"inline-actions"},route.protocols.map(protocol => {
+      const tcp = protocol === "tcp";
+      const ok = tcp ? route.healthy && route.routingBlock !== "destination" : route.udpHealthy;
+      const status = tcp && route.routingBlock === "destination" ? "balanceDestinationWaiting" :
+        ok ? "balHealthy" : "balReason_" + (tcp ? route.reason : route.udpReason);
+      return tag(protocol.toUpperCase() + " · " + t(status),ok ? "good" : "");
+    })) : null,
     !preview ? make("div",{className:"balance-route-metrics balance-route-pair"},
       balanceMetric("balActive",num(route.active)),balanceMetric("balAssigned",num(route.total))) : null,
     make("div",{className:"balance-route-metrics"},balanceMetric("balSample",unit(route.speed," Mbps")),
@@ -2291,9 +2418,12 @@ async function loadBalance() {
     balanceView = view;
     renderBalanceRoutes(view);
     renderBalanceStatus(view);
+    $("balance-read-error").textContent = "";
     balanceTimer = setTimeout(refreshBalance, 2000);
   } catch (error) {
-    if (state.page === "balance") toast(tr(error.message), true);
+    if (state.page !== "balance" || request !== balanceRevision) return;
+    $("balance-read-error").textContent = tr(error.message);
+    if (error.status !== 401) balanceTimer = setTimeout(loadBalance, 5000);
   }
 }
 
@@ -2305,13 +2435,21 @@ async function refreshBalance() {
     if (state.page !== "balance" || request !== balanceRevision) return;
     balanceView = view;
     renderBalanceStatus(view);
-  } catch {
-    // The next poll retries a transient status error.
+    $("balance-read-error").textContent = "";
+  } catch (error) {
+    if (state.page !== "balance" || request !== balanceRevision || error.status === 401) return;
+    $("balance-read-error").textContent = t("balStatusUnavailable");
   }
-  if (state.page === "balance" && request === balanceRevision) balanceTimer = setTimeout(refreshBalance,2000);
+  if (state.page === "balance" && request === balanceRevision) {
+    balanceTimer = setTimeout(refreshBalance, document.hidden ? 10000 : 2000);
+  }
 }
 
+let balanceMutation = false;
+
 async function changeBalance(data, control) {
+  if (balanceMutation) return;
+  balanceMutation = true;
   control.disabled = true;
   try {
     if (data.mode === "entry" && data.action === "stop" && !window.confirm(t("balanceStopConfirm"))) return;
@@ -2341,6 +2479,8 @@ async function changeBalance(data, control) {
     else toast(tr(error.message),true);
   } finally {
     control.disabled = false;
+    balanceMutation = false;
+    if (state.page === "balance" && balanceView) renderBalanceStatus(balanceView, true);
   }
 }
 
@@ -2557,6 +2697,11 @@ $("jump-query").addEventListener("keydown",event => {
   if (event.key === "Enter") { event.preventDefault(); $("jump-results").querySelector("button")?.click(); }
 });
 document.addEventListener("keydown",event => {
+  if (event.key === "Escape" && $("mobile-nav-toggle").getAttribute("aria-expanded") === "true") {
+    setMobileMenu(false);
+    $("mobile-nav-toggle").focus();
+    return;
+  }
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k" && !$("panel").hidden && !$("modal").open) {
     event.preventDefault();
     openJumpSearch();
@@ -2615,6 +2760,7 @@ document.addEventListener("click",async event => {
       else clearTimeout(state.poll);
       updateStatus();
       break;
+    case "mobile-navigation": setMobileMenu(control.getAttribute("aria-expanded") !== "true"); break;
     case "search": openJumpSearch(); break;
     case "close-search": $("jump-dialog").close(); break;
     case "close-create": navigate(state.createFrom || "overview"); break;
@@ -2645,7 +2791,11 @@ const chartObserver = new ResizeObserver(() => {
   if (state.page === "statistics") renderStatistics();
 });
 for (const id of ["traffic-chart","stats-network"]) chartObserver.observe($(id));
-document.addEventListener("visibilitychange",() => { if (!document.hidden && !$("panel").hidden) poll(); });
+document.addEventListener("visibilitychange",() => {
+  if (document.hidden || $("panel").hidden) return;
+  poll();
+  if (state.job) pollJob();
+});
 document.documentElement.dataset.theme = localStorage.getItem("kerov-display-theme") === "light" ? "light" : "dark";
 updateLanguage();
 api("/api/session").then(showPanel).catch(showLogin);
