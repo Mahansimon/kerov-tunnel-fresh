@@ -1154,3 +1154,7 @@ dialog.modal::backdrop { backdrop-filter:none;background:#050505ab }
 .wizard-choice input[type=radio],.wizard-choice input[type=checkbox] { width:16px;height:16px;min-height:0;margin:2px 0 0;flex:none }
 .wizard-choice:has(input:checked) { border-color:var(--primary);background:var(--surface-3,var(--surface-2)) }
 .wizard-choice:focus-within { outline:2px solid currentColor;outline-offset:2px }
+
+.balance-logs { margin-block: 12px; }
+.balance-logs summary { cursor: pointer; }
+.balance-logs pre { max-height: 16rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }

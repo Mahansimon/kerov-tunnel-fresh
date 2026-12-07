@@ -174,7 +174,7 @@ function toast(text, danger = false) {
 
 async function api(path, data) {
   const revision = state.authRevision;
-  const budget = path.startsWith("/api/balance") || path.startsWith("/api/tunnel/") ? 65000 : 15000;
+  const budget = path === "/api/balance" && data?.action === "restart" ? 95000 : path.startsWith("/api/balance") || path.startsWith("/api/tunnel/") ? 65000 : 15000;
   const options = {cache:"no-store",signal:AbortSignal.timeout(budget)};
   if (data !== undefined) Object.assign(options, {method:"POST",
     headers:{"Content-Type":"application/json","X-Kerov-Request":"1"}, body:JSON.stringify(data)});
@@ -1854,6 +1854,9 @@ function portSection(settings) {
       wizardField(t("protocol"),settings.protocols.map(proto => [proto,proto.toUpperCase()]),row.proto,"port-protocol-" + index,
         protocol => {row.proto = protocol;}),
       button("×",{"aria-label":t("removeMapping"),onclick:() => {rows.splice(index,1); renderSettings();}}))),
+    ["brokennode","dagger","backhaul","ctunnel","paqet"].includes(state.create.draft.engine) ?
+      make("label",{className:"choice"},make("input",{type:"checkbox",checked:state.create.draft.remapPorts ? "" : null,
+        onchange:event => {state.create.draft.remapPorts = event.target.checked;}}),t("remapLocalPorts")) : null,
     button("+ " + t("addMapping"),{disabled:rows.length >= 50 ? "" : null,onclick:() => {
       rows.push(nextRow()); renderSettings();
       $("dynamic-settings").querySelectorAll(".port-row input[type=number]")[2 * (rows.length - 1)]?.focus();
@@ -1951,9 +1954,9 @@ Object.assign(translations, {
   newPassword:["New password","رمز جدید"],
   confirmPassword:["Confirm new password","تکرار رمز جدید"],
   savePassword:["Save password","ذخیرهٔ رمز"],
-  passwordRules:["Use 12 to 128 characters. Other sessions will be signed out.","رمز باید ۱۲ تا ۱۲۸ کاراکتر باشد. نشست‌های دیگر از حساب خارج می‌شوند."],
+  passwordRules:["Use 5 to 128 characters. Other sessions will be signed out.","رمز باید ۵ تا ۱۲۸ کاراکتر باشد. نشست‌های دیگر از حساب خارج می‌شوند."],
   passwordChanged:["Password updated.","رمز ورود به‌روز شد."],
-  "Use a new password between 12 and 128 characters.":["Use a new password between 12 and 128 characters.","رمز جدید باید ۱۲ تا ۱۲۸ کاراکتر باشد."],
+  "Use a new password between 5 and 128 characters.":["Use a new password between 5 and 128 characters.","رمز جدید باید ۵ تا ۱۲۸ کاراکتر باشد."],
   "The new passwords do not match.":["The new passwords do not match.","رمز جدید و تکرار آن یکسان نیستند."],
   "The current password is incorrect.":["The current password is incorrect.","رمز فعلی اشتباه است."],
   "Choose a password different from the current one.":["Choose a password different from the current one.","رمزی متفاوت با رمز فعلی انتخاب کنید."]
@@ -1983,10 +1986,25 @@ Object.assign(translations, {
   balanceDestinationChecking:["Checking the exit destination","در حال بررسی سرویس مقصد"],
   balance:["Load balancing","توزیع بار"],
   balanceDesc:["Distribute new TCP connections across selected tunnels.","اتصال‌های جدید TCP را بین تانل‌های انتخابی پخش کنید."],
-  balGroup:["TCP balancing group","گروه توزیع بار TCP"],
+  balGroup:["TCP / UDP balancing group","گروه توزیع بار TCP و UDP"],
+  remapLocalPorts:["Assign a free internal port if the requested local port is occupied","اگر پورت محلی اشغال بود، خودکار پورت داخلی آزاد انتخاب شود"],
+  balAutomatic:["Return to automatic selection","بازگشت به انتخاب خودکار"],
+  balManualActive:["Manual path","مسیر انتخاب‌شدهٔ دستی"],
+  balLogs:["Balancing logs","لاگ‌های توزیع بار"],
+  balRotationSeconds:["Maximum seconds before rotation (0 = off)","حداکثر زمان تا چرخش به ثانیه (صفر = خاموش)"],
+  balOptionalProbe:["A key is required only if using a dedicated probe forward.","کلید فقط برای فوروارد اختصاصی تست لازم است."],
+  balNoProbe:["Local listener only","فقط بررسی پورت محلی"],
+  balLastUDP:["Latest UDP flow","مسیر آخرین جریان UDP"],
+  balPreferredUDP:["Preferred UDP path","مسیر ترجیحی UDP"],
+  balUDPActive:["Active UDP flows","جریان‌های فعال UDP"],
+  balUDPAssigned:["Total UDP flows","کل جریان‌های واگذارشدهٔ UDP"],
+  balUDPDrop:["Dropped UDP requests","درخواست‌های UDP ردشده"],
+  balReason_local_only:["Local listener detected; peer is unverified","پورت محلی فعال است، مسیر تا مقصد تأیید نشده"],
+  balReason_udp_timeout:["No authenticated UDP reply","پاسخ معتبر UDP دریافت نشد"],
+  balReason_ready:["Authenticated probe","تست معتبر تا مقصد"],
   "balance-auto":["Create automatic group","ساخت خودکار گروه"],
   "balance-join":["Join automatic group","پیوستن به گروه خودکار"],
-  "balance-autoDesc":["Tests supported forwarding modes across DaggerConnect, Backhaul, BrokenNode, paqet-plus, C-Tunnel and GRE/IPsec. The five highest-scoring healthy paths (or up to eight chosen manually) share one public TCP inbound.","حالت‌های فوروارد سازگار در DaggerConnect، Backhaul، BrokenNode، paqet-plus، C-Tunnel و GRE/IPsec تست می‌شوند. تا پنج مسیر برتر خودکار انتخاب می‌شوند یا مسیرها را دستی انتخاب کن."],
+  "balance-autoDesc":["Tests supported forwarding modes across DaggerConnect, Backhaul, BrokenNode, paqet-plus, C-Tunnel and GRE/IPsec. The five highest-scoring healthy paths (or up to eight chosen manually) share one public TCP and/or UDP port.","حالت‌های فوروارد سازگار در DaggerConnect، Backhaul، BrokenNode، paqet-plus، C-Tunnel و GRE/IPsec تست می‌شوند. تا پنج مسیر برتر خودکار انتخاب می‌شوند یا مسیرها را دستی انتخاب کن."],
   "balance-joinDesc":["On the exit server open Load Balancing → Join automatic group and paste this private link.","روی سرور خارج وارد توزیع بار ← پیوستن به گروه خودکار شوید و این لینک خصوصی را بچسبانید."],
   balanceAutoStart:["Start on entry server","شروع روی سرور ورودی"], balanceJoinStart:["Join on exit server","پیوستن روی سرور خارج"],
   balancePair:["Pair servers","اتصال دو سرور"],
@@ -2020,12 +2038,20 @@ Object.assign(translations, {
   balanceSelectError:["Choose between 2 and 8 different tunnels.","بین ۲ تا ۸ تونل متفاوت انتخاب کنید."],
   balancePreviewError:["No path passed. Check the probe key, responder and TCP forwards.","هیچ مسیر سالمی پیدا نشد. کلید، پاسخ‌دهنده و فورواردهای TCP را بررسی کنید."],
   balanceStopConfirm:["Stop this group and disconnect its open connections?","گروه متوقف و اتصال‌های باز آن قطع شوند؟"],
-  balPick:["Select 2–8 tunnels with separate TCP forwards for user traffic and tests.","برای هرکدام از ۲ تا ۸ تانل، دو پورت مجزا برای ترافیک و تست انتخاب کنید."],
+  balPick:["Select 2–8 tunnels with local TCP or UDP forwards. The probe forward is optional.","بین ۲ تا ۸ تونل با فوروارد TCP یا UDP انتخاب کنید. فوروارد تست اختیاری است."],
   balBind:["Bind IPv4","آدرس IPv4 ورودی"],
-  balPublic:["Public TCP port","پورت عمومی TCP"],
+  balPublic:["Shared public port","پورت عمومی مشترک"],
   balKey:["Shared probe key","کلید مشترک تست"],
   balStart:["Start and test","شروع و تست مسیرها"],
   balStop:["Stop balancing","توقف توزیع بار"],
+  balRestart:["Restart entry group","راه‌اندازی دوبارهٔ گروه ورودی"],
+  balExitRestart:["Restart exit group","راه‌اندازی دوبارهٔ گروه خروجی"],
+  balRestartConfirm:["Restart the group on this server? Active connections may be interrupted.","گروه این سرور راه‌اندازی دوباره شود؟ اتصال‌های موجود ممکن است قطع شوند."],
+  balRestarted:["Local balancing group restarted","گروه توزیع بار این سرور دوباره راه‌اندازی شد"],
+  balRotationTCP:["TCP traffic this turn","ترافیک این نوبت TCP"],
+  balRotationUDP:["UDP traffic this turn","ترافیک این نوبت UDP"],
+  balRotationNext:["Next eligible path","مسیر سالم بعدی"],
+  balRotationPool:["Paths in quality pool","مسیرهای برترِ حاضر در چرخه"],
   balExit:["Exit probe responder","پاسخ‌دهندهٔ تست در سرور مقصد"],
   balExitHelp:["Start the responder at the destination first. Copy the key before starting, then use it at the entry.","کلید را کپی کنید و پاسخ‌دهنده را در مقصد روشن کنید. در سرور ورودی همان کلید را بزنید."],
   balTestPort:["Destination probe port","پورت تست در مقصد"],
@@ -2034,7 +2060,11 @@ Object.assign(translations, {
   balStopProbe:["Stop responder","توقف پاسخ‌دهنده"],
   balTraffic:["Traffic forwarding port","پورت عبور ترافیک"],
   balProbe:["Test forwarding port","پورت عبور تست"],
-  balNoTunnels:["No eligible TCP tunnel forwards found.","تانلی با پورت TCP سازگار پیدا نشد."],
+  balNoTunnels:["No local TCP or UDP tunnel forwards found. Open this page on the server that receives user connections.","فوروارد محلی TCP یا UDP پیدا نشد. این صفحه را روی سروری باز کنید که اتصال کاربر را می‌پذیرد."],
+  balSkipped:["Why some tunnels are missing","چرا بعضی تونل‌ها در فهرست نیستند؟"],
+  balSkipped_remote:["This end has no user-facing listener","فوروارد کاربر روی این سمت تونل قرار ندارد"],
+  balSkipped_noForward:["No local port forward configured","فوروارد محلی برای این تونل پیدا نشد"],
+  balProtocolPreflight:["No route passed the check for","هیچ مسیری تست این پروتکل‌ها را پاس نکرد"],
   balOn:["Running","فعال"],
   balOff:["Stopped","متوقف"],
   balHealthy:["Healthy","سالم"],
@@ -2078,6 +2108,7 @@ Object.assign(translations, {
 });
 
 let balanceView, balanceTimer, balanceRevision = 0;
+let balanceStatusKey = "";
 const balFields = $("balance-routes");
 const balancePolicyFields = $("balance-policy").querySelector(".balance-policy-grid");
 let balanceStep = 0, balancePreview, balanceWizardRevision = 0, balanceWizardBusy = false;
@@ -2090,9 +2121,18 @@ function formatBalanceBytes(bytes) {
 }
 
 function renderBalanceStatus(view) {
+  const key = JSON.stringify([state.lang,view.active,view.probeActive,view.destinationPort,view.configured,
+    view.routes,view.protocols,view.manualPath,view.lastAssigned,view.lastUDP,view.udpPreferred,view.udpRejected,
+    view.preferred,view.rejected,view.rotationBytes,view.rotationNext,view.udpRotationBytes,view.udpRotationNext,
+    view.rotationPool,view.udpRotationPool,view.policy,view.appliedStrategy,view.listenPort,view.listenAddress]);
+  if (key === balanceStatusKey) return;
+  balanceStatusKey = key;
   $("balance-add").hidden = view.active;
   $("balance-auto-start").disabled = view.active;
   $("balance-stop").hidden = !view.active;
+  $("balance-restart").hidden = !view.listenPort;
+  $("balance-probe-restart").hidden = !view.probePort;
+  $("balance-automatic").hidden = !view.active || !view.manualPath;
   $("balance-policy").hidden = !view.active;
   $("balance-policy-save").hidden = !view.active;
   $("balance-custom-title").hidden = !view.active;
@@ -2102,7 +2142,7 @@ function renderBalanceStatus(view) {
   $("balance-probe-status").textContent = t(view.probeActive ? "balOn" : "balOff");
   const status = $("balance-status");
   status.replaceChildren(make("p", {}, t(view.active ? "balOn" : "balOff") +
-    (view.active ? " · " + view.listenAddress + ":" + view.listenPort : "")));
+    (view.active ? " · " + (view.protocols || ["tcp"]).join(" / ").toUpperCase() + " " + view.listenAddress + ":" + view.listenPort : "")));
   if (!view.active) return;
   if (view.destinationPort) {
     const healthy = view.routes.filter(row => row.healthy);
@@ -2115,12 +2155,23 @@ function renderBalanceStatus(view) {
   status.append(make("div",{className:"balance-summary"},
     balanceMetric("balStrategy",balanceStrategyLabel(view.appliedStrategy)),
     balanceMetric("balPreferred",view.preferred || t("balNoPath")),
+    view.manualPath ? balanceMetric("balManualActive",view.manualPath) : null,
     balanceMetric("balLastAssigned",view.lastAssigned || "—"),
+    view.protocols?.includes("udp") ? balanceMetric("balPreferredUDP",view.udpPreferred || "—") : null,
+    view.protocols?.includes("udp") ? balanceMetric("balLastUDP",view.lastUDP || "—") : null,
+    view.protocols?.includes("udp") ? balanceMetric("balUDPDrop",num(view.udpRejected || 0)) : null,
     balanceMetric("balActive",num(view.routes.reduce((sum,row) => sum + (row.active || 0),0))),
     balanceMetric("balRejected",num(view.rejected))));
-  if (view.appliedStrategy === "rotation" && Number.isFinite(view.rotationBytes)) {
-    status.append(balanceMetric("balRotationProgress",num(view.rotationBytes / 1e9,2) + " / " +
-      num(view.policy.rotationGB) + " GB"));
+  if (view.appliedStrategy === "rotation") {
+    for (const [protocol,bytes,next,pool] of [
+      ["TCP",view.rotationBytes,view.rotationNext,view.rotationPool],
+      ["UDP",view.udpRotationBytes,view.udpRotationNext,view.udpRotationPool]
+    ]) {
+      if (!(view.protocols || ["tcp"]).includes(protocol.toLowerCase()) || !Number.isFinite(bytes)) continue;
+      status.append(make("div",{className:"balance-summary"},
+        balanceMetric("balRotation" + protocol,num(bytes / 1e9,2) + " / " + num(view.policy.rotationGB) + " GB"),
+        balanceMetric("balRotationNext",next || "—"),balanceMetric("balRotationPool",pool?.join(" · ") || "—")));
+    }
   }
   if (view.routes.length) status.append(make("div",{className:"balance-route-grid"},view.routes.map(route =>
     balanceRouteCard(route,view.configured.find(row => row.name === route.name)))));
@@ -2136,13 +2187,18 @@ function balanceMetric(label,value) {
 
 function balanceRouteCard(route,current,preview = false) {
   const draining = Boolean(current?.draining);
-  const stateLabel = draining ? "balDraining" : route.healthy ? "balHealthy" : "balDown";
-  const reason = route.reason && route.reason !== "ready" ? t("balReason_" + route.reason) : null;
+  const healthy = route.healthy || route.udpHealthy;
+  const includesUDP = route.protocols?.includes("udp");
+  const waiting = route.routingBlock === "destination" && !route.udpHealthy;
+  const stateLabel = draining ? "balDraining" : waiting ? "balanceDestinationWaiting" : healthy ? "balHealthy" : "balDown";
+  const reason = route.reason && route.reason !== "ready" && (!route.protocols || route.protocols.includes("tcp")) ?
+    "TCP · " + t("balReason_" + route.reason) : null;
+  const udpReason = includesUDP && route.udpReason ? "UDP · " + t("balReason_" + route.udpReason) : null;
   const unit = (value,suffix) => Number.isFinite(value) ? displayNumber(value) + suffix : "—";
   const engine = ({dagger:"DaggerConnect",backhaul:"Backhaul",brokennode:"BrokenNode",ctunnel:"C-Tunnel",
     paqet:"paqet-plus","gretap-ipsec":"GRE/IPsec"})[route.engine] || route.engine;
   return make("article",{className:"card balance-route" + (route.preferred ? " preferred" : "")},
-    make("header",{},make("h3",{dir:"auto"},route.name),tag(t(stateLabel),route.healthy && !draining ? "good" : "bad"),
+    make("header",{},make("h3",{dir:"auto"},route.name),tag(t(stateLabel),healthy && !draining && !waiting ? "good" : "bad"),
       route.preferred ? tag(t("balPreferred"),"good") : null),
     engine ? make("div",{className:"balance-route-profile"},ltr(engine + (route.transport ? " / " + route.transport : "")),
       route.direction ? make("span",{className:"muted"},t(route.direction)) : null) : null,
@@ -2153,9 +2209,12 @@ function balanceRouteCard(route,current,preview = false) {
     !preview ? make("div",{className:"balance-route-metrics balance-route-pair"},
       balanceMetric("balScore",unit(route.score,route.weight ? " · " + t("balWeight") + " " + route.weight : "")),
       balanceMetric("balFlow",volume(route.downloaded) + " / " + volume(route.uploaded))) : null,
+    includesUDP && !preview ? make("div",{className:"balance-route-metrics balance-route-pair"},
+      balanceMetric("balUDPActive",num(route.udpActive)),balanceMetric("balUDPAssigned",num(route.udpTotal))) : null,
     reason ? make("small",{className:"balance-reason"},reason) : null,
+    udpReason ? make("small",{className:"balance-reason"},udpReason + (route.udpLatency == null ? "" : " · " + unit(route.udpLatency," ms"))) : null,
     !preview ? make("div",{className:"inline-actions"},
-      route.healthy && !draining && route.destinationReady !== false ?
+      healthy && !draining && (route.udpHealthy || route.destinationReady !== false) ?
         button(t("balActivate"),{onclick:event => changeBalance(
           {mode:"entry",action:"activate",route:route.name},event.currentTarget)}) : null,
       button(t(draining ? "balResume" : "balDrain"),{onclick:event => changeBalance(
@@ -2180,17 +2239,25 @@ function renderBalanceRoutes(view) {
   }
   balFields.replaceChildren();
   if (!view.catalog.length) balFields.append(message(t("balNoTunnels")));
+  if (view.catalogSkipped?.length) {
+    balFields.append(make("details",{},make("summary",{},t("balSkipped")),
+      make("ul",{},view.catalogSkipped.map(row => make("li",{},ltr(row.name)," · ",t("balSkipped_" + row.reason))))));
+  }
   for (const tunnel of view.catalog) {
     const saved = view.configured.find(route => route.name === tunnel.name);
     const enabled = make("input", {type:"checkbox"});
     enabled.checked = !!saved;
-    const selectors = [["traffic","balTraffic"], ["probe","balProbe"]].map(([key,label]) => {
-      const value = saved ? saved[key] : tunnel.ports[key === "traffic" ? 0 : 1]?.bind ?? "";
-      const field = wizardField(t(label),tunnel.ports.map(row => [row.bind, row.bind + " → " + row.target]),
-                               value,"bal-" + tunnel.name + "-" + key,() => {});
-      field.dataset.port = key;
-      return field;
-    });
+    const selector = (kind, choices, value) => {
+      const input = make("select",{dir:"ltr","data-port":kind},choices.map(([id,title])=>make("option",{value:id},title)));
+      if (choices.some(([id])=>id === value)) input.value = value;
+      return controlField(t(kind === "traffic" ? "balTraffic" : "balProbe"),input);
+    };
+    const traffic = tunnel.ports.map(row => [row.bind + ":" + (row.proto || "tcp"),
+      (row.proto || "tcp").toUpperCase() + " " + row.bind + " → " + row.target]);
+    const probes = [["0",t("balNoProbe")],...tunnel.ports.map(row=>[String(row.bind),
+      (row.proto || "tcp").toUpperCase() + " " + row.bind + " → " + row.target])];
+    const selectors = [selector("traffic",traffic,saved ? saved.traffic + ":" + (saved.protocol || "tcp") : traffic[0]?.[0]),
+                       selector("probe",probes,String(saved?.probe || 0))];
     balFields.append(make("fieldset", {"data-tunnel":tunnel.name},
       make("legend", {}, make("label", {}, enabled, " " + tunnel.name + " · " + tunnel.engine + "/" + tunnel.transport)),
       selectors));
@@ -2198,6 +2265,7 @@ function renderBalanceRoutes(view) {
   $("balance-address").value = view.listenAddress ?? "0.0.0.0";
   $("balance-port").value = view.listenPort ?? 2053;
   $("balance-probe-port").value = view.probePort ?? 29500;
+  $("balance-protocol").value = view.protocol || "auto";
   for (const [key,value] of Object.entries(view.policy)) {
     for (const input of balancePolicyFields.querySelectorAll("input")) {
       if (input.name !== key) continue;
@@ -2216,7 +2284,7 @@ async function loadBalance() {
     balanceView = view;
     renderBalanceRoutes(view);
     renderBalanceStatus(view);
-    balanceTimer = setTimeout(refreshBalance, 4000);
+    balanceTimer = setTimeout(refreshBalance, 2000);
   } catch (error) {
     if (state.page === "balance") toast(tr(error.message), true);
   }
@@ -2233,28 +2301,30 @@ async function refreshBalance() {
   } catch {
     // The next poll retries a transient status error.
   }
-  if (state.page === "balance" && request === balanceRevision) balanceTimer = setTimeout(refreshBalance,4000);
+  if (state.page === "balance" && request === balanceRevision) balanceTimer = setTimeout(refreshBalance,2000);
 }
 
 async function changeBalance(data, control) {
   control.disabled = true;
   try {
     if (data.mode === "entry" && data.action === "stop" && !window.confirm(t("balanceStopConfirm"))) return;
+    if (data.action === "restart" && !window.confirm(t("balRestartConfirm"))) return;
     if (data.mode === "entry" && data.action === "start") setText("balance-wizard-error","");
     toast(t(data.action === "start" ? "balWait" : "balMaintenance"));
     const view = await api("/api/balance",data);
+    if (data.action === "restart") toast(t("balRestarted"));
     if (data.action === "start") {
       if (data.mode === "entry") $("balance-dialog").close();
       $("balance-key").value = "";
       $("balance-probe-key").value = "";
     }
     if (state.page === "balance") {
-      if (data.action === "drain" || data.action === "policy" || data.action === "activate") {
+      if (["drain","policy","activate","automatic"].includes(data.action)) {
         balanceView = view;
-        if (data.action === "activate") {
-          balancePolicyFields.querySelector('input[name="strategy"][value="rotation"]').checked = true;
-        }
+        balanceRevision++;
+        clearTimeout(balanceTimer);
         renderBalanceStatus(view);
+        balanceTimer = setTimeout(refreshBalance,2000);
       } else {
         await loadBalance();
       }
@@ -2269,10 +2339,22 @@ async function changeBalance(data, control) {
 
 function balanceRequest(action) {
   const routes = [...balFields.querySelectorAll("[data-tunnel]")].filter(row => row.querySelector("legend input").checked)
-    .map(row => ({name:row.dataset.tunnel,traffic:Number(row.querySelector('[data-port="traffic"] input:checked')?.value),
-                  probe:Number(row.querySelector('[data-port="probe"] input:checked')?.value)}));
+    .map(row => {
+      const [traffic,protocol] = row.querySelector('[data-port="traffic"]').value.split(":");
+      return {name:row.dataset.tunnel,traffic:Number(traffic),protocol,
+              probe:Number(row.querySelector('[data-port="probe"]').value)};
+    });
   return {mode:"entry",action,routes,policy:balancePolicy(),address:$("balance-address").value.trim(),
-          port:Number($("balance-port").value),key:$("balance-key").value.trim()};
+          protocol:$("balance-protocol").value,port:Number($("balance-port").value),key:$("balance-key").value.trim()};
+}
+
+function unreadyBalanceProtocols(view) {
+  return view?.protocols?.filter(protocol => !view.readyProtocols?.includes(protocol)) || [];
+}
+
+function canStartBalance(view) {
+  return view?.protocols ? view.protocols.length > 0 && !unreadyBalanceProtocols(view).length :
+    Boolean(view?.routes.some(row => row.healthy || row.udpHealthy));
 }
 
 function renderBalanceWizard() {
@@ -2282,7 +2364,7 @@ function renderBalanceWizard() {
   });
   setText("balance-back",t(balanceStep ? "wizardPrevious" : "close"));
   setText("balance-next",t(balanceStep === 3 ? "balStart" : "wizardNext"));
-  $("balance-next").disabled = balanceWizardBusy || (balanceStep === 3 && !balancePreview?.routes.some(row => row.healthy));
+  $("balance-next").disabled = balanceWizardBusy || (balanceStep === 3 && !canStartBalance(balancePreview));
   $("balance-retest").disabled = balanceWizardBusy;
   if (balanceStep === 3) {
     const data = balanceRequest("preview");
@@ -2305,7 +2387,10 @@ async function testBalanceWizard() {
     const result = await api("/api/balance",balanceRequest("preview"));
     if (serial !== balanceWizardRevision || balanceStep !== 3 || !$("balance-dialog").open) return;
     balancePreview = result;
-    if (!result.routes.some(row => row.healthy)) setText("balance-wizard-error",t("balancePreviewError"));
+    if (!canStartBalance(result)) {
+      const protocols = unreadyBalanceProtocols(result).join(", ").toUpperCase();
+      setText("balance-wizard-error",protocols ? t("balProtocolPreflight") + " " + protocols : t("balancePreviewError"));
+    }
   } catch (error) {
     if (serial === balanceWizardRevision && $("balance-dialog").open) setText("balance-wizard-error",tr(error.message));
   } finally {
@@ -2333,6 +2418,13 @@ $("balance-back").addEventListener("click",() => {
   setText("balance-wizard-error","");
   renderBalanceWizard();
 });
+$("balance-automatic").addEventListener("click",event =>
+  changeBalance({mode:"entry",action:"automatic"},event.currentTarget));
+$("balance-logs").parentElement.addEventListener("toggle",async event => {
+  if (!event.currentTarget.open) return;
+  try { setText("balance-logs",(await api("/api/balance/logs")).logs || "—"); }
+  catch (error) { setText("balance-logs",tr(error.message)); }
+});
 $("balance-retest").addEventListener("click",testBalanceWizard);
 $("balance-dialog").addEventListener("close",() => {
   balanceWizardRevision++;
@@ -2351,7 +2443,7 @@ $("balance-entry").addEventListener("submit",event => {
     if (count < 2 || count > 8) { setText("balance-wizard-error",t("balanceSelectError")); return; }
   }
   if (balanceStep === 3) {
-    if (balancePreview?.routes.some(row => row.healthy)) {
+    if (canStartBalance(balancePreview)) {
       changeBalance(balanceRequest("start"),event.submitter);
     }
     return;
@@ -2374,8 +2466,9 @@ $("balance-keygen").addEventListener("click",() => {
     .map(byte => byte.toString(16).padStart(2,"0")).join("");
   $("balance-probe-key").select();
 });
-for (const [id,mode] of [["balance-stop","entry"],["balance-probe-stop","probe"]]) {
-  $(id).addEventListener("click",event => changeBalance({mode,action:"stop"},event.currentTarget));
+for (const [id,mode,action] of [["balance-stop","entry","stop"],["balance-probe-stop","probe","stop"],
+  ["balance-restart","entry","restart"],["balance-probe-restart","probe","restart"]]) {
+  $(id).addEventListener("click",event => changeBalance({mode,action},event.currentTarget));
 }
 
 $("password-settings").addEventListener("submit", async event => {
@@ -2388,8 +2481,8 @@ $("password-settings").addEventListener("submit", async event => {
     message.textContent = t(text);
     message.classList.toggle("error",error);
   };
-  if ([...newPassword].length < 12 || [...newPassword].length > 128 || !newPassword.trim()) {
-    display("Use a new password between 12 and 128 characters.",true);
+  if ([...newPassword].length < 5 || [...newPassword].length > 128 || !newPassword.trim()) {
+    display("Use a new password between 5 and 128 characters.",true);
     return;
   }
   if (newPassword !== confirmation) {
