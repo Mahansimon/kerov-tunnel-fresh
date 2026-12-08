@@ -279,6 +279,11 @@ WantedBy=multi-user.target
 
 
 def cli_menu():
+    while _web_panel_action():
+        pass
+
+
+def _web_panel_action():
     kerov._print_cli_options("WEB PANEL", (
         ("1", "Install / Start Web Panel", "HTTPS on server IP, port 7777"),
         ("2", "Stop Web Panel", ""),
@@ -287,7 +292,7 @@ def cli_menu():
         ("5", "Reset Web Panel Password", "Generate a new password"),
         ("0", "Back", ""),
     ))
-    action = kerov.Prompt.ask("Select", choices=["0", "1", "2", "3", "4", "5"], default="1")
+    action = kerov.Prompt.ask("Select", choices=["0", "1", "2", "3", "4", "5"], default="0")
     try:
         if action == "1":
             setup()
@@ -302,9 +307,10 @@ def cli_menu():
         elif action == "5" and kerov.Confirm.ask("Reset the password and sign out panel sessions?", default=False):
             reset_panel_password()
     except (RuntimeError, OSError, ValueError, subprocess.TimeoutExpired) as error:
-        kerov.console.print(kerov.Text(str(error), style="red"))
+        kerov.console.print(kerov.Text(f"Web panel: {kerov.operation_error(error)}", style=kerov.BAD_C))
     if action != "0":
         kerov.pause()
+    return action != "0"
 
 
 def finite_json(value):

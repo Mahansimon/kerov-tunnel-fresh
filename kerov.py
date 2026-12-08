@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Kerov Tunnel v2.4.2 — Multi-Core Tunnel Manager & Smart Benchmark CLI
+Kerov Tunnel v2.4.3 — Multi-Core Tunnel Manager & Smart Benchmark CLI
 Engines:
   [Reverse] BrokenNode (12 transports incl. ip-spoofing)
             DaggerConnect v4.3.1 (13 transports)
@@ -429,7 +429,7 @@ def _sample_net_mbps():
 
 
 UI_MAX_W = 112
-KEROV_VERSION = "v2.4.2"
+KEROV_VERSION = "v2.4.3"
 if console.color_system in ("256", "truecolor"):
     ACCENT, DIVIDER = "#ff7861", "#785a50"
     CREAM, MUTED = "#f3eee7", "#b5ada4"
@@ -563,6 +563,7 @@ def render_header(*, main_menu=False):
     console.print(usage)
     if w >= 55:
         console.print(Rule(style=DIVIDER, characters="─"))
+    return tunnels
 
 
 def pause():
@@ -1693,7 +1694,7 @@ def create_tunnel_menu():
         ("2", "Foreign Server", "Apply a kerov:// link"),
         ("0", "Back", ""),
     ))
-    side_choice = Prompt.ask("[bold cyan]kerov > Select[/]", choices=["0", "1", "2"], default="1")
+    side_choice = Prompt.ask("Server role", choices=["0", "1", "2"], default="0")
     if side_choice == "0":
         return
 
@@ -2300,9 +2301,18 @@ def wizard_kerov_udp(name: str, iran_ip: str, foreign_ip: str, *, inspect_only=F
 # ==============================================================================
 
 def manage_tunnels_menu():
+    query = ""
     while True:
         render_header()
         tunnels = list_tunnels(include_retired=True)
+        if not tunnels:
+            console.print(Text("No tunnels configured. Use Main Menu → 01 Create Tunnel.", style=MUTED))
+            pause()
+            return
+        if query:
+            console.print(Text(f"Filter: {query}", style=MUTED))
+            tunnels = [t for t in tunnels if any(query in str(t.get(field, "")).casefold()
+                       for field in ("name", "engine", "transport", "status", "direction", "role"))]
         tbl = Table(title=_section_title("MANAGED TUNNELS"), box=box.SIMPLE_HEAD, border_style=DIVIDER, header_style=f"bold {CREAM}", expand=True)
         tbl.add_column("#", style="bold cyan", width=4)
         tbl.add_column("Name", style="bold white")
@@ -2314,17 +2324,20 @@ def manage_tunnels_menu():
             label = _instance_status(t["engine"], t["status"])
             st_str = f"[bold green]● {label}[/]" if t["status"] == "active" else f"[bold red]○ {label}[/]"
             engine = "Retired Private IP" if t["engine"] == RETIRED_PRIVATE_IP_ENGINE else t["engine"]
-            tbl.add_row(str(idx), t["name"], engine, f"{t['direction']} ({t['role']})", t["transport"], st_str)
+            tbl.add_row(str(idx), Text(t["name"]), Text(engine), Text(f"{t['direction']} ({t['role']})"),
+                        Text(t["transport"]), st_str)
         console.print(tbl)
         if not tunnels:
-            console.print("[dim]  No tunnels configured yet.[/]")
-            pause()
-            return
-
-        sel = Prompt.ask("[bold cyan]Select tunnel # (0 = Back to Main Menu)[/]", default="0").strip()
+            console.print(Text("No matching tunnels. Clear the filter or enter a different one.", style=WARN_C))
+        sel = Prompt.ask("Tunnel number · F Filter · 0 Back", default="0").strip().lower()
         if sel == "0":
             return
-        if not sel.isdigit() or not (1 <= int(sel) <= len(tunnels)):
+        if sel == "f":
+            query = Prompt.ask("Name, engine, transport or status (blank clears)", default="").strip().casefold()
+            continue
+        if sel not in {str(i) for i in range(1, len(tunnels) + 1)}:
+            console.print(Text("Enter a displayed tunnel number, F to filter, or 0 to go back.", style=BAD_C))
+            pause()
             continue
         t = tunnels[int(sel) - 1]
         if t["engine"] == RETIRED_PRIVATE_IP_ENGINE:
@@ -2351,14 +2364,15 @@ def manage_tunnels_menu():
                 ("1", "Start", ""),
                 ("2", "Stop", ""),
                 ("3", "Restart", ""),
-                ("4", "Live Logs", ""),
-                ("5", "Edit Config", ""),
-                ("6", "Show Sync Link", "kerov://"),
-                ("7", "Delete Tunnel", ""),
+                ("4", "Live Logs", "Follow service logs · Ctrl+C returns here"),
+                ("5", "Edit Tunnel", "Validate and apply the saved configuration"),
+                ("6", "Show Sync Link", "Copy the current configuration for the peer"),
+                ("7", "Delete Tunnel", "Remove this instance on this server"),
+                ("8", "Apply Updated Sync Link", "Update this instance from its peer"),
                 ("0", "Back to Tunnel List", ""),
                 ("m", "Main Menu", ""),
             ))
-            act = Prompt.ask("Action", choices=["0", "1", "2", "3", "4", "5", "6", "7", "m"], default="0")
+            act = Prompt.ask("Action", choices=["0", "1", "2", "3", "4", "5", "6", "7", "8", "m"], default="0")
             if act == "0":
                 break
             elif act == "m":
@@ -2385,37 +2399,31 @@ def manage_tunnels_menu():
                     subprocess.run(["journalctl", *args, "-n", "40", "-f"])
                 except KeyboardInterrupt:
                     pass
-            elif act == "5":
-                if is_balance_route(t):
-                    console.print("Recreate the group in option 11 to change its route configuration.")
-                    continue
-                ed = shutil.which("nano") or shutil.which("vi") or "vi"
-                subprocess.run([ed, t["config"]])
-                if Confirm.ask("Restart tunnel to apply changes?", default=True):
-                    if t["engine"] == "ctunnel" and t.get("native_name"):
-                        try:
-                            cfg = json.loads(Path(t["config"]).read_text(encoding="utf-8"))
-                            if cfg["name"] != t["name"] or cfg["engine"] != "ctunnel":
-                                raise ValueError("The managed name and engine cannot be edited.")
-                            link = encode_link("kerov", cfg)
-                            deploy_ctunnel(cfg, t["role"], link, update=True)
-                            t["sync_link"], t["transport"], t["direction"] = link, cfg["transport"], cfg["direction"]
-                        except (ValueError, OSError, TypeError, KeyError, RuntimeError, subprocess.CalledProcessError) as error:
-                            console.print(Text(str(error), style=BAD_C))
-                        continue
-                    result = run_cmd(["systemctl", "restart", svc])
-                    if result.returncode:
-                        console.print(Text(result.stderr.strip() or f"Could not restart {svc}.", style="red"))
+            elif act in ("5", "8"):
+                try:
+                    if act == "5" and not t.get("sync_link"):
+                        console.print(Text("Legacy tunnel: opening the local engine file. The peer requires a matching manual edit.", style=WARN_C))
+                        _edit_legacy_engine_config(t, svc)
+                        updated = False
+                    else:
+                        updated = _edit_tunnel_cli(t, apply_link=act == "8")
+                    if updated:
+                        t = next((row for row in list_tunnels(include_retired=True)
+                                  if (row["name"], row["engine"]) == (t["name"], t["engine"])), t)
+                        svc = t["service"]
+                except (ValueError, OSError, TypeError, KeyError, RuntimeError, subprocess.SubprocessError) as error:
+                    console.print(Text(f"Tunnel edit failed: {operation_error(error)}", style=BAD_C))
+                pause()
             elif act == "6":
                 slink = t.get("sync_link", "")
                 if slink:
                     print_copyable_link(
                         f"SYNC LINK FOR '{t['name']}'",
                         slink,
-                        "Copy this single line and paste it on your FOREIGN server (Create Tunnel -> Option 2):"
+                        "New peer: Create Tunnel → Foreign Server. Existing peer: Manage Tunnels → Apply Updated Sync Link."
                     )
                 else:
-                    console.print("[yellow]! Sync link not stored for this legacy tunnel (recreate it in v2.2 to store automatically).[/]")
+                    console.print(Text("This legacy tunnel has no saved sync link.", style=WARN_C))
                 pause()
             elif act == "7":
                 if Confirm.ask(f"Permanently delete tunnel '{t['name']}'?", default=False):
@@ -2427,6 +2435,73 @@ def manage_tunnels_menu():
                     else:
                         console.print(f"[green]✔ Deleted '{t['name']}'.[/]")
                         break
+
+
+def _edit_legacy_engine_config(t, svc):
+    if is_balance_route(t):
+        console.print("Edit the group under 11 Load Balancing → Routing & members.")
+        return
+    ed = shutil.which("nano") or shutil.which("vi") or "vi"
+    subprocess.run([ed, t["config"]])
+    if Confirm.ask("Restart tunnel to apply changes?", default=True):
+        if t["engine"] == "ctunnel" and t.get("native_name"):
+            try:
+                cfg = json.loads(Path(t["config"]).read_text(encoding="utf-8"))
+                if cfg["name"] != t["name"] or cfg["engine"] != "ctunnel":
+                    raise ValueError("The managed name and engine cannot be edited.")
+                link = encode_link("kerov", cfg)
+                deploy_ctunnel(cfg, t["role"], link, update=True)
+                t["sync_link"], t["transport"], t["direction"] = link, cfg["transport"], cfg["direction"]
+            except (ValueError, OSError, TypeError, KeyError, RuntimeError, subprocess.CalledProcessError) as error:
+                console.print(Text(str(error), style=BAD_C))
+            return
+        result = run_cmd(["systemctl", "restart", svc])
+        if result.returncode:
+            console.print(Text(result.stderr.strip() or f"Could not restart {svc}.", style="red"))
+
+
+def _edit_tunnel_cli(tunnel, *, apply_link):
+    from kerov_web import edit_tunnel_configuration
+
+    if not tunnel.get("sync_link"):
+        raise ValueError("This legacy tunnel has no saved configuration link. Use the backup toolkit before editing engine files.")
+    current = edit_tunnel_configuration(tunnel, {})
+    if apply_link:
+        link = read_sync_link("Paste the updated kerov:// link from the other server:")
+        if not link:
+            return False
+        request = {"link": link}
+    else:
+        editor = shutil.which("nano") or shutil.which("vi")
+        if not editor:
+            raise ValueError("Install nano or vi to edit the saved tunnel configuration.")
+        console.print(Text(
+            "Edit the JSON in the text editor. Keep the name, engine and direction. "
+            "Save and exit to review before applying.", style=MUTED))
+        with tempfile.TemporaryDirectory(prefix="kerov-edit-") as directory:
+            draft = Path(directory) / "tunnel.json"
+            draft.write_text(json.dumps(current["configuration"], indent=2) + "\n", encoding="utf-8")
+            subprocess.run([editor, str(draft)], check=True)
+            proposed = json.loads(draft.read_text(encoding="utf-8"))
+        from kerov_web import validate_tunnel_update
+        request = {"configuration": validate_tunnel_update(current["configuration"], proposed)}
+        changed = sorted(field for field in current["configuration"].keys() | proposed.keys()
+                         if current["configuration"].get(field) != proposed.get(field))
+        if not changed:
+            console.print(Text("No settings changed.", style=MUTED))
+            return False
+        console.print(Text("Changed fields: " + ", ".join(changed), style=CREAM))
+    if not Confirm.ask("Apply now? The tunnel service may restart briefly.", default=False):
+        return False
+    result = edit_tunnel_configuration(tunnel, request)
+    if not result["changed"]:
+        console.print(Text("The tunnel already has these settings.", style=MUTED))
+        return False
+    console.print(Text("Tunnel configuration applied.", style=OK_C))
+    if not apply_link:
+        print_copyable_link("UPDATED SYNC LINK", result["link"],
+                            "For shared changes, open the same tunnel on the peer and select Apply Updated Sync Link.")
+    return True
 
 
 # ==============================================================================
@@ -4356,13 +4431,16 @@ def parse_selection(value, options, minimum, maximum):
     raise ValueError(f"Select {minimum} to {maximum} of the listed options.")
 
 
-def choose_many(label, options, *, defaults=(), minimum=1, maximum=None):
+def choose_many(label, options, *, defaults=(), minimum=1, maximum=None, cancel=False):
     choices = {str(i): key for i, (key, _, _) in enumerate(options, 1)}
     for (number, _), (_, title, detail) in zip(choices.items(), options):
         console.print(_menu_cell(number, title, detail))
     default = ",".join(number for number, key in choices.items() if key in defaults)
     while True:
-        value = Prompt.ask(f"{label} (comma-separated numbers)", default=default)
+        hint = ", 0 = Cancel" if cancel else ""
+        value = Prompt.ask(f"{label} (comma-separated numbers{hint})", default=default).strip()
+        if cancel and value == "0":
+            return None
         try:
             return [choices[number] for number in parse_selection(value, choices, minimum, maximum or len(choices))]
         except ValueError as error:
@@ -4395,7 +4473,7 @@ def speed_test_menu():
         ("2", "Start the peer responder", "Paste the test link on the other server"),
         ("0", "Back to Main Menu", ""),
     ))
-    action = Prompt.ask("Select", choices=["0", "1", "2"], default="1")
+    action = Prompt.ask("Select", choices=["0", "1", "2"], default="0")
     if action == "2":
         try:
             link = read_sync_link("Paste the speed-test peer link:")
@@ -4425,7 +4503,7 @@ def speed_test_measure():
     try:
         _measure_managed_tunnel(selected, speed_measurement(settings))
     except BENCH_SETUP_ERRORS as error:
-        console.print(Text(f"Benchmark failed: {error}", style="red"))
+        console.print(Text(f"Speed test failed: {operation_error(error)}", style="red"))
         pause()
 
 
@@ -4440,7 +4518,7 @@ def benchmark_menu():
         ("0", "Back to Main Menu", ""),
     ):
         console.print(_menu_cell(*option))
-    c = Prompt.ask("[bold cyan]kerov > Select[/]", choices=["0", "1", "2", "3", "4"], default="1")
+    c = Prompt.ask("Benchmark action", choices=["0", "1", "2", "3", "4"], default="0")
     if c == "0":
         return
     if c == "3":
@@ -5587,7 +5665,8 @@ def _balance_action():
         ("2", "Use existing tunnels", "Entry server · select local forwards"),
     )
     routing = (
-        ("7", "Change routing policy", "Strategy and health-check intervals"),
+        ("17", "Edit group and members", "Replace routes, public listener or probe settings"),
+        ("7", "Change routing policy", "Apply strategy and health-check settings live"),
         ("8", "Drain or resume a path", "Keep established connections"),
         ("11", "Add an existing tunnel", ""),
         ("12", "Choose the route for new connections", ""),
@@ -5601,26 +5680,31 @@ def _balance_action():
         ("14", "View balancing logs", ""),
         ("15", "Restart entry group", ""),
         ("16", "Restart exit group or probe", ""),
+        ("18", "Edit exit probe", "Change probe port, destination or shared key"),
     )
     submenus = {"r": ("ROUTING & MEMBERS", routing), "s": ("SERVICES & LOGS", services)}
+    visible = [option[0] for option in shortcuts]
+    direct = [option[0] for option in (*shortcuts, *routing, *services)]
     while True:
         _print_cli_options("LOAD BALANCING", (*shortcuts,
             ("r", "Routing & members", ""),
             ("s", "Services & logs", ""),
             ("0", "Back to Main Menu", "")))
-        action = Prompt.ask("Select", choices=[str(i) for i in range(17)] + list(submenus), default="0")
+        action = Prompt.ask(f"Action ({', '.join(visible)} · R routing · S services · 0 back)",
+                            choices=["0", *direct, *submenus], show_choices=False, case_sensitive=False, default="0").lower()
         if action not in submenus:
             return action
         title, options = submenus[action]
         _print_cli_options(title, (*options, ("0", "Back to Load Balancing", "")))
-        action = Prompt.ask("Select", choices=["0", *[option[0] for option in options]], default="0")
+        action = Prompt.ask("Action", choices=["0", *[option[0] for option in options]],
+                            show_choices=False, default="0")
         if action != "0":
             return action
 
 
 def operation_error(error):
     if isinstance(error, (TimeoutError, subprocess.TimeoutExpired)):
-        return "The operation timed out. Check the service logs and retry."
+        return "The operation timed out. Check the peer or service logs before retrying."
     if isinstance(error, subprocess.CalledProcessError):
         details = error.stderr or error.stdout or ""
         if isinstance(details, bytes):
@@ -5634,10 +5718,31 @@ def operation_error(error):
 def load_balancing_menu():
     import kerov_balance
 
-    action = _balance_action()
-    if action == "0":
-        return
+    while (action := _balance_action()) != "0":
+        _run_balance_action(kerov_balance, action)
+
+
+def _run_balance_action(kerov_balance, action):
     try:
+        if action == "17":
+            current = kerov_balance.settings("entry")
+            if not current.get("routes"):
+                raise ValueError("Create an entry group before editing it.")
+            _start_balancing_group(kerov_balance, current=current)
+            pause()
+            return
+        if action == "18":
+            current = kerov_balance.settings("probe")
+            if not current:
+                raise ValueError("Start the exit probe before editing it.")
+            probe = IntPrompt.ask("Exit probe port", default=current["port"])
+            target = IntPrompt.ask("Destination TCP port (0 = unset)", default=current.get("target") or 0)
+            key = Prompt.ask("Shared probe key (blank keeps it)", password=True, default="")
+            if Confirm.ask("Apply on this server? Update the matching entry settings too.", default=False):
+                kerov_balance.change({"mode":"probe", "action":"edit", "port":probe, "target":target or None, "key":key})
+                console.print(Text("Exit probe updated. Match the entry group's probe forwards and key.", style=OK_C))
+            pause()
+            return
         if action in ("9", "10"):
             from kerov_balance_auto import choose_group, join_group
             (choose_group if action == "9" else join_group)()
@@ -5645,8 +5750,15 @@ def load_balancing_menu():
             kerov_balance.change({"mode":"entry", "action":"automatic"})
             console.print("Automatic selection restored.")
         elif action == "14":
-            logs = run_cmd(kerov_balance.journal_arguments())
-            console.print(Text(logs.stdout or logs.stderr or "No balancing logs."))
+            args = kerov_balance.journal_arguments()
+            if Confirm.ask("Follow new log messages? Ctrl+C returns to Load Balancing", default=False):
+                try:
+                    subprocess.run([*args, "-f"], check=True)
+                except KeyboardInterrupt:
+                    return
+            else:
+                logs = run_cmd(args)
+                console.print(Text(logs.stdout or logs.stderr or "No balancing logs."))
         elif action in ("15", "16"):
             if not Confirm.ask("Restart the group on this server? Active connections may be interrupted.", default=False):
                 return
@@ -5656,9 +5768,11 @@ def load_balancing_menu():
             view = kerov_balance.overview(include_catalog=False)
             if view.get("collecting"):
                 console.print(Text("Waiting for a fresh group status sample.", style=WARN_C))
-            console.print(Text(f"Group: {'running' if view['active'] else 'stopped'} · "
-                               f"Exit probe: {'running' if view['probeActive'] else 'stopped'} · "
-                               f"Protocols: {' / '.join(view['protocols']).upper()}"))
+            address = f"{view['listenAddress']}:{view['listenPort']}" if view.get("listenPort") else "unconfigured"
+            console.print(Text(f"Entry: {'running' if view['active'] else 'stopped'} · "
+                               f"{address} · {' / '.join(view['protocols']).upper()}"))
+            probe_port = f" · port {view['probePort']}" if view.get("probePort") else ""
+            console.print(Text(f"Exit probe: {'running' if view['probeActive'] else 'stopped'}{probe_port}"))
             console.print(Text(
                 f"Strategy: {view['appliedStrategy'] or view['policy']['strategy']} · "
                 f"Preferred: {view['preferred'] or '—'} · Rejected connections: {view['rejected']}"
@@ -5677,6 +5791,8 @@ def load_balancing_menu():
                 seen = [row.get("destinationReady") for row in view["routes"] if row.get("healthy")]
                 state = "reachable" if True in seen else "waiting for service" if False in seen else "checking"
                 console.print(Text(f"Exit destination 127.0.0.1:{view['destinationPort']} · {state}"))
+            if not view["routes"]:
+                console.print(Text("No live paths. Use 9 to create a group or 2 to select existing tunnels.", style=MUTED))
             for route in view["routes"]:
                 if route.get("draining"):
                     status = "draining"
@@ -5685,14 +5801,14 @@ def load_balancing_menu():
                 else:
                     status = route.get("reason", "pending").replace("_", " ")
                 profile = " / ".join(route[key] for key in ("engine", "transport", "direction") if route.get(key))
-                console.print(Text(
-                    f"{route['name']}{' · ' + profile if profile else ''} · {status} · "
-                    f"{route.get('latency', '—')} ms · {route.get('speed', '—')} Mbps · "
-                    f"{route.get('success', '—')}% · score {route.get('score', '—')} · "
-                    f"TCP {route.get('active',0)}/{route.get('total',0)} active/assigned · "
-                    f"UDP {route.get('udpActive',0)}/{route.get('udpTotal',0)} active/assigned "
-                    f"({route.get('udpReason', '—')})"
-                ))
+                console.print(Text(f"  {route['name']}{' · ' + profile if profile else ''}", style=f"bold {CREAM}"))
+                console.print(Text(f"    {status} · RTT {route.get('latency', '—')} ms · "
+                                   f"Speed {route.get('speed', '—')} Mbps · Health {route.get('success', '—')}%", style=MUTED))
+                for proto, active, total in (("TCP", "active", "total"), ("UDP", "udpActive", "udpTotal")):
+                    if proto.lower() in view["protocols"]:
+                        reason = f" · {route.get('udpReason', 'pending')}" if proto == "UDP" else ""
+                        console.print(Text(f"    {proto} {route.get(active, 0)} active · "
+                                           f"{route.get(total, 0)} assigned{reason}", style=MUTED))
         elif action == "6":
             console.print(Text(secrets.token_hex(32)))
         elif action == "7":
@@ -5710,7 +5826,9 @@ def load_balancing_menu():
             for index, row in enumerate(rows, 1):
                 state = "draining" if row.get("draining") else "enabled"
                 console.print(Text(f"{index}. {row['name']} · {state}"))
-            choice = Prompt.ask("Select path", choices=[str(i) for i in range(1, len(rows) + 1)])
+            choice = Prompt.ask("Select path (0 = Back)", choices=[str(i) for i in range(len(rows) + 1)], default="0")
+            if choice == "0":
+                return
             row = rows[int(choice) - 1]
             kerov_balance.change({"mode": "entry", "action": "drain", "route": row["name"],
                                   "drain": not row.get("draining", False)})
@@ -5727,11 +5845,16 @@ def load_balancing_menu():
             for index, row in enumerate(rows, 1):
                 profile = " / ".join(row[key] for key in ("engine", "transport") if row.get(key))
                 console.print(Text(f"{index}. {row['name']} · {profile}"))
-            choice = Prompt.ask("Select path", choices=[str(i) for i in range(1, len(rows) + 1)])
+            choice = Prompt.ask("Select path (0 = Back)", choices=[str(i) for i in range(len(rows) + 1)], default="0")
+            if choice == "0":
+                return
             kerov_balance.change({"mode":"entry", "action":"add-member" if action == "11" else "activate",
                                   "route":rows[int(choice) - 1]["name"]})
             console.print("Path selection updated.")
         elif action in {"3", "5"}:
+            label = "entry group" if action == "3" else "exit probe"
+            if not Confirm.ask(f"Stop the {label} on this server?", default=False):
+                return
             kerov_balance.change({"mode": "entry" if action == "3" else "probe", "action": "stop"})
             console.print("Service stopped.")
         elif action == "4":
@@ -5747,52 +5870,94 @@ def load_balancing_menu():
 
 
 def _balance_policy_prompt(previous):
-    return {
-        "strategy": Prompt.ask("Policy (balanced, best, or rotation)",
-                               choices=["balanced", "best", "rotation"], default=previous["strategy"]),
-        "rotationGB": IntPrompt.ask("Rotate after traffic in GB", default=previous["rotationGB"]),
-        "rotationSeconds": IntPrompt.ask("Maximum seconds before rotation (0 = off)", default=previous.get("rotationSeconds",0)),
-        "checkInterval": IntPrompt.ask("Health check interval (seconds)", default=previous["checkInterval"]),
-        "speedInterval": IntPrompt.ask("Speed sample interval (seconds)", default=previous["speedInterval"]),
-        "switchMargin": IntPrompt.ask("Best Path improvement margin (%)", default=previous["switchMargin"]),
-        "switchChecks": IntPrompt.ask("Best Path consecutive better checks", default=previous["switchChecks"]),
-    }
+    policies = (
+        ("1", "Weighted balance", "Spread new traffic among healthy routes"),
+        ("2", "Best path", "Prefer the strongest route and switch when quality improves"),
+        ("3", "Rotate healthy routes", "Rotate after a traffic or time threshold"),
+    )
+    keys = {"1": "balanced", "2": "best", "3": "rotation"}
+    _print_cli_options("ROUTING STRATEGY", policies)
+    default = next((number for number, key in keys.items() if key == previous["strategy"]), "1")
+    strategy = keys[Prompt.ask("Strategy", choices=list(keys), default=default)]
+    policy = {**previous, "strategy": strategy}
+    policy["checkInterval"] = IntPrompt.ask("Health check interval (seconds)", default=policy["checkInterval"])
+    policy["speedInterval"] = IntPrompt.ask("Speed sample interval (seconds)", default=policy["speedInterval"])
+    if strategy == "rotation":
+        policy["rotationGB"] = IntPrompt.ask("Rotate after traffic in GB", default=policy["rotationGB"])
+        policy["rotationSeconds"] = IntPrompt.ask("Maximum seconds before rotation (0 = off)",
+                                                   default=policy.get("rotationSeconds", 0))
+    elif strategy == "best":
+        policy["switchMargin"] = IntPrompt.ask("Minimum improvement (%)", default=policy["switchMargin"])
+        policy["switchChecks"] = IntPrompt.ask("Consecutive better checks", default=policy["switchChecks"])
+    return policy
 
 
-def _start_balancing_group(balance):
+def _start_balancing_group(balance, *, current=None):
+    editing = current is not None
+    current = current or {}
+    previous = {row["name"]: row for row in current.get("routes", [])}
     options, skipped = balance.scan_catalog()
     if len(options) < 2:
         for row in skipped:
             reason = "forward lives on the entry server" if row["reason"] == "remote" else "no local service forward configured"
             console.print(Text(f"{row['name']} · {reason}", style=MUTED))
         raise ValueError("Set up at least two managed tunnels with local TCP or UDP port forwards on the entry server.")
-    mode = Prompt.ask("Public traffic protocol", choices=["auto", "tcp", "udp", "both"], default="auto")
+    mode = Prompt.ask("Public traffic protocol", choices=["auto", "tcp", "udp", "both"],
+                      default=current.get("protocol", "auto"))
     choices = [(row["name"], f"{row['name']} · {row['engine']}/{row['transport']}",
                 ", ".join(f"{m['proto'].upper()} {m['bind']} → {m['target']}" for m in row["ports"])) for row in options]
-    selection = choose_many("Select tunnels", choices, minimum=2, maximum=min(len(options), balance.MAX_ROUTES))
+    selection = choose_many("Select group members", choices, defaults=previous, minimum=2,
+                            maximum=min(len(options), balance.MAX_ROUTES), cancel=True)
+    if selection is None:
+        return
     routes = []
     for name in selection:
+        old = previous.get(name, {})
         row = next(row for row in options if row["name"] == name)
-        mappings = row["ports"]
+        mappings = [m for m in row["ports"] if mode in ("auto", "both") or mode in balance.mapping_protocols(m)]
+        if not mappings:
+            raise ValueError(f"{name} has no {mode.upper()} forward. Select a compatible tunnel or protocol.")
+        default = "1"
         for index, mapping in enumerate(mappings, 1):
             console.print(Text(f"{index}. {mapping['proto'].upper()} {mapping['bind']} → {mapping['target']}"))
-        number = Prompt.ask(f"Traffic mapping for {name}", choices=[str(i) for i in range(1,len(mappings)+1)], default="1")
+            if (mapping["bind"], mapping["proto"]) == (old.get("traffic"), old.get("protocol")):
+                default = str(index)
+            elif mapping["bind"] == old.get("traffic") and old.get("protocol") in balance.mapping_protocols(mapping):
+                default = str(index)
+        number = Prompt.ask(f"Traffic mapping for {name} (0 = Cancel)",
+                            choices=[str(i) for i in range(len(mappings)+1)], default=default)
+        if number == "0":
+            return
         mapping = mappings[int(number)-1]
-        probe = IntPrompt.ask(f"Optional probe mapping for {name} (0 = local listener only)", default=0)
+        probe = IntPrompt.ask(f"Probe forward for {name} (0 = test local listener only)", default=old.get("probe") or 0)
         routes.append(dict(name=name, traffic=mapping["bind"], protocol=mapping["proto"], probe=probe))
-    policy = _balance_policy_prompt(balance.DEFAULT_POLICY)
-    request = {"mode":"entry", "action":"start", "routes":routes, "policy":policy, "protocol":mode,
-               "address":Prompt.ask("Public IPv4 bind address", default="0.0.0.0"),
-               "port":IntPrompt.ask("Shared public port", default=2053),
-               "key":Prompt.ask("Shared probe key", password=True) if any(row["probe"] for row in routes) else ""}
+    policy = current.get("policy", balance.DEFAULT_POLICY)
+    if Confirm.ask("Customize routing strategy and health checks?", default=False):
+        policy = _balance_policy_prompt(policy)
+    request = {"mode":"entry", "action":"edit" if editing else "start", "routes":routes,
+               "policy":policy, "protocol":mode,
+               "address":Prompt.ask("Public IPv4 bind address", default=current.get("address", "0.0.0.0")),
+               "port":IntPrompt.ask("Shared public port", default=current.get("port", 2053))}
+    if any(row["probe"] for row in routes):
+        request["key"] = (Prompt.ask("Shared probe key (blank keeps it)", password=True, default="") if editing
+                          else Prompt.ask("Shared probe key", password=True))
+        request["checkDestination"] = Confirm.ask("Verify the destination TCP service through the exit probe?",
+                                                   default=current.get("checkDestination", False))
+    console.print(Text(f"{request['address']}:{request['port']} · {mode.upper()} · {', '.join(selection)}", style=CREAM))
+    if editing:
+        if Confirm.ask("Apply changes? Listener or member changes can interrupt sessions.", default=False):
+            balance.change(request)
+            console.print(Text("Entry group updated. Check group status for the new paths.", style=OK_C))
+        return
     result = balance.preview(request)
     for row in result["routes"]:
         console.print(Text(f"{row['name']} · TCP {row['reason']} · UDP {row['udpReason']}"))
     failed = sorted(set(result["protocols"]) - set(result["readyProtocols"]))
     if failed:
         raise ValueError(f"No route passed its preflight check for: {', '.join(failed).upper()}.")
-    balance.change(request)
-    console.print("Load balancing started. View group status to see the live routes.")
+    if Confirm.ask("Start the group with these routes?", default=True):
+        balance.change(request)
+        console.print(Text("Load balancing started. View group status for the live routes.", style=OK_C))
 
 
 def update_menu():
@@ -5805,7 +5970,7 @@ def update_menu():
         pause()
         return
     if result.returncode:
-        console.print(Text("Update failed. See the details above.", style=BAD_C))
+        console.print(Text(f"Update failed (exit {result.returncode}). Review the installer output above.", style=BAD_C))
         pause()
         return
     pause()
@@ -5824,9 +5989,9 @@ MAIN_MENU_RIGHT = (
     ("05", "Watchdog & Alerts", "Recovery & Telegram"),
     ("06", "Network Toolkit", "MTU, BBR & tuning"),
     ("07", "Core Status", "Installed engines"),
-    ("08", "Uninstall", ""),
-    ("09", "Web Panel", "Install, stop or remove the HTTPS panel"),
+    ("09", "Web Panel", "Manage HTTPS access and password"),
     ("10", "Update Kerov", "Get the latest version from GitHub"),
+    ("08", "Uninstall", "Remove Kerov from this server"),
 )
 
 
@@ -5849,14 +6014,15 @@ def _print_cli_options(title, options):
 
 
 def _render_main_menu():
-    _print_cli_options("TUNNELS", MAIN_MENU_LEFT)
+    _print_cli_options("TUNNELS & ROUTING", MAIN_MENU_LEFT)
     console.print()
-    _print_cli_options("SYSTEM", MAIN_MENU_RIGHT)
+    _print_cli_options("SERVER SAFETY & MAINTENANCE", MAIN_MENU_RIGHT)
 
 
-def _render_tunnel_list(w: int):
+def _render_tunnel_list(w: int, tunnels=None):
     console.print(Rule(_section_title("LIVE TUNNELS"), style=DIVIDER, align="left"))
-    tunnels = list_tunnels()
+    if tunnels is None:
+        tunnels = list_tunnels()
     if not tunnels:
         console.print(Text("    No tunnels yet · press 01 to create one", style=MUTED, no_wrap=True))
     else:
@@ -5943,13 +6109,16 @@ def main():
         "12": speed_test_menu,
     }
 
+    invalid = False
     while True:
-        render_header(main_menu=True)
+        tunnels = render_header(main_menu=True)
         w = console.width
         _render_main_menu()
         console.print()
-        _render_tunnel_list(w)
+        _render_tunnel_list(w, tunnels)
         render_footer_bar()
+        if invalid:
+            console.print(Text("Unknown option. Enter 1–12 or Q to quit.", style=BAD_C))
 
         flush_stdin()
         try:
@@ -5959,6 +6128,7 @@ def main():
         if raw.isdecimal() and len(raw.lstrip("0")) <= 2 and len(raw) <= 16:
             raw = str(int(raw))
         choice = key_map.get(raw)
+        invalid = choice is None
         if choice == "0":
             console.print(Text("\n  ◆ Goodbye.\n", style=ACCENT))
             break
@@ -5967,6 +6137,9 @@ def main():
                 actions[choice]()
             except (ValueError, EOFError, OSError, RuntimeError, subprocess.SubprocessError) as error:
                 console.print(Text(f"Could not complete the operation: {operation_error(error)}", style=BAD_C))
+                pause()
+            except KeyboardInterrupt:
+                console.print(Text("Interrupted. Returning to the main menu.", style=WARN_C))
                 pause()
 
 

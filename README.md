@@ -1,4 +1,4 @@
-# Kerov Tunnel v2.4.2
+# Kerov Tunnel v2.4.3
 
 Multi-core tunnel manager & smart benchmark CLI for Ubuntu 22.04+ (amd64 / arm64).
 
@@ -59,6 +59,17 @@ Open the tunnel in the web panel and choose **Edit tunnel**. The page provides f
 If you changed a setting used at both ends, copy the updated sync link after saving. On the other server, open the same tunnel and use **Edit tunnel → Apply an updated sync link**. The peer may be briefly disconnected while the two configurations differ. An entry-only bind port change does not normally require updating the peer.
 
 For an existing balancing group, use **Edit group and members** on the entry server to change members, forwards, public listener or routing policy. Choose already paired tunnels. If you change the shared probe key or exit responder settings, coordinate those settings and their forward mappings in **Edit exit responder** on the exit server before applying the matching group settings.
+
+In the CLI, open **02 Manage Tunnels**, select a tunnel and choose **05 Edit
+Tunnel**. Review the changed fields after closing the editor, then confirm.
+For changes shared by both sides, copy the updated link and open **08 Apply
+Updated Sync Link** for the existing tunnel on the peer. An update can briefly
+interrupt connections while the services restart.
+
+Under **11 Load Balancing**, use **R → 17 Edit group and members** on the entry
+server to replace members or change listener settings. Use **S → 18 Edit exit
+probe** on the exit server to update the probe. If its port or key changes,
+match the probe forwards and key in the entry group.
 
 ## TCP and UDP load balancing
 
@@ -150,8 +161,8 @@ update the CLI and install the bundled cores without downloading packages or
 restarting existing tunnels.
 
 ```bash
-unzip Kerov-Tunnel-v2.4.2.zip -d kerov-v2.4.2
-cd kerov-v2.4.2/kerov-tunnel
+unzip Kerov-Tunnel-v2.4.3.zip -d kerov-v2.4.3
+cd kerov-v2.4.3/kerov-tunnel
 sudo bash kerov-install.sh --offline
 sudo kerov
 ```

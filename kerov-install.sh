@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-#  Kerov Tunnel v2.4.2 — All-in-One Installer (10 Engines • Offline-First • Ubuntu 22+)
+#  Kerov Tunnel v2.4.3 — All-in-One Installer (10 Engines • Offline-First • Ubuntu 22+)
 # ==============================================================================
 set -euo pipefail
 
@@ -318,7 +318,7 @@ install_cli() {
     done
   fi
   if [ "$upgrade" = false ]; then
-    ok "Kerov Tunnel v2.4.2 installed! Launch anytime with: sudo kerov"
+    ok "Kerov Tunnel v2.4.3 installed! Launch anytime with: sudo kerov"
   fi
 }
 
@@ -356,7 +356,7 @@ cat <<'EOF'
   ╦╔═╔═╗╦═╗╔═╗╦  ╦  ╔╦╗╦ ╦╔╗╔╔╗╔╔═╗╦
   ╠╩╗║╣ ╠╦╝║ ║╚╗╔╝   ║ ║ ║║║║║║║║╣ ║
   ╩ ╩╚═╝╩╚═╚═╝ ╚╝    ╩ ╚═╝╝╚╝╝╚╝╚═╝╩═╝
-      All-in-One Installer v2.4.2
+      All-in-One Installer v2.4.3
 EOF
 echo -e "${C_N}"
 
