@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Kerov Tunnel v2.4.3 — Multi-Core Tunnel Manager & Smart Benchmark CLI
+Kerov Tunnel v2.4.4 — Multi-Core Tunnel Manager & Smart Benchmark CLI
 Engines:
   [Reverse] BrokenNode (12 transports incl. ip-spoofing)
             DaggerConnect v4.3.1 (13 transports)
@@ -328,7 +328,7 @@ def _protect_instance_name(name: str):
     existing = META_DIR / f"{name}.json"
     if existing.is_file() and (is_balance_route({"name": name}) or
                                json.loads(existing.read_text(encoding="utf-8")).get("engine") in
-                               (RETIRED_PRIVATE_IP_ENGINE, "ctunnel", *ADDED_ENGINES, *REMOVED_ENGINES)):
+                               (RETIRED_PRIVATE_IP_ENGINE, "ctunnel", "tailscale", *ADDED_ENGINES, *REMOVED_ENGINES)):
         raise ValueError(f"Name '{name}' is already used by a managed tunnel. Choose another name.")
 
 
@@ -339,7 +339,8 @@ def _instance_status(engine: str, status: str, active_label: str = "ACTIVE") -> 
 
 
 def write_systemd(service_name: str, desc: str, exec_start: str, exec_stop: str = "", env_lines=None, oneshot=False, check=False,
-                  service_lines=(), exec_type=False, runtime_directory=None):
+                  service_lines=(), exec_type=False, runtime_directory=None, unit_lines=()):
+    unit_options = "\n".join(unit_lines)
     env_block = "\n".join(f"Environment={e}" for e in (env_lines or []))
     svc_type = "oneshot\nRemainAfterExit=yes" if oneshot else f"{'exec' if exec_type else 'simple'}\nRestart=always\nRestartSec=2"
     stop_line = f"ExecStop={exec_stop}" if exec_stop else ""
@@ -348,6 +349,7 @@ def write_systemd(service_name: str, desc: str, exec_start: str, exec_stop: str 
 Description=Kerov Tunnel - {desc}
 After=network-online.target
 Wants=network-online.target
+{unit_options}
 
 [Service]
 Type={svc_type}
@@ -429,7 +431,7 @@ def _sample_net_mbps():
 
 
 UI_MAX_W = 112
-KEROV_VERSION = "v2.4.3"
+KEROV_VERSION = "v2.4.4"
 if console.color_system in ("256", "truecolor"):
     ACCENT, DIVIDER = "#ff7861", "#785a50"
     CREAM, MUTED = "#f3eee7", "#b5ada4"
@@ -551,8 +553,8 @@ def render_header(*, main_menu=False):
     console.print(Rule(style=DIVIDER, characters="═"))
     status = Text()
     status.append(f"● {online}/{len(tunnels)} running", style=OK_C if online else MUTED)
-    installed_cores += int(_ctunnel_ready())
-    status.append(f"  ·  {installed_cores}/8 engines  ·  ", style=MUTED)
+    installed_cores += int(_ctunnel_ready()) + int(shutil.which("tailscale") is not None)
+    status.append(f"  ·  {installed_cores}/9 engines  ·  ", style=MUTED)
     status.append("Watchdog " + ("ON" if wd_active else "OFF"), style=OK_C if wd_active else MUTED)
     status.append("  ·  ", style=MUTED)
     status.append("BBR " + ("ON" if bbr == "bbr" else "OFF"), style=OK_C if bbr == "bbr" else MUTED)
@@ -1692,10 +1694,15 @@ def create_tunnel_menu():
     _print_cli_options("CREATE TUNNEL / SERVER ROLE", (
         ("1", "Iran Server", "Create a tunnel and generate a sync link"),
         ("2", "Foreign Server", "Apply a kerov:// link"),
+        ("3", "Tailscale", "Connect to a Tailnet or create a TCP/UDP forward"),
         ("0", "Back", ""),
     ))
-    side_choice = Prompt.ask("Server role", choices=["0", "1", "2"], default="0")
+    side_choice = Prompt.ask("Server role", choices=["0", "1", "2", "3"], default="0")
     if side_choice == "0":
+        return
+    if side_choice == "3":
+        from kerov_tailscale import cli_menu
+        cli_menu()
         return
 
     if side_choice == "2":
@@ -2415,6 +2422,10 @@ def manage_tunnels_menu():
                     console.print(Text(f"Tunnel edit failed: {operation_error(error)}", style=BAD_C))
                 pause()
             elif act == "6":
+                if t["engine"] == "tailscale":
+                    console.print(Text("Only the entry server needs the forward. Connect the destination to the same Tailnet.", style=MUTED))
+                    pause()
+                    continue
                 slink = t.get("sync_link", "")
                 if slink:
                     print_copyable_link(
@@ -2467,6 +2478,8 @@ def _edit_tunnel_cli(tunnel, *, apply_link):
         raise ValueError("This legacy tunnel has no saved configuration link. Use the backup toolkit before editing engine files.")
     current = edit_tunnel_configuration(tunnel, {})
     if apply_link:
+        if tunnel["engine"] == "tailscale":
+            raise ValueError("Edit a Tailscale forward on its entry server. No sync link is required on the destination.")
         link = read_sync_link("Paste the updated kerov:// link from the other server:")
         if not link:
             return False
@@ -2498,7 +2511,7 @@ def _edit_tunnel_cli(tunnel, *, apply_link):
         console.print(Text("The tunnel already has these settings.", style=MUTED))
         return False
     console.print(Text("Tunnel configuration applied.", style=OK_C))
-    if not apply_link:
+    if not apply_link and tunnel["engine"] != "tailscale":
         print_copyable_link("UPDATED SYNC LINK", result["link"],
                             "For shared changes, open the same tunnel on the peer and select Apply Updated Sync Link.")
     return True
@@ -3367,6 +3380,11 @@ def _managed_bench_path(tunnel, cfg, *, dagger_tun=None):
         return "127.0.0.1", echo_port, (
             lambda timeout: _socks_bench_connection(proxy_port, "127.0.0.1", echo_port, timeout)
         )
+    if engine == "tailscale":
+        from kerov_tailscale import address as tailnet_ip, connect_tcp
+        target = tailnet_ip(cfg["foreign_ip"])
+        echo_port = _added_port({"port": IntPrompt.ask("Unused peer Tailnet echo TCP port", default=49500)}, "port")
+        return target, echo_port, lambda timeout: connect_tcp(target, echo_port, timeout)
     if engine == "ctunnel" and cfg["transport"] not in CTUNNEL_L4:
         peer = "foreign" if role == "iran" else "iran"
         address = _added_ipv4(cfg.get(f"ct_{peer}_tun") or f"10.77.{int(cfg['ct_index'])}.{1 if peer == 'iran' else 2}")
@@ -3408,7 +3426,12 @@ def _serve_managed_benchmark(cfg):
             _serve_managed_benchmark({k:v for k,v in cfg.items() if k != "isolated"})
         return
     address = ipaddress.IPv4Address(cfg["echo_ip"])
-    if address != ipaddress.IPv4Address("127.0.0.1") and not any(address in net for net in PRIVATE_V4_NETWORKS):
+    if cfg.get("tailnet") is True:
+        from kerov_tailscale import address as tailnet_ip, status
+        local = status()
+        if local["state"] != "Running" or tailnet_ip(str(address)) not in local["addresses"] or cfg.get("echo_iface"):
+            raise ValueError("The peer echo address must be a local, connected Tailscale IPv4 address.")
+    elif address != ipaddress.IPv4Address("127.0.0.1") and not any(address in net for net in PRIVATE_V4_NETWORKS):
         raise ValueError("The managed benchmark echo endpoint must use loopback or private TUN IPv4.")
     port = _added_port(cfg, "echo_port")
     key = bytes.fromhex(_added_secret(cfg["secret"], 64))
@@ -4216,8 +4239,8 @@ def _managed_bench_eligible(tunnel):
     if tunnel["status"] != "active":
         return False
     engine = tunnel["engine"]
-    if engine == "icmp":
-        return tunnel["role"] == "client"
+    if engine in ("icmp", "tailscale"):
+        return tunnel["role"] == ("iran" if engine == "tailscale" else "client")
     if engine == "ctunnel" and tunnel["transport"] not in CTUNNEL_L4:
         return True
     if engine in ("gretap-ipsec", "kerov-udp") and not is_balance_route(tunnel):
@@ -4354,6 +4377,9 @@ def _prepare_managed_speed(tunnel, cfg, measurement, dagger_tun):
     else:
         address, port, dial = _managed_bench_path(tunnel, cfg, dagger_tun=dagger_tun)
     payload = {"kind": "managed", "echo_ip": address, "echo_port": port, "secret": key}
+    if tunnel["engine"] == "tailscale":
+        payload["tailnet"] = True
+        console.print(Text("Measuring the Tailnet carrier on a temporary echo port on the peer."))
     if trial is not None:
         payload["isolated"] = trial
         console.print(Text(f"Isolated TCP measurement on carrier {trial['carrier']}. Existing user connections stay on their own tunnel."))
@@ -5512,9 +5538,10 @@ def network_toolkit_menu():
             ("1", "Smart MTU Finder", "Measure path MTU"),
             ("2", "Backup / Restore Tunnels", "Export or import configs and services"),
             ("3", "Kernel & Firewall Optimizer", "Apply BBR and TCP Fast Open, open tunnel ports"),
+            ("4", "Tailscale", "Install, connect and manage Tailnet forwards"),
             ("0", "Back to Main Menu", ""),
         ))
-        ch = Prompt.ask("Select", choices=["0", "1", "2", "3"], default="0")
+        ch = Prompt.ask("Select", choices=["0", "1", "2", "3", "4"], default="0")
         if ch == "0":
             return
         elif ch == "1":
@@ -5523,6 +5550,9 @@ def network_toolkit_menu():
             _backup_restore_menu()
         elif ch == "3":
             _firewall_kernel_opt()
+        elif ch == "4":
+            from kerov_tailscale import cli_menu
+            cli_menu()
 
 def server_core_status():
     render_header()
@@ -5544,6 +5574,7 @@ def server_core_status():
     rows.extend([
         ("ICMP Tunnel", "Direct (Iran=Cli)", BINS["icmp"]),
         ("C-Tunnel", "Direct / Reverse", BINS["ctunnel"]),
+        ("Tailscale", "Tailnet TCP / UDP", shutil.which("tailscale") or "/usr/bin/tailscale"),
     ])
     for label, d, path in rows:
         ok_bin = _ctunnel_ready() if path == BINS["ctunnel"] else Path(path).is_file() and os.access(path, os.X_OK)
@@ -5569,7 +5600,7 @@ def _cleanup_tunnel(t: dict):
         return
     svc = t.get("service", f"kerov-{t.get('name', '')}")
     stopped = run_cmd(["systemctl", "disable", "--now", svc])
-    if t.get("engine") in (RETIRED_PRIVATE_IP_ENGINE, *ADDED_ENGINES) and stopped.returncode != 0 and not is_balance_route(t):
+    if t.get("engine") in (RETIRED_PRIVATE_IP_ENGINE, "tailscale", *ADDED_ENGINES) and stopped.returncode != 0 and not is_balance_route(t):
         raise RuntimeError(f"Could not disable {svc}: {stopped.stderr.strip()}")
     if is_balance_route(t) and stopped.returncode != 0 and not run_cmd(["systemctl", "is-active", "--quiet", svc]).returncode:
         raise RuntimeError(f"Could not stop balancing route {svc}.")

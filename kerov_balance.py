@@ -99,7 +99,7 @@ def local_forward_side(meta, cfg):
         return False
     if engine in ("backhaul", "brokennode", "dagger"):
         return direction in (None, "reverse") and role in ("server", "iran", "entry")
-    if engine == "paqet":
+    if engine in ("paqet", "tailscale"):
         return role in ("client", "iran", "entry")
     if engine == "gretap-ipsec":
         return role in ("client", "iran", "entry") and cfg.get("balance_local")
@@ -143,7 +143,7 @@ def configured_forwards(kerov, meta):
     engine = meta["engine"]
     if engine == "ctunnel" and path.suffix == ".json":
         return json.loads(raw).get("ports")
-    if engine == "gretap-ipsec" and path.suffix == ".json":
+    if engine in ("gretap-ipsec", "tailscale") and path.suffix == ".json":
         return json.loads(raw).get("ports")
     if engine == "ctunnel" and path.suffix == ".env":
         if meta.get("transport") in kerov.CTUNNEL_BALANCE_FRP:
@@ -236,7 +236,14 @@ def scan_catalog():
         if installed is not None:
             cfg["ports"] = installed
         if ports := tunnel_forwards(meta, cfg):
-            choices.append({**label, "ports":ports})
+            entry = {**label, "ports":ports}
+            if meta["engine"] == "tailscale":
+                from kerov_tailscale import address
+                try:
+                    entry["tailnetPeer"] = address(meta.get("endpoint"))
+                except ValueError:
+                    continue
+            choices.append(entry)
         else:
             skipped.append({**label, "reason":"noForward"})
     return choices, skipped
@@ -421,7 +428,9 @@ def validate_entry(data, key, *, options=None):
     if mode not in ("auto", "tcp", "udp", "both"):
         raise ValueError("Choose TCP, UDP, or both.")
     allowed = {"tcp", "udp"} if mode in ("auto", "both") else {mode}
-    known = {row["name"]: row["ports"] for row in (catalog() if options is None else options)}
+    catalog_rows = catalog() if options is None else options
+    known = {row["name"]: row["ports"] for row in catalog_rows}
+    tailnet_peers = {row["name"]: row["tailnetPeer"] for row in catalog_rows if row.get("tailnetPeer")}
     used, names, targets, routes = set(), set(), set(), []
     for row in selected:
         if not isinstance(row, dict):
@@ -463,6 +472,8 @@ def validate_entry(data, key, *, options=None):
                            protocols=sorted(traffic_protocols), probeProtocols=sorted(probe_protocols),
                            target=target, probeTarget=probe_maps[0]["target"] if probe_maps else None,
                            draining=row.get("draining", False)))
+        if name in tailnet_peers:
+            routes[-1]["tailnetPeer"] = tailnet_peers[name]
     if len(targets) != 1:
         raise ValueError("Map each selected tunnel to the same destination service port.")
     protocols = sorted({proto for route in routes for proto in route["protocols"]})
@@ -471,7 +482,8 @@ def validate_entry(data, key, *, options=None):
     if mode == "both" and protocols != ["tcp", "udp"]:
         raise ValueError("Choose at least one TCP mapping and one UDP mapping.")
     check_destination = data.get("checkDestination") is True
-    if check_destination and any("tcp" in row["protocols"] and "tcp" not in row["probeProtocols"] for row in routes):
+    if check_destination and any("tcp" in row["protocols"] and "tcp" not in row["probeProtocols"]
+                                 and not row.get("tailnetPeer") for row in routes):
         raise ValueError("Destination checking requires a TCP probe forward.")
     return dict(address=address, port=listen, key=key, routes=routes, protocols=protocols, protocol=mode,
                 checkDestination=check_destination, destinationPort=next(iter(targets)) if check_destination else None,
@@ -978,7 +990,16 @@ async def probe_path(route, key, speed):
         started = time.monotonic()
         _, service = await connect_forward(route.traffic, "traffic_refused")
         await close(service)
-        return (time.monotonic() - started) * 1000, None, None
+        ready = None
+        if route.tailnet_peer:
+            from kerov_tailscale import _socket
+            with _socket(socket.SOCK_STREAM) as sock:
+                try:
+                    await asyncio.get_running_loop().sock_connect(sock, (route.tailnet_peer, route.target))
+                except OSError as error:
+                    raise ForwardRefused("destination_refused") from error
+            ready = True
+        return (time.monotonic() - started) * 1000, None, ready
     started = time.monotonic()
     reader, writer = await connect_forward(route.probe_port, "probe_refused")
     try:
@@ -1005,6 +1026,8 @@ class Route:
     def __init__(self, config, check_destination=False):
         self.name = config["name"]
         self.traffic = config["traffic"]
+        self.tailnet_peer = config.get("tailnetPeer")
+        self.target = config.get("target")
         self.probe_port = config.get("probe")
         self.protocols = config.get("protocols", ["tcp"])
         self.probe_protocols = config.get("probeProtocols", ["tcp"] if self.probe_port else [])
@@ -1063,7 +1086,7 @@ class Route:
         self.failures = self.dial_streak = 0
         self.successes += 1
         self.healthy = self.successes >= 2 or self.healthy
-        self.reason = ("local_only" if "tcp" not in self.probe_protocols else "ready") if self.healthy else "recovering"
+        self.reason = ("ready" if self.tailnet_peer or "tcp" in self.probe_protocols else "local_only") if self.healthy else "recovering"
         self.log_change(before, "tcp")
 
     def log_change(self, before, protocol):

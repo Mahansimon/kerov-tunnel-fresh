@@ -857,7 +857,7 @@ def editable_forwards(tunnel):
     owner = {r["name"] for r in balance.settings("entry").get("routes", [])}
     if kerov.is_balance_route(tunnel) or cfg.get("group_member") or tunnel["name"] in owner:
         raise ValueError("Edit the public port on the Load Balancing page for a group member.")
-    if tunnel["engine"] not in {"ctunnel", "brokennode", "backhaul", "dagger", "paqet"}:
+    if tunnel["engine"] not in {"ctunnel", "brokennode", "backhaul", "dagger", "paqet", "tailscale"}:
         raise ValueError("Public port editing is unavailable for this engine.")
     if not balance.local_forward_side(tunnel, cfg):
         raise ValueError("Open the tunnel on the entry server to edit its public port.")
@@ -924,6 +924,10 @@ def edit_tunnel_port(tunnel, data):
     if any(p["bind"] == new and protocols.intersection(balance.mapping_protocols(p)) for p in mappings):
         raise ValueError("A forward in this tunnel already uses the new port.")
     kerov._check_added_listeners([(proto, new) for proto in protocols])
+    if tunnel["engine"] == "tailscale":
+        next_mappings = [{**p, "bind":new} if p["bind"] == old else p for p in mappings]
+        result = edit_tunnel_configuration(tunnel, {"configuration":{**cfg, "ports":next_mappings}})
+        return {"ports":next_mappings, "changed":result.get("changed", False)}
     path = tunnel_config(tunnel)
     previous = path.read_text()
     native = tunnel["engine"] == "ctunnel"
@@ -1049,6 +1053,11 @@ def validate_tunnel_update(original, proposed):
 def apply_tunnel_config(tunnel, side, cfg):
     engine = tunnel["engine"]
     link = kerov.encode_link("kerov", cfg)
+    if engine == "tailscale":
+        from kerov_tailscale import deploy
+        service = deploy(cfg, update=True)
+        command("systemctl", "start", service, timeout=25)
+        return service
     if engine == "ctunnel":
         return kerov.deploy_ctunnel(cfg, side, link, update=True)
     if engine in {"brokennode", "dagger", "backhaul", "paqet"}:
@@ -1077,12 +1086,17 @@ def edit_tunnel_configuration(tunnel, data):
         return tunnel_edit_response(cfg, side)
     from kerov_web_worker import safe_link
     if "link" in data:
+        if tunnel["engine"] == "tailscale":
+            raise ValueError("Edit this Tailscale forward on its entry server. No sync link is required.")
         proposed = safe_link(data["link"], "kerov")
     elif "configuration" in data:
         proposed = data["configuration"]
     else:
         raise ValueError("Enter a configuration or an updated synchronization link.")
     updated = validate_tunnel_update(cfg, proposed)
+    if tunnel["engine"] == "tailscale":
+        from kerov_tailscale import configuration
+        updated = configuration(updated)
     if cfg == updated:
         return tunnel_edit_response(cfg, side, changed=False)
     if tunnel["status"] != "active":
@@ -1110,6 +1124,8 @@ def tunnel_action(name, action, data, server):
     if action == "logs":
         return {"text": tunnel_logs(tunnel)}
     if action == "link":
+        if tunnel["engine"] == "tailscale":
+            return {"text": "", "tailnet": True}
         return {"text": tunnel.get("sync_link", "")}
     if action == "config":
         return configure_tunnel(tunnel, data, server)
@@ -1258,6 +1274,19 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(500, {"error": kerov.operation_error(error)})
 
     def api(self, path, query, session, data, write):
+        if path == "/api/tailscale":
+            import kerov_tailscale as tailscale
+            if not write:
+                return tailscale.status()
+            with self.server.operations:
+                if data.get("action") == "setup":
+                    return tailscale.setup()
+                if data.get("action") == "forward":
+                    with self.server.lock:
+                        if any(not job.finished for job in self.server.jobs.values()):
+                            raise APIError(409, "Finish or cancel the active workflow before creating a forward.")
+                    return {"service":tailscale.deploy(data)}
+                raise ValueError("Select a Tailscale action.")
         if path in ("/api/balance", "/api/balance/status"):
             import kerov_balance
             if write and path == "/api/balance":
@@ -1287,8 +1316,10 @@ class Handler(BaseHTTPRequestHandler):
         if not write and path == "/api/history":
             return {"history": metadata_history()}
         if not write and path == "/api/cores":
-            return {key: kerov._ctunnel_ready() if key == "ctunnel" else os.access(kerov.core_executable(key), os.X_OK)
-                    for key in kerov.BINS}
+            result = {key: kerov._ctunnel_ready() if key == "ctunnel" else os.access(kerov.core_executable(key), os.X_OK)
+                      for key in kerov.BINS}
+            result["tailscale"] = shutil.which("tailscale") is not None
+            return result
         if not write and path == "/api/jobs/active":
             with self.server.lock:
                 job = next((job for job in self.server.jobs.values() if not job.finished and job.owner == session), None)
