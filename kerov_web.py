@@ -59,7 +59,7 @@ OPTIONAL_FONT_FILES = {
 }
 
 FLOWS = {"balance-auto", "balance-join", "create", "coordinator", "peer", "managed", "speed-peer", "watchdog", "mtu", "tune", "backup", "restore"}
-COMMANDS = {"start", "stop", "restart", "delete", "logs", "link", "ping", "config"}
+COMMANDS = {"start", "stop", "restart", "delete", "logs", "link", "ping", "config", "ports", "edit"}
 SESSION_AGE = 8 * 3600
 SESSION_COOKIE = "__Host-kerov_session"
 
@@ -845,6 +845,258 @@ def configure_tunnel(tunnel, data, server):
     return {"ok": True}
 
 
+def editable_forwards(tunnel):
+    import kerov_balance as balance
+    cfg = kerov.decode_link(tunnel.get("sync_link", ""), "kerov")
+    owner = {r["name"] for r in balance.settings("entry").get("routes", [])}
+    if kerov.is_balance_route(tunnel) or cfg.get("group_member") or tunnel["name"] in owner:
+        raise ValueError("Edit the public port on the Load Balancing page for a group member.")
+    if tunnel["engine"] not in {"ctunnel", "brokennode", "backhaul", "dagger", "paqet"}:
+        raise ValueError("Public port editing is unavailable for this engine.")
+    if not balance.local_forward_side(tunnel, cfg):
+        raise ValueError("Open the tunnel on the entry server to edit its public port.")
+    mappings = balance.configured_forwards(kerov, tunnel)
+    if not mappings:
+        raise ValueError("No editable forwards were found in this tunnel.")
+    return cfg, mappings
+
+
+def rewrite_forward_text(engine, previous, old, new):
+    def specs_replacement(match):
+        spec = match[1]
+        previous_port, equals, target = spec.partition("=")
+        if previous_port != str(old):
+            return match[0]
+        if not equals:
+            target = str(old)
+        return f'"{new}={target}"'
+    if engine == "backhaul":
+        return re.sub(r"(?m)^(\s*mapping\s*=\s*\[)([^\]]*)(\])",
+                      lambda match: match[1] + re.sub(r'"([0-9]+(?:=[0-9]+)?)"', specs_replacement, match[2])
+                      + match[3], previous)
+    if engine == "brokennode":
+        config = json.loads(previous)
+        changed = []
+        for item in config["ports"]:
+            if re.fullmatch(rf"{old}(?:/(?:tcp|udp|both))?", item):
+                item = f"{new}={item}"
+            else:
+                item = re.sub(rf"^{old}(?==)", str(new), item)
+            changed.append(item)
+        config["ports"] = changed
+        return json.dumps(config, indent=2)
+    config = json.loads(previous) if engine == "dagger" else kerov.yaml.safe_load(previous)
+    if engine == "dagger":
+        mappings = [item for listener in config.get("listeners", []) for item in listener.get("maps", [])]
+        field = "bind"
+    else:
+        mappings = config.get("forward", [])
+        field = "listen"
+    for item in mappings:
+        host, _, number = item[field].rpartition(":")
+        if number == str(old):
+            item[field] = f"{host}:{new}"
+    return json.dumps(config, indent=2) if engine == "dagger" else kerov.yaml.safe_dump(config, sort_keys=False)
+
+
+def edit_tunnel_port(tunnel, data):
+    import kerov_balance as balance
+    cfg, mappings = editable_forwards(tunnel)
+    if "newPort" not in data:
+        return {"ports": mappings}
+    old, new = balance.port(data.get("oldPort")), balance.port(data["newPort"])
+    changed = [p for p in mappings if p["bind"] == old]
+    if not changed:
+        raise ValueError("Refresh the tunnel and select an existing public port.")
+    if old == new:
+        return {"ports": mappings}
+    if new == PORT or new in (cfg.get("tunnel_port"), cfg.get("ct_port"), cfg.get("carrier_port")):
+        raise ValueError("Choose a port different from the panel and carrier port.")
+    protocols = {proto for row in changed for proto in balance.mapping_protocols(row)}
+    if tunnel["engine"] == "ctunnel":
+        protocols = {"tcp", "udp"}
+    if any(p["bind"] == new and protocols.intersection(balance.mapping_protocols(p)) for p in mappings):
+        raise ValueError("A forward in this tunnel already uses the new port.")
+    kerov._check_added_listeners([(proto, new) for proto in protocols])
+    path = tunnel_config(tunnel)
+    previous = path.read_text()
+    native = tunnel["engine"] == "ctunnel"
+    active = tunnel["status"] == "active"
+    if native and not active:
+        raise ValueError("Start this C-Tunnel instance before changing its public port.")
+    next_mappings = [{**p, "bind":new} if p["bind"] == old else p for p in mappings]
+    updated = {**cfg, "ports":next_mappings}
+    if native:
+        original = json.loads(previous)
+        updated = {**original, "ports":next_mappings}
+        side = tunnel["role"]
+        command("systemctl", "stop", tunnel["service"], timeout=65)
+        try:
+            kerov.deploy_ctunnel(updated, side, kerov.encode_link("kerov", updated), update=True)
+            command("systemctl", "is-active", "--quiet", tunnel["service"])
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
+            try:
+                kerov.deploy_ctunnel(original, side, kerov.encode_link("kerov", original), update=True)
+            except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as repair:
+                raise RuntimeError(f"Could not restore the old C-Tunnel configuration: {repair}") from error
+            raise
+    else:
+        text = rewrite_forward_text(tunnel["engine"], previous, old, new)
+        if text == previous:
+            raise ValueError("Could not locate this forward in the installed configuration.")
+        metadata = kerov.META_DIR / f'{tunnel["name"]}.json'
+        original_meta = metadata.read_text()
+        meta = {**json.loads(original_meta), "sync_link":kerov.encode_link("kerov", updated)}
+        write_private(path, text)
+        try:
+            if active:
+                command("systemctl", "restart", tunnel["service"], timeout=65)
+                command("systemctl", "is-active", "--quiet", tunnel["service"])
+            write_private(metadata, json.dumps(meta, indent=2))
+        except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+            write_private(path, previous)
+            if active:
+                try:
+                    command("systemctl", "restart", tunnel["service"], timeout=65)
+                except (OSError, RuntimeError, subprocess.SubprocessError) as repair:
+                    raise RuntimeError(f"Original port restored in configuration. Restart the tunnel: {repair}") from error
+            raise
+    return {"ports":next_mappings, "changed":True}
+
+
+def tunnel_edit_original(tunnel):
+    from kerov_balance import settings
+    if kerov.is_balance_route(tunnel) or any(r["name"] == tunnel["name"] for r in settings("entry").get("routes", [])):
+        raise ValueError("Use Edit group and members for a managed balancing route.")
+    from kerov_web_worker import safe_link
+    cfg = safe_link(tunnel.get("sync_link", ""), "kerov")
+    if cfg.get("group_member"):
+        raise ValueError("This tunnel uses group-specific forwarding. Edit it through Load Balancing.")
+    if cfg["name"] != tunnel["name"] or cfg["engine"] != tunnel["engine"]:
+        raise ValueError("The saved link does not match this tunnel.")
+    side = tunnel["role"]
+    if side not in ("iran", "foreign"):
+        side = "iran" if (side == "server") == (cfg["direction"] == "reverse") else "foreign"
+    return cfg, side
+
+
+def validate_tunnel_update(original, proposed):
+    from kerov_web_worker import validate_tunnel
+    from kerov_web_form import ENGINES, transports
+    if not isinstance(proposed, dict) or not isinstance(proposed.get("ports", []), list):
+        raise ValueError("Enter a JSON tunnel configuration.")
+    for field in ("name", "engine", "direction", "balance_local", "group_member", "passkey"):
+        if proposed.get(field) != original.get(field):
+            raise ValueError(f"This edit must preserve {field}.")
+    if set(proposed) - original.keys():
+        raise ValueError("Use the fields in the existing configuration.")
+    if {"name", "engine", "direction", "transport"} - proposed.keys():
+        raise ValueError("The required tunnel fields are missing.")
+    if len(proposed.get("ports", [])) > 50:
+        raise ValueError("At most 50 forwarding rules are allowed.")
+
+    def check_value(value, prior):
+        if value == prior:
+            return
+        if isinstance(value, dict):
+            old = prior if isinstance(prior, dict) else {}
+            for name, item in value.items():
+                if not isinstance(name, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", name):
+                    raise ValueError("Invalid configuration field.")
+                check_value(item, old.get(name))
+        elif isinstance(value, (list, tuple)):
+            old = prior if isinstance(prior, (list,tuple)) else ()
+            if len(value) > 100:
+                raise ValueError("Too many items in the tunnel configuration.")
+            for index, item in enumerate(value):
+                check_value(item, old[index] if index < len(old) else None)
+        elif isinstance(value, str):
+            if not re.fullmatch(r"[a-zA-Z0-9_:/@+.=,%*\[\] -]{0,1024}", value):
+                raise ValueError("An edited field contains unsupported characters.")
+        elif type(value) is int:
+            if not 0 <= value <= 2**31 - 1:
+                raise ValueError("A tunnel setting is out of range.")
+        elif type(value) is not bool:
+            raise ValueError("Use text, integers, switches or lists in the tunnel configuration.")
+
+    check_value(proposed, original)
+    for field in ("wg_port","socks_port","api_port","tunnel_port","carrier_port"):
+        if field in proposed and (type(proposed[field]) is not int or not 1 <= proposed[field] <= 65535):
+            raise ValueError(f"{field} must be an integer port.")
+    for field in ("mtu","ct_index","ct_port","ct_lanes","ct_mtu","ct_padding","ct_rate","ct_quota","ct_vni","ct_tunnel_id","ct_backup_port"):
+        if field in proposed and type(proposed[field]) is not int:
+            raise ValueError(f"{field} must be an integer.")
+    for mapping in proposed.get("ports", []):
+        if not isinstance(mapping, dict) or type(mapping.get("bind")) is not int or type(mapping.get("target")) is not int:
+            raise ValueError("Enter integer ports in every forwarding rule.")
+    cfg = validate_tunnel(proposed)
+    engine, direction, transport = cfg["engine"], cfg["direction"], cfg["transport"]
+    if engine in ENGINES.get(direction, ()):
+        if transport not in dict(transports(engine, direction)):
+            if transport != original["transport"]:
+                raise ValueError("This transport is unavailable for the current engine and direction.")
+    elif transport != original["transport"]:
+        raise ValueError("This transport is unavailable for the current engine and direction.")
+    return cfg
+
+
+def apply_tunnel_config(tunnel, side, cfg):
+    engine = tunnel["engine"]
+    link = kerov.encode_link("kerov", cfg)
+    if engine == "ctunnel":
+        return kerov.deploy_ctunnel(cfg, side, link, update=True)
+    if engine in {"brokennode", "dagger", "backhaul", "paqet"}:
+        return getattr(kerov, f"deploy_{engine}")(cfg, side, link, checked=True)
+    if engine in kerov.ADDED_ENGINES:
+        return kerov.deploy_added_engine(cfg, side, link)
+    if engine == "kerov-udp":
+        return kerov.deploy_kerov_udp(cfg, side, link)
+    if engine == "gretap-ipsec":
+        return kerov.deploy_gretap_ipsec(cfg, side, link)
+    raise ValueError("Editing is unavailable for this tunnel engine.")
+
+
+def tunnel_edit_response(cfg, side, **extra):
+    from kerov_web_form import ENGINES, transports
+    engine, direction = cfg["engine"], cfg["direction"]
+    options = [item[0] for item in transports(engine, direction)] if engine in ENGINES.get(direction, ()) else []
+    if cfg["transport"] not in options:
+        options.insert(0, cfg["transport"])
+    return {"configuration":cfg, "side":side, "transports":options, **extra}
+
+
+def edit_tunnel_configuration(tunnel, data):
+    cfg, side = tunnel_edit_original(tunnel)
+    if not data:
+        return tunnel_edit_response(cfg, side)
+    from kerov_web_worker import safe_link
+    if "link" in data:
+        proposed = safe_link(data["link"], "kerov")
+    elif "configuration" in data:
+        proposed = data["configuration"]
+    else:
+        raise ValueError("Enter a configuration or an updated synchronization link.")
+    updated = validate_tunnel_update(cfg, proposed)
+    if cfg == updated:
+        return tunnel_edit_response(cfg, side, changed=False)
+    if tunnel["status"] != "active":
+        raise ValueError("Start the tunnel before applying an updated configuration.")
+    # Old generated service files are still in place while stopping, so
+    # their exact interface and forwarding rules can be torn down.
+    command("systemctl", "stop", tunnel["service"], timeout=65)
+    try:
+        service = apply_tunnel_config(tunnel, side, updated)
+        command("systemctl", "is-active", "--quiet", service)
+    except (OSError, RuntimeError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as error:
+        try:
+            service = apply_tunnel_config(tunnel, side, cfg)
+            command("systemctl", "is-active", "--quiet", service)
+        except (OSError, RuntimeError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as repair:
+            raise RuntimeError(f"Failed to restore the original tunnel: {repair}") from error
+        raise
+    return tunnel_edit_response(updated, side, changed=True, link=kerov.encode_link("kerov",updated))
+
+
 def tunnel_action(name, action, data, server):
     if action not in COMMANDS:
         raise APIError(404, "Unknown tunnel action.")
@@ -855,6 +1107,10 @@ def tunnel_action(name, action, data, server):
         return {"text": tunnel.get("sync_link", "")}
     if action == "config":
         return configure_tunnel(tunnel, data, server)
+    if action == "ports" and not data:
+        return edit_tunnel_port(tunnel, data)
+    if action == "edit" and not data:
+        return edit_tunnel_configuration(tunnel, data)
     if action == "ping":
         peer = peer_address(tunnel)
         if not peer:
@@ -871,6 +1127,10 @@ def tunnel_action(name, action, data, server):
             if any(not job.finished for job in server.jobs.values()):
                 raise APIError(409, "Finish or cancel the active workflow first.")
         tunnel = safe_tunnel(name)
+        if action == "ports":
+            return edit_tunnel_port(tunnel, data)
+        if action == "edit":
+            return edit_tunnel_configuration(tunnel, data)
         if action == "delete":
             if data.get("confirm") != name:
                 raise ValueError("Enter the exact tunnel name to delete it.")
@@ -995,14 +1255,21 @@ class Handler(BaseHTTPRequestHandler):
         if path in ("/api/balance", "/api/balance/status"):
             import kerov_balance
             if write and path == "/api/balance":
-                if data.get("action") == "preview":
+                if data.get("action") in ("preview", "preview-edit"):
                     if not self.server.form_slots.acquire(blocking=False):
                         raise APIError(429, "The settings form is busy. Try again in a moment.")
                     try:
-                        return kerov_balance.preview(data)
+                        return kerov_balance.preview(data, editing=data["action"] == "preview-edit")
                     finally:
                         self.server.form_slots.release()
-                kerov_balance.change(data)
+                if data.get("action") in ("rebind", "edit"):
+                    with self.server.operations:
+                        with self.server.lock:
+                            if any(not job.finished for job in self.server.jobs.values()):
+                                raise APIError(409, "Finish or cancel the active workflow first.")
+                        kerov_balance.change(data)
+                else:
+                    kerov_balance.change(data)
             elif write:
                 raise APIError(404, "Unknown load balancing route.")
             return kerov_balance.overview(include_catalog=path == "/api/balance")

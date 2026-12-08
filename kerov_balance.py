@@ -146,6 +146,8 @@ def configured_forwards(kerov, meta):
     if engine == "gretap-ipsec" and path.suffix == ".json":
         return json.loads(raw).get("ports")
     if engine == "ctunnel" and path.suffix == ".env":
+        if meta.get("transport") in kerov.CTUNNEL_BALANCE_FRP:
+            return json.loads(raw)["ports"]
         match = re.search(r'^FORWARDS="([0-9= ]*)"$', raw, re.MULTILINE)
         specs = match[1].split() if match else []
     elif engine == "brokennode" and path.suffix == ".json":
@@ -222,6 +224,10 @@ def scan_catalog():
             pass
         if not local_forward_side(meta, cfg):
             skipped.append({**label, "reason":"remote"})
+            continue
+        if (meta["engine"] == "ctunnel" and meta.get("native_name")
+                and meta["transport"] not in kerov.CTUNNEL_L4):
+            skipped.append({**label, "reason":"nativeLayer3"})
             continue
         try:
             installed = configured_forwards(kerov, meta)
@@ -385,6 +391,8 @@ def overview(include_catalog=True):
             "policy": {**DEFAULT_POLICY, **entry.get("policy", {})}, "appliedStrategy": state.get("strategy"),
             "destinationPort": entry.get("destinationPort"), "protocols": entry.get("protocols", ["tcp"]),
             "protocol": entry.get("protocol", "auto"),
+            "checkDestination": entry.get("checkDestination", False),
+            "probeTarget": probe.get("target"),
             "collecting": active and not state,
             "manualPath": entry.get("manualPath"), "lastUDP": state.get("lastUDP"),
             "udpPreferred": state.get("udpPreferred"),
@@ -493,13 +501,38 @@ def check_listener(config):
                 raise ValueError(f"Public {proto.upper()} listener is unavailable: {error.strerror or error}.") from error
 
 
-def preview(data):
-    selected = data.get("routes")
-    key = probe_key(data, required=isinstance(selected, list) and
-                    any(isinstance(row, dict) and row.get("probe") for row in selected))
+def entry_edit_config(data, current):
+    if not current.get("routes"):
+        raise ValueError("Create the balancing group before editing it.")
+    if data.get("port") == 7777:
+        raise ValueError("Port 7777 is reserved for the web panel.")
+    key = probe_key({"key": data.get("key") or current.get("key")}) if data.get("key") else current["key"]
     config = validate_entry(data, key)
-    check_listener(config)
+    old = {row["name"]: row for row in current["routes"]}
+    for row in config["routes"]:
+        row["draining"] = old.get(row["name"], {}).get("draining", False)
+    enabled = {proto for row in config["routes"] if not row["draining"] for proto in row["protocols"]}
+    if set(config["protocols"]) - enabled:
+        raise ValueError("Keep at least one enabled route for each public protocol.")
+    return config
 
+
+def preview(data, *, editing=False):
+    if editing:
+        current = settings("entry")
+        config = entry_edit_config(data, current)
+        if not running("entry") or (current["address"], current["port"]) != (config["address"], config["port"]):
+            check_listener(config)
+    else:
+        selected = data.get("routes")
+        key = probe_key(data, required=isinstance(selected, list) and
+                        any(isinstance(row, dict) and row.get("probe") for row in selected))
+        config = validate_entry(data, key)
+        check_listener(config)
+    return preview_config(config, sample_speed=data.get("sampleSpeed") is not False)
+
+
+def preview_config(config, *, sample_speed):
     async def verify():
         routes = [Route(row, config["checkDestination"]) for row in config["routes"]]
         secret = bytes.fromhex(config["key"])
@@ -507,7 +540,7 @@ def preview(data):
             listeners = udp_listeners() if "udp" in config["protocols"] else set()
             await asyncio.gather(*(route.check(secret) for route in routes),
                                  *(route.check_udp(secret, listeners) for route in routes))
-        if data.get("sampleSpeed") is not False:
+        if sample_speed:
             await asyncio.gather(*(route.check(secret, speed=True) for route in routes if route.healthy))
         eligible = [route for route in routes if route.healthy or route.udp_healthy]
         preferred = max(eligible, key=Route.score, default=None)
@@ -561,10 +594,102 @@ def restart_group(mode, unit):
         raise RuntimeError(f"The balancing service restarted, but one or more member tunnels failed: {failure}") from failure
 
 
+def rebind_entry(value, unit):
+    new_port = port(value)
+    config = settings("entry")
+    if not config.get("routes"):
+        raise ValueError("Create a group before editing its public port.")
+    if new_port == config["port"]:
+        return
+    if new_port == 7777 or any(new_port in (row["traffic"], row.get("probe")) for row in config["routes"]):
+        raise ValueError("Choose a public port different from the panel and local backend ports.")
+    import kerov
+    for route in config["routes"]:
+        name = route["name"]
+        if not kerov.SAFE_NAME_RE.fullmatch(name):
+            continue
+        try:
+            meta = json.loads((kerov.META_DIR / f"{name}.json").read_text())
+            tunnel = kerov.decode_link(meta.get("sync_link", ""), "kerov")
+        except (OSError, ValueError, TypeError, AttributeError, kerov.zlib.error):
+            continue
+        if new_port in (tunnel.get("tunnel_port"), tunnel.get("ct_port"), tunnel.get("carrier_port")):
+            raise ValueError(f"{name} already uses this port for its carrier. Choose another public port.")
+    check_listener({**config, "port": new_port})
+    path = config_path("entry")
+    previous = path.read_bytes()
+    active = running("entry")
+    write_atomic(path, json.dumps({**config, "port": new_port}).encode())
+    if active:
+        try:
+            systemctl("restart", unit)
+            systemctl("is-active", "--quiet", unit)
+        except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+            write_atomic(path, previous)
+            try:
+                systemctl("restart", unit)
+            except (OSError, RuntimeError, subprocess.SubprocessError) as restore_error:
+                raise RuntimeError(f"Original port restored in configuration. Restart the entry group: {restore_error}") from error
+            raise
+
+
+def save_balancing_edit(mode, unit, updated):
+    current = config_path(mode)
+    previous = current.read_bytes()
+    active = running(mode)
+    write_atomic(current, json.dumps(updated).encode())
+    if active:
+        try:
+            systemctl("restart", unit)
+            systemctl("is-active", "--quiet", unit)
+        except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+            write_atomic(current, previous)
+            try:
+                systemctl("restart", unit)
+            except (OSError, RuntimeError, subprocess.SubprocessError) as repair:
+                raise RuntimeError(f"Original configuration restored. Restart {unit}: {repair}") from error
+            raise
+
+
+def edit_balancing(mode, unit, data):
+    previous = settings(mode)
+    if not previous:
+        raise ValueError("Create the balancing service before editing it.")
+    if mode == "probe":
+        listen = port(data.get("port"))
+        destination = data.get("target")
+        destination = port(destination) if destination is not None else None
+        if listen in (7777, destination):
+            raise ValueError("Choose a separate port for the exit probe responder.")
+        if previous.get("port") != listen:
+            check_listener({"address":LOOPBACK, "port":listen, "protocols":["tcp", "udp"]})
+        key = probe_key(data, required=True) if data.get("key") else previous["key"]
+        updated = {**previous, "port":listen, "target":destination, "key":key}
+    else:
+        updated = entry_edit_config(data, previous)
+        if not running(mode) or (updated["address"], updated["port"]) != (previous["address"], previous["port"]):
+            check_listener(updated)
+        removed_or_changed = (
+            {row["name"]: (row["traffic"],row.get("probe")) for row in previous["routes"]}
+            != {row["name"]: (row["traffic"],row.get("probe")) for row in updated["routes"]})
+        if removed_or_changed or updated["key"] != previous["key"] or updated["checkDestination"] != previous.get("checkDestination", False):
+            result = preview_config(updated, sample_speed=False)
+            missing = set(updated["protocols"]) - set(result["readyProtocols"])
+            if missing:
+                raise ValueError("No selected path passed for " + ", ".join(sorted(missing)).upper() +
+                                 ". Check the backend forwards and the responder key on the exit server.")
+    if mode == "entry" and all(updated.get(field) == previous.get(field) for field in
+                               ("address","port","routes","protocols","checkDestination","key")):
+        # Policy is already read live by the running balancer.
+        write_atomic(config_path(mode), json.dumps({**previous, "policy":updated["policy"]}).encode())
+    elif updated != previous:
+        save_balancing_edit(mode, unit, updated)
+
+
 def change(data):
     mode, action = data.get("mode"), data.get("action")
     live_actions = ("policy", "drain", "activate", "automatic", "add-member")
-    if not isinstance(mode, str) or mode not in MODES or action not in ("start", "stop", "restart", *live_actions):
+    if not isinstance(mode, str) or mode not in MODES or action not in ("start", "stop", "restart", "rebind", "edit", *live_actions):
         raise ValueError("Unknown load balancing action.")
     ETC.mkdir(exist_ok=True)
     with (ETC / ".balance.lock").open("a") as lock:
@@ -582,6 +707,16 @@ def change(data):
             if not unit_path.exists():
                 raise ValueError("Configure this balancing service first.")
             restart_group(mode, unit)
+            return
+        if action == "edit":
+            if not unit_path.is_file():
+                raise ValueError("Configure this balancing service before editing it.")
+            edit_balancing(mode, unit, data)
+            return
+        if action == "rebind":
+            if mode != "entry" or not unit_path.is_file():
+                raise ValueError("Edit the public port on the entry server with a configured group.")
+            rebind_entry(data.get("port"), unit)
             return
         if action in live_actions:
             if mode != "entry" or not running(mode):

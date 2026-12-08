@@ -1,4 +1,4 @@
-# Kerov Tunnel v2.4.0
+# Kerov Tunnel v2.4.2
 
 Multi-core tunnel manager & smart benchmark CLI for Ubuntu 22.04+ (amd64 / arm64).
 
@@ -52,6 +52,14 @@ v2.3.20 on both ends. Classic mode retains the fixed-size protocol for older
 peers. The comparison wizard guides the existing Kerov benchmark and ranks
 successful download results with separate download and upload bars.
 
+## Edit a deployed tunnel
+
+Open the tunnel in the web panel and choose **Edit tunnel**. The page provides fields for the current endpoints, carrier, ports and shared credentials, plus a JSON view of the full stored configuration. The instance name, engine and direction identify the existing deployment. Changes restart the edited service.
+
+If you changed a setting used at both ends, copy the updated sync link after saving. On the other server, open the same tunnel and use **Edit tunnel → Apply an updated sync link**. The peer may be briefly disconnected while the two configurations differ. An entry-only bind port change does not normally require updating the peer.
+
+For an existing balancing group, use **Edit group and members** on the entry server to change members, forwards, public listener or routing policy. Choose already paired tunnels. If you change the shared probe key or exit responder settings, coordinate those settings and their forward mappings in **Edit exit responder** on the exit server before applying the matching group settings.
+
 ## TCP and UDP load balancing
 
 ### Automatic setup
@@ -62,7 +70,7 @@ TCP covers the supported DaggerConnect, Backhaul, BrokenNode, paqet-plus, C-Tunn
 
 Select up to five passing paths automatically or choose two to eight yourself. Leave the **carrier port base** at zero to reuse the tested ports when available, or enter a base to allocate separate nearby carrier ports. Enter one shared **public inbound** port and the **destination service port on the exit server**. Several transports from one core can share the public inbound through separate backend sockets. Check the final carrier ports shown in the setup.
 
-A fresh run offers the full native C-Tunnel diagnostics, which include raw and FRP transports. The balancing candidates are checked separately by forwarding authenticated traffic through actual backend sockets. This distinction keeps raw reachability or FRP carrier measurements separate from end-to-end balancing eligibility.
+The TCP balancing matrix also provisions and tests the five reverse C-Tunnel FRP paths with real forwarded traffic. These routes need the C-Tunnel kernel helper and TUN support on both servers. A fresh run offers the full native C-Tunnel diagnostics, which include raw and FRP transports. The balancing candidates are checked separately by forwarding authenticated traffic through actual backend sockets. This distinction keeps raw reachability or FRP carrier measurements separate from end-to-end balancing eligibility.
 
 Kerov records successful trial results for the server pair and public protocol. When rebuilding, choose **Saved** to skip the trial matrix, or **Retest** to refresh the results. The cache stays available when you delete individual tunnels. It is scoped to the server pair, protocol and core inventory recorded at testing. Newly installed tunnels still get a short authenticated health check. If at least two selected paths work, confirm whether to continue with just the verified members. If fewer than two work, setup rolls back and shows the failed routes. Kerov reports an unavailable TCP destination before changing any tunnel. Choose to retry, cancel, or install while waiting for the destination to start.
 
@@ -142,8 +150,8 @@ update the CLI and install the bundled cores without downloading packages or
 restarting existing tunnels.
 
 ```bash
-unzip Kerov-Tunnel-v2.4.0.zip -d kerov-v2.4.0
-cd kerov-v2.4.0/kerov-tunnel
+unzip Kerov-Tunnel-v2.4.2.zip -d kerov-v2.4.2
+cd kerov-v2.4.2/kerov-tunnel
 sudo bash kerov-install.sh --offline
 sudo kerov
 ```

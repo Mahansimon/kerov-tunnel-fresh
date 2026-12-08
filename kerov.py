@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Kerov Tunnel v2.4.0 — Multi-Core Tunnel Manager & Smart Benchmark CLI
+Kerov Tunnel v2.4.2 — Multi-Core Tunnel Manager & Smart Benchmark CLI
 Engines:
   [Reverse] BrokenNode (12 transports incl. ip-spoofing)
             DaggerConnect v4.3.1 (13 transports)
@@ -429,7 +429,7 @@ def _sample_net_mbps():
 
 
 UI_MAX_W = 112
-KEROV_VERSION = "v2.4.0"
+KEROV_VERSION = "v2.4.2"
 if console.color_system in ("256", "truecolor"):
     ACCENT, DIVIDER = "#ff7861", "#785a50"
     CREAM, MUTED = "#f3eee7", "#b5ada4"
@@ -1442,6 +1442,7 @@ CTUNNEL_STATE = Path("/etc/ctunnel")
 CTUNNEL_HELPER = Path("/usr/local/lib/ctunnel/ctunnel-kernel")
 CTUNNEL_L4 = ("tcp", "tcpmux", "pck", "ws", "wsmux", "wss", "wssmux", "udp", "udpmux", "game-kcp")
 CTUNNEL_FRP = ("6to4", "ipip", "gre", "xgre", "xgre-ip")
+CTUNNEL_BALANCE_FRP = tuple("frp+" + method for method in CTUNNEL_FRP)
 CTUNNEL_CRYPTO = ("wg-stealth", "rudp-fec", "faketcp", "icmp", "stealth-tcp", "stealth-ws",
                   "game-udp", "game-fec", "game-dup", "game-dtls")
 CTUNNEL_REVERSE = CTUNNEL_FRP + CTUNNEL_CRYPTO + CTUNNEL_L4

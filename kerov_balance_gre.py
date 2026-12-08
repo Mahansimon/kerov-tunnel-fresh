@@ -12,6 +12,7 @@ import signal
 import socket
 import struct
 import subprocess
+import tempfile
 import sys
 
 import kerov
@@ -203,53 +204,150 @@ async def proxy(reader, writer, address, port, device, source):
             downstream.close()
 
 
+def ctunnel_frp_env(cfg, side, native):
+    method = cfg["transport"]
+    if (method not in kerov.CTUNNEL_BALANCE_FRP or cfg["direction"] != "reverse"
+            or side not in ("iran", "foreign") or not all(p["proto"] == "tcp" for p in cfg["ports"])):
+        raise ValueError("Invalid C-Tunnel FRP TCP route.")
+    suffix = int(cfg["name"].rsplit("-", 1)[1])
+    if not 1 <= suffix <= 99:
+        raise ValueError("Invalid C-Tunnel FRP route index.")
+    index = 150 + suffix
+    inner = f"10.252.{index}"
+    local_host, peer_host = (1, 2) if side == "iran" else (2, 1)
+    local, peer = f"{inner}.{local_host}", f"{inner}.{peer_host}"
+    outer_local, outer_peer = f"172.31.{index}.{local_host}", f"172.31.{index}.{peer_host}"
+    other = "foreign" if side == "iran" else "iran"
+    address = str(ipaddress.IPv4Address(cfg[f"{side}_ip"]))
+    remote = str(ipaddress.IPv4Address(cfg[f"{other}_ip"]))
+    values = dict(NAME=native, INDEX=index, DEV=f"ct-{native}", ROLE="iran" if side == "iran" else "kharej",
+                  KIND=method.removeprefix("frp+"), LOCAL_IP=address, REMOTE_IP=remote,
+                  TUN_LOCAL4=local, TUN_REMOTE4=peer, CARRIER_LOCAL6=f"fd77:{index:x}::{local_host}",
+                  CARRIER_REMOTE6=f"fd77:{index:x}::{peer_host}",
+                  PORT=int(cfg["tunnel_port"]), MTU=1350, SECRET=kerov._added_secret(cfg["psk"], 64),
+                  GRE_KEY=index*16, LANES=1, REVERSE=1, PROFILE="eco", FORWARDS="")
+    return values, (local, peer, outer_local, outer_peer)
+
+
+async def relay_group(cfg, side, local, peer, device, stop, process=None):
+    if process is not None:
+        await asyncio.sleep(.35)
+        if process.returncode is not None:
+            raise RuntimeError(f"C-Tunnel FRP engine exited with status {process.returncode}.")
+    from kerov_balance import ready
+    servers = []
+    try:
+        for mapping in cfg["ports"]:
+            port = mapping["bind"]
+            if side == "iran":
+                address, target, via = peer, port, device
+            else:
+                address, target, via = LOOPBACK, mapping["target"], None
+            def handle(reader, writer, address=address, target=target, via=via):
+                return proxy(reader, writer, address, target, via, local)
+            if side == "iran":
+                servers.append(await asyncio.start_server(handle, LOOPBACK, port))
+            else:
+                listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                try:
+                    listener.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, device.encode() + b"\0")
+                    listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                    listener.bind((local, port))
+                    listener.listen()
+                    servers.append(await asyncio.start_server(handle, sock=listener))
+                except BaseException:
+                    listener.close()
+                    raise
+        ready()
+        print("TCP relay ready.", flush=True)
+        if process is None:
+            await stop.wait()
+        else:
+            waiters = [asyncio.create_task(stop.wait()), asyncio.create_task(process.wait())]
+            try:
+                await asyncio.wait(waiters, return_when=asyncio.FIRST_COMPLETED)
+                if not stop.is_set():
+                    raise RuntimeError(f"C-Tunnel FRP engine exited with status {process.returncode}.")
+            finally:
+                for waiter in waiters:
+                    waiter.cancel()
+                await asyncio.gather(*waiters, return_exceptions=True)
+    finally:
+        for server in servers:
+            server.close()
+        await asyncio.gather(*(server.wait_closed() for server in servers))
+
+
+async def ctunnel_frp(cfg, side, stop, cleanup):
+    import re
+    from kerov_balance_auto import core_binary, frp_problem
+
+    if not re.fullmatch(r"kb-[a-f0-9]{12}-[1-9][0-9]?", cfg["name"]):
+        raise ValueError("Invalid Kerov FRP route name.")
+    if problem := frp_problem():
+        raise RuntimeError(problem)
+    native = "f" + hashlib.sha256(cfg["name"].encode()).hexdigest()[:8]
+    values, addresses = ctunnel_frp_env(cfg, side, native)
+    local, peer, outer_local, outer_peer = addresses
+    device = values["DEV"]
+    locks = Path("/run/kerov-frp")
+    locks.mkdir(mode=0o700, exist_ok=True)
+    lease = cleanup.enter_context((locks / f'{values["INDEX"]}.lock').open("a"))
+    try:
+        fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError as error:
+        raise RuntimeError("The selected C-Tunnel FRP subnet is already in use.") from error
+    links = json.loads(run("ip", "-j", "address", "show").stdout)
+    for link in links:
+        if link["ifname"] == device or link["ifname"].startswith(device + "-"):
+            raise RuntimeError("The C-Tunnel FRP interface already exists.")
+        for item in link.get("addr_info", []):
+            if item.get("local") in addresses or item.get("peer") in addresses:
+                raise RuntimeError("The chosen C-Tunnel FRP point-to-point addresses are already in use.")
+    for address in (peer, outer_peer):
+        routes = json.loads(run("ip","-j","-4","route","show","table","all","exact",f"{address}/32").stdout)
+        if routes:
+            raise RuntimeError("A local route already uses the C-Tunnel FRP peer address.")
+    directory = Path(cleanup.enter_context(tempfile.TemporaryDirectory(prefix="frp-", dir=locks)))
+    (directory / "tunnels").mkdir(mode=0o700)
+    env_file = directory / "tunnels" / (native + ".env")
+    kerov._write_private(env_file, "".join(f'{key}="{value}"\n' for key, value in values.items()))
+    env = dict(os.environ, CT_DIR=str(directory))
+    helper = str(kerov.CTUNNEL_HELPER)
+    cleanup.callback(subprocess.run, [helper, "down", native], env=env, timeout=30, check=False)
+    started = subprocess.run([helper, "up", native], env=env, timeout=40, capture_output=True, text=True)
+    if started.returncode:
+        raise RuntimeError(started.stderr.strip() or "C-Tunnel could not create the FRP interfaces.")
+    process = await asyncio.create_subprocess_exec(core_binary("ctunnel"), "-config", str(env_file))
+    try:
+        await relay_group(cfg, side, local, peer, device, stop, process)
+    finally:
+        if process.returncode is None:
+            process.terminate()
+            try:
+                await asyncio.wait_for(process.wait(), 3)
+            except asyncio.TimeoutError:
+                process.kill()
+                await process.wait()
+
+
 async def serve(cfg, side):
-    _, local, peer, _, _, _, _, device, _ = settings(cfg, side)
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, stop.set)
     with ExitStack() as cleanup:
-        setup(cfg, side, cleanup)
-        servers = []
-        try:
-            for mapping in cfg["ports"]:
-                port = mapping["bind"]
-                if side == "iran":
-                    address, target, via = peer, port, device
-                else:
-                    address, target, via = LOOPBACK, mapping["target"], None
-                def handle(reader,writer,address=address,target=target,via=via):
-                    return proxy(reader,writer,address,target,via,local)
-                if side == "iran":
-                    servers.append(await asyncio.start_server(handle, LOOPBACK, port))
-                else:
-                    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-                    try:
-                        listener.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, device.encode() + b"\0")
-                        listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-                        listener.bind((local,port))
-                        listener.listen()
-                        servers.append(await asyncio.start_server(handle, sock=listener))
-                    except BaseException:
-                        listener.close()
-                        raise
-            notify = os.getenv("NOTIFY_SOCKET")
-            if notify:
-                with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock:
-                    sock.sendto(b"READY=1", "\0" + notify[1:] if notify.startswith("@") else notify)
-            print("GRE/IPsec relay ready.", flush=True)
-            await stop.wait()
-        finally:
-            for server in servers:
-                server.close()
-            for server in servers:
-                await server.wait_closed()
+        if cfg["engine"] == "ctunnel":
+            await ctunnel_frp(cfg, side, stop, cleanup)
+        else:
+            _, local, peer, _, _, _, _, device, _ = settings(cfg, side)
+            setup(cfg, side, cleanup)
+            await relay_group(cfg, side, local, peer, device, stop)
 
 
 if __name__ == "__main__":
     try:
         asyncio.run(serve(json.loads(Path(sys.argv[1]).read_text()), sys.argv[2]))
     except (OSError, RuntimeError, ValueError, EOFError, subprocess.SubprocessError) as error:
-        print(f"GRE/IPsec: {error}", file=sys.stderr, flush=True)
+        print(f"Kerov relay: {error}", file=sys.stderr, flush=True)
         sys.exit(1)

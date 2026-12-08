@@ -29,7 +29,7 @@ ENGINE_TRANSPORTS = {
     "backhaul": tuple(name for name, _ in kerov.BACKHAUL_TRANSPORTS if name != "tun"),
     "brokennode": tuple(name for name, _ in kerov.BROKENNODE_TRANSPORTS if name != "spoof"),
     "paqet": tuple(transport for engine, transport, _ in kerov.BASE_BENCH_CASES if engine == "paqet"),
-    "ctunnel": kerov.CTUNNEL_L4,
+    "ctunnel": kerov.CTUNNEL_L4 + kerov.CTUNNEL_BALANCE_FRP,
     gre.ENGINE: (gre.TRANSPORT,),
 }
 CASE_DIRECTIONS = {"dagger":"reverse", "backhaul":"reverse", "brokennode":"reverse",
@@ -39,7 +39,7 @@ CASES = [(engine, transport, CASE_DIRECTIONS[engine])
 CASES += [("ctunnel", transport, "direct") for transport in kerov.CTUNNEL_L4]
 UNIT_PREFIXES = {"dagger":("dc", "json"), "backhaul":("bh", "toml"),
                  "brokennode":("bn", "json"), "paqet":("pq", "yaml"), "ctunnel":("ct", "env"), gre.ENGINE:("l2", "json")}
-PROTOCOL_VERSION = 9
+PROTOCOL_VERSION = 10
 MAX_CONTROL_BYTES = 131072
 AUTO_PATHS = 5
 PORT_LIMIT = 65535
@@ -183,7 +183,8 @@ UDP_ENGINES = {"dagger", "brokennode", "paqet", "ctunnel"}
 
 
 def supports_udp(engine, carrier):
-    return engine in UDP_ENGINES or (engine, carrier) == ("backhaul", "tcp")
+    return ((engine in UDP_ENGINES and carrier not in kerov.CTUNNEL_BALANCE_FRP)
+            or (engine, carrier) == ("backhaul", "tcp"))
 
 
 def trial_protocol(engine, carrier, requested):
@@ -259,7 +260,7 @@ def check_core():
 
 def firewall_rules(cfg, side):
     engine, port = cfg["engine"], cfg.get("tunnel_port")
-    if engine in ("backhaul", "brokennode", "ctunnel") and side == "iran":
+    if engine in ("backhaul", "brokennode", "ctunnel") and side == "iran" and not frp_case(cfg):
         for program in ("iptables", "ip6tables"):
             for protocol in ("tcp", "udp"):
                 rule = ["INPUT", "!", "-i", "lo", "-p", protocol, "-m", "multiport", "--dports",
@@ -291,6 +292,20 @@ def service_firewall(cfg, side):
     return lines
 
 
+def frp_case(cfg):
+    return cfg["engine"] == "ctunnel" and cfg["transport"] in kerov.CTUNNEL_BALANCE_FRP
+
+
+def frp_problem():
+    if not os.access(kerov.CTUNNEL_HELPER, os.X_OK):
+        return "C-Tunnel kernel helper is missing."
+    if not os.access("/dev/net/tun", os.R_OK | os.W_OK):
+        return "C-Tunnel FRP needs an accessible /dev/net/tun."
+    if not shutil.which("ip") or not shutil.which("iptables"):
+        return "C-Tunnel FRP requires iproute2 and iptables."
+    return ""
+
+
 def ctunnel_env(cfg, side, *, trial=False):
     name = cfg["name"]
     peer = "foreign" if side == "iran" else "iran"
@@ -308,11 +323,16 @@ def deploy_ctunnel_route(cfg, side, lines):
     name = cfg["name"]
     path = kerov.KEROV_ETC / "ctunnel" / f"{name}.env"
     path.parent.mkdir(parents=True, exist_ok=True)
-    kerov._write_private(path, ctunnel_env(cfg, side))
     unit = f"kerov-ct-{name}"
-    lines.append(f"RuntimeDirectory=ctunnel/l4/ct-{name}")
-    kerov.write_systemd(unit, f'C-Tunnel L4 ({name}/{cfg["transport"]})',
-                        f'{core_binary("ctunnel")} -config {path}', service_lines=lines, check=True)
+    if frp_case(cfg):
+        kerov._write_private(path, json.dumps(cfg))
+        command = f'{sys.executable} {Path(gre.__file__).resolve()} {path} {side}'
+        lines.extend(("Type=notify", "NotifyAccess=main", "TimeoutStartSec=75", "TimeoutStopSec=45"))
+    else:
+        kerov._write_private(path, ctunnel_env(cfg, side))
+        command = f'{core_binary("ctunnel")} -config {path}'
+        lines.append(f"RuntimeDirectory=ctunnel/l4/ct-{name}")
+    kerov.write_systemd(unit, f'C-Tunnel ({name}/{cfg["transport"]})', command, service_lines=lines, check=True)
     listening = "iran" if cfg["direction"] == "reverse" else "foreign"
     kerov.save_meta(dict(name=name, engine="ctunnel", direction=cfg["direction"], transport=cfg["transport"],
                         role=side, service=unit, config=str(path),
@@ -343,10 +363,11 @@ def temporary_route(cfg, side, path):
     engine, carrier = cfg["engine"], cfg["transport"]
     with tempfile.TemporaryDirectory(prefix="trial-", dir=path) as temp, ExitStack() as cleanup:
         directory = Path(temp)
-        command = [sys.executable, str(Path(gre.__file__).resolve())] if engine == gre.ENGINE else [core_binary(engine)]
+        adapter = engine == gre.ENGINE or frp_case(cfg)
+        command = [sys.executable, str(Path(gre.__file__).resolve())] if adapter else [core_binary(engine)]
         config_flag = "-c"
         env = None
-        if engine == gre.ENGINE:
+        if adapter:
             contents = json.dumps(cfg)
         elif engine == "dagger":
             _, doc = kerov._dagger_config(cfg, side, cert_directory=directory)
@@ -376,15 +397,15 @@ def temporary_route(cfg, side, path):
         kerov._write_private(config_file, contents)
         log_path = directory / "core.log"
         with log_path.open("w+b") as output:
-            args = [str(config_file), side] if engine == gre.ENGINE else [config_flag, str(config_file)]
+            args = [str(config_file), side] if adapter else [config_flag, str(config_file)]
             process = subprocess.Popen([*command, *args], env=env,
                                        stdout=output, stderr=subprocess.STDOUT)
             try:
-                if engine == gre.ENGINE:
-                    deadline = time.monotonic() + 40
-                    while process.poll() is None and "GRE/IPsec relay ready." not in log_path.read_text(errors="replace"):
+                if adapter:
+                    deadline = time.monotonic() + 60
+                    while process.poll() is None and "relay ready." not in log_path.read_text(errors="replace"):
                         if time.monotonic() >= deadline:
-                            raise RuntimeError("GRE/IPsec relay startup timed out.")
+                            raise RuntimeError(f"{engine}/{carrier} relay startup timed out.")
                         time.sleep(.15)
                 else:
                     time.sleep(0.35)
@@ -396,7 +417,7 @@ def temporary_route(cfg, side, path):
                 if process.poll() is None:
                     process.terminate()
                     try:
-                        process.wait(25 if engine == gre.ENGINE else 2)
+                        process.wait(40 if adapter else 2)
                     except subprocess.TimeoutExpired:
                         process.kill()
                         process.wait()
@@ -826,6 +847,8 @@ def run_trial_matrix(conn, path, entry, peer, group, protocol, local, exit_engin
     if not isinstance(reported_ports, list) or not all(type(value) is int for value in reported_ports):
         raise ValueError("Invalid trial port list from the exit server.")
     remote_ports = set(reported_ports) & set(TRIAL_PORTS)
+    entry_frp_problem = frp_problem() if "ctunnel" in local else ""
+    exit_frp_problem = info.get("frpProblem", "The exit did not report FRP capabilities.")
     with kerov.BenchmarkBoard("LOAD BALANCING · TESTING ROUTES", CASES) as board:
         for index, (engine, carrier, direction) in enumerate(CASES):
             name = f"kb-{group}-{index + 1}"
@@ -838,6 +861,10 @@ def run_trial_matrix(conn, path, entry, peer, group, protocol, local, exit_engin
                     reason = problems.get(engine, "core unavailable") if isinstance(problems, dict) else "core unavailable"
                     details.append(f"Exit: {str(reason)[:160]}")
                 note = "; ".join(details)
+                outcome, metrics, carrier_port = "SKIPPED", None, None
+            elif carrier in kerov.CTUNNEL_BALANCE_FRP and (entry_frp_problem or exit_frp_problem):
+                note = " · ".join(f"{side}: {problem}" for side, problem in
+                                  (("Entry", entry_frp_problem), ("Exit", exit_frp_problem)) if problem)
                 outcome, metrics, carrier_port = "SKIPPED", None, None
             else:
                 measurement = trial_protocol(engine, carrier, protocol)
@@ -890,7 +917,8 @@ def choose_group():
                 raise ValueError("Invalid exit core list.")
             exit_engines = {engine for engine in ENGINE_TRANSPORTS if engine in reported}
             signature_data = dict(version=PROTOCOL_VERSION, protocol=protocol, local=core_revision(local), remote=info.get("revision"),
-                                  cases=[list(case) for case in CASES])
+                                  cases=[list(case) for case in CASES],
+                                  frp=[frp_problem() if "ctunnel" in local else None, info.get("frpProblem")])
             results_path = cache_path(entry, peer, protocol)
             cached = cached_results(results_path, signature_data)
             have_cache = sum(usable_row(row, protocol) for row in cached) >= 2
@@ -1060,7 +1088,8 @@ def _join(conn, entry, directory):
     peer = conn.getsockname()[0]
     engines = core_inventory()
     problems = {engine:core_problem(engine) for engine in ENGINE_TRANSPORTS if engine not in engines}
-    send(conn, action="cores", engines=sorted(engines), revision=core_revision(engines), problems=problems)
+    send(conn, action="cores", engines=sorted(engines), revision=core_revision(engines), problems=problems,
+         frpProblem=frp_problem() if "ctunnel" in engines else "C-Tunnel core unavailable.")
     available_ports = set()
     while True:
         task = receive(conn)
