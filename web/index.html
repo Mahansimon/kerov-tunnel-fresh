@@ -24,7 +24,7 @@
   <div id="panel" class="layout" hidden>
     <div class="workspace">
       <header class="topbar">
-        <a class="brand" href="#" data-page="overview"><span class="brand-mark" aria-hidden="true">⌁</span><strong>Kerov</strong><small>v2.4.0</small></a>
+        <a class="brand" href="#" data-page="overview"><span class="brand-mark" aria-hidden="true">⌁</span><strong>Kerov</strong><small>v2.4.2</small></a>
         <button type="button" id="mobile-nav-toggle" class="button ghost mobile-nav-toggle"
           data-act="mobile-navigation" data-aria="panelNav" aria-controls="panel-nav" aria-expanded="false">
           <span id="mobile-nav-label"></span><span aria-hidden="true">▾</span>
@@ -201,12 +201,22 @@
             </section>
             </details>
             <button type="button" class="button primary" id="balance-add" data-text="balanceManual">Use existing tunnels</button>
+            <button type="button" class="button primary" id="balance-edit" data-text="editBalance" hidden>Edit group and members</button>
+            <details id="balance-rebind" class="balance-controls" hidden>
+              <summary data-text="ports">Edit inbound port</summary>
+              <form id="balance-rebind-form" class="port-edit-form">
+                <label><span data-text="editInboundPort">Public inbound port</span>
+                  <input id="balance-new-inbound" type="number" min="1" max="65535" required dir="ltr"></label>
+                <button type="submit" class="button primary" data-text="saveInboundPort">Save port</button>
+              </form>
+            </details>
             <button type="button" class="button ghost" id="balance-restart" data-text="balRestart" hidden>Restart entry group</button>
             <button type="button" class="button ghost" id="balance-stop" data-text="balStop">Stop balancing</button>
           </article>
           <article class="card form-card settings-card">
             <h2 data-text="balExit">Exit probe responder</h2>
             <div id="balance-probe-status"></div>
+            <button id="balance-edit-probe" type="button" class="button ghost" data-text="editProbe" hidden>Edit exit responder</button>
             <form id="balance-probe">
               <p data-text="balExitHelp">Set up the responder on the destination server first. Use the same key on the entry server.</p>
               <label><span data-text="balTestPort">Destination probe port</span><input id="balance-probe-port" type="number" value="29500" min="1" max="65535" required></label>
@@ -253,6 +263,7 @@
             <label><span data-text="protocol">Protocol</span><select id="balance-protocol"><option value="auto">Auto · TCP / UDP</option><option value="tcp">TCP</option><option value="udp">UDP</option><option value="both">TCP + UDP</option></select></label>
             <label><span data-text="balKey">Shared probe key</span><input id="balance-key" type="password" pattern="[a-fA-F0-9]{64}" autocomplete="off"></label>
             <p class="muted" data-text="balOptionalProbe">A key is required only if using a dedicated probe forward.</p>
+            <label class="check-label"><input type="checkbox" id="balance-check-destination"><span data-text="checkDestinationEdit">Check exit TCP service</span></label>
           </section>
           <section class="balance-stage wizard-stack" data-step="1" hidden>
             <h3 data-text="balanceMembers">Member tunnels</h3>
@@ -297,5 +308,16 @@
     <div id="modal-body" class="modal-body"></div>
   </dialog>
   <output class="toast" id="toast" hidden aria-live="polite"></output>
+  <dialog id="balance-probe-edit" class="modal">
+    <form id="balance-probe-edit-form" class="wizard-body wizard-stack">
+      <h2 data-text="editProbe">Edit exit responder</h2>
+      <label><span data-text="balProbe">Probe port</span><input id="edit-probe-port" type="number" min="1" max="65535" required dir="ltr"></label>
+      <label><span data-text="editProbeTarget">Exit service port (optional)</span><input id="edit-probe-target" type="number" min="1" max="65535" dir="ltr"></label>
+      <label><span data-text="balKey">Shared probe key</span><input id="edit-probe-key" type="password" pattern="[a-fA-F0-9]{64}" data-placeholder="keepProbeKey" autocomplete="off"></label>
+      <p id="balance-probe-edit-error" class="error" role="alert"></p>
+      <div class="inline-actions"><button type="submit" class="button primary" data-text="saveConfig">Save</button>
+        <button id="close-probe-edit" type="button" class="button ghost" data-text="close">Close</button></div>
+    </form>
+  </dialog>
 </body>
 </html>

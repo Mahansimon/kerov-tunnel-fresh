@@ -177,7 +177,8 @@ function toast(text, danger = false) {
 
 async function api(path, data) {
   const revision = state.authRevision;
-  const budget = path === "/api/balance" && data?.action === "restart" ? 95000 : path.startsWith("/api/balance") || path.startsWith("/api/tunnel/") ? 65000 : 15000;
+  const budget = path === "/api/balance" && ["restart","rebind","edit"].includes(data?.action) ? 130000 :
+    (path.endsWith("/ports") && data?.newPort || path.endsWith("/edit") && (data?.configuration || data?.link)) ? 180000 : path.startsWith("/api/balance") || path.startsWith("/api/tunnel/") ? 65000 : 15000;
   const options = {cache:"no-store",signal:AbortSignal.timeout(budget)};
   if (data !== undefined) Object.assign(options, {method:"POST",
     headers:{"Content-Type":"application/json","X-Kerov-Request":"1"}, body:JSON.stringify(data)});
@@ -841,6 +842,8 @@ function renderTunnelModal() {
   const tunnel = state.snapshot.tunnels.find(item => item.name === view?.name);
   if (!tunnel) { navigate("tunnels"); return; }
   const tabs = tunnel.engine === "manual-ip" ? ["health"] : ["health","logs","config","link"];
+  if (tunnel.engine !== "manual-ip") tabs.splice(1,0,"edit");
+  if (["ctunnel","backhaul","brokennode","dagger","paqet"].includes(tunnel.engine)) tabs.splice(2,0,"ports");
   const root = $("tunnel-detail");
   root.replaceChildren(make("article",{className:"card tunnel-expanded"},
     make("header",{className:"tunnel-expanded-head"},make("h2",{},ltr(tunnel.name)),
@@ -906,6 +909,57 @@ function switchTunnelTab(tab) {
 function outputBlock(text, id) {
   return make("pre",{className:"tech-output",id,tabindex:"0"},text || t("noOutput"));
 }
+function editableTunnelFields(record, editor, view) {
+  const labels = {transport:"transport",iran_ip:"endpointIr",foreign_ip:"endpointForeign",tunnel_port:"editCarrierPort",
+    ct_port:"editCarrierPort",carrier_port:"editCarrierPort",wg_port:"editWireGuardPort",socks_port:"editSocksPort",
+    api_port:"editApiPort",mtu:"editMTU",ct_mtu:"editMTU",token:"editSecret",psk:"editSecret",key:"editSecret"};
+  let cfg;
+  try { cfg = JSON.parse(editor.value); }
+  catch { cfg = record.configuration; }
+  if (!cfg || typeof cfg !== "object" || Array.isArray(cfg)) cfg = record.configuration;
+  const set = (field,value) => {
+    let draft;
+    try { draft = JSON.parse(editor.value); } catch { return; }
+    if (!draft || typeof draft !== "object") return;
+    draft[field] = value;
+    editor.value = JSON.stringify(draft,null,2);
+    view.configDraft = editor.value;
+  };
+  const fields = Object.entries(labels).filter(([field]) => Object.hasOwn(cfg,field)).map(([field,label]) => {
+    const value = cfg[field];
+    let input;
+    if (field === "transport") {
+      input = make("select",{dir:"ltr",onchange:event => set(field,event.target.value)},
+        record.transports.map(option => make("option",{value:option},option)));
+      input.value = value;
+    } else {
+      const secret = ["token","psk","key"].includes(field);
+      input = make("input",{value,dir:"ltr",type:secret ? "password" : typeof value === "number" ? "number" : "text",
+        min:typeof value === "number" ? 0 : null,autocomplete:"off",
+        oninput:event => set(field,typeof value === "number" && event.target.value ? Number(event.target.value) : event.target.value)});
+    }
+    return controlField(t(label),input);
+  });
+  if (Array.isArray(cfg.ports)) {
+    for (const [index,row] of cfg.ports.entries()) {
+      const inputs = ["bind","target"].map(field => {
+        const input = make("input",{type:"number",dir:"ltr",min:1,max:65535,value:row[field],
+          oninput:event => {
+            try {
+              const ports = JSON.parse(editor.value).ports;
+              ports[index][field] = event.target.valueAsNumber;
+              set("ports",ports);
+            } catch {}
+          }});
+        return controlField(t(field === "bind" ? "entryPort" : "targetPort"),input);
+      });
+      fields.push(make("div",{className:"port-edit-form"},inputs));
+    }
+  }
+  return make("div",{className:"field-grid"},fields);
+}
+
+
 function renderTunnelDetails() {
   const root = $("detail-contents"), view = state.tunnel;
   const tunnel = state.snapshot.tunnels.find(item => item.name === view?.name);
@@ -949,6 +1003,48 @@ function renderTunnelDetails() {
         button(t("exportLogs"),{disabled:value?.text ? null : "",onclick:() => downloadText(view.name + "-logs.txt",view.views.logs.text)}),
         make("label",{className:"check-label"},follow,t("follow"))),
       outputBlock(value?.text,"detail-logs")));
+  } else if (view.tab === "edit") {
+    if (value?.configuration) {
+      const editor = make("textarea",{rows:15,dir:"ltr",spellcheck:"false",autocomplete:"off",
+        "aria-label":t("edit"),value:view.configDraft ?? JSON.stringify(value.configuration,null,2),
+        oninput:event => {view.configDraft = event.target.value;}});
+      const linkInput = make("textarea",{rows:3,dir:"ltr",spellcheck:"false",autocomplete:"off",required:"",
+        placeholder:"kerov://…",value:view.syncDraft ?? "",oninput:event => {view.syncDraft = event.target.value;}});
+      children.push(formCard(t("edit"),make("p",{className:"muted"},t("tunnelEditHint")),
+        editableTunnelFields(value,editor,view),
+        make("details",{},make("summary",{},t("editAdvancedJSON")),editor),
+        button(t("saveConfig"),{disabled:view.busy ? "" : null,onclick:() => {
+          try {
+            const configuration = JSON.parse(editor.value);
+            if (window.confirm(t("portRestartConfirm"))) tunnelRequest("edit",{configuration});
+          } catch {
+            view.errors = t("editInvalidJSON");
+            renderTunnelDetails();
+          }
+        }},"primary"),
+        value.link ? make("section",{className:"progress-section"},make("h3",{},t("newSyncLink")),
+          make("p",{className:"muted"},t("updatedSyncHint")),copyLink(value.link,"link")) : null));
+      children.push(formCard(t("applyUpdatedLink"),make("p",{className:"muted"},t("updatedSyncHint")),
+        make("form",{className:"workflow-prompt",onsubmit:event => {
+          event.preventDefault();
+          if (window.confirm(t("portRestartConfirm"))) tunnelRequest("edit",{link:linkInput.value.replace(/\s+/g,"")});
+        }},linkInput,make("button",{type:"submit",className:"button primary",disabled:view.busy ? "" : null},t("applyUpdatedLink")))));
+    } else if (!view.errors) children.push(message(t("loading")));
+  } else if (view.tab === "ports") {
+    children.push(formCard(t("editInboundPort"),make("p",{className:"muted"},t("editInboundHelp")),
+      value?.ports?.length ? value.ports.map((mapping,index) => {
+        if (value.ports.findIndex(row => row.bind === mapping.bind) !== index) return null;
+        const targets = value.ports.filter(row => row.bind === mapping.bind)
+          .map(row => row.proto.toUpperCase() + " → " + row.target).join(" · ");
+        const input = make("input",{type:"number",min:1,max:65535,dir:"ltr",required:"",value:mapping.bind});
+        return make("form",{className:"port-edit-form",onsubmit:event => {
+          event.preventDefault();
+          const newPort = input.valueAsNumber;
+          if (newPort === mapping.bind || !window.confirm(t("portRestartConfirm"))) return;
+          tunnelRequest("ports",{oldPort:mapping.bind,newPort});
+        }},controlField(t("editInboundPort") + " · " + targets,input),
+        make("button",{type:"submit",className:"button primary",disabled:view.busy ? "" : null},t("saveInboundPort")));
+      }).filter(Boolean) : view.errors ? null : message(t("loading"))));
   } else if (view.tab === "config") {
     const editor = value?.editable ? make("textarea",{dir:"ltr",rows:16,spellcheck:"false",value:value.text,"aria-label":t("config")}) : null;
     children.push(formCard(t("configView"),value ? make("p",{className:"muted"},t(value.editable ? "configNumeric" : "configCLI")) : null,
@@ -1008,6 +1104,16 @@ async function tunnelRequest(action, data = {}, follow = false) {
       poll();
     } else {
       view.views[action] = result;
+      if (action === "edit" && result.configuration) {
+        delete view.configDraft;
+        delete view.syncDraft;
+      }
+      if ((action === "ports" || action === "edit") && result.changed) {
+        delete view.views.config;
+        delete view.views.link;
+        toast(t("inboundPortSaved"));
+        poll();
+      }
       if (action === "ping") {
         state.tunnelPings.set(view.name,result);
         renderTunnels();
@@ -2099,6 +2205,32 @@ Object.assign(translations, {
   balanceDiagnosticsRunning:["Running C-Tunnel's native raw, FRP and transport diagnostics. Route selection resumes after it completes.","آزمون خام، FRP و ترنسپورت‌های C-Tunnel در حال اجراست. بعد از پایان، انتخاب مسیر ادامه پیدا می‌کند."],
   balUsableRoutes:["Ready / configured paths","مسیر آماده / تنظیم‌شده"],
   balCollecting:["Waiting for a fresh group status sample.","در انتظار وضعیت تازهٔ گروه."],
+  ports:["Edit inbound port","ویرایش پورت ورودی"],
+  editInboundPort:["Public inbound port","پورت عمومی ورودی"],
+  editInboundHelp:["Edit the port users connect to. The destination port stays the same.","پورت اتصال کاربران را تغییر بده. پورت سرویس مقصد ثابت می‌ماند."],
+  saveInboundPort:["Save port","ذخیرهٔ پورت"],
+  inboundPortSaved:["Public port updated.","پورت ورودی تغییر کرد."],
+  edit:["Edit tunnel","ویرایش تونل"],
+  tunnelEditHint:["Edit the current tunnel configuration, then save and apply the updated link on the other server if shared settings changed.",
+    "تنظیمات تونل را ویرایش کن. اگر تنظیم مشترک عوض شد، لینک جدید را روی همین تونل در سرور مقابل اعمال کن."],
+  editInvalidJSON:["Enter a valid JSON configuration.","تنظیمات را با قالب معتبر JSON وارد کن."],
+  editAdvancedJSON:["All settings · JSON","همهٔ تنظیمات · JSON"],
+  editCarrierPort:["Carrier port","پورت ارتباط بین دو سرور"],
+  editWireGuardPort:["WireGuard port","پورت WireGuard"],
+  editSocksPort:["SOCKS5 port","پورت SOCKS5"],
+  editApiPort:["API port","پورت API"],
+  editMTU:["MTU","MTU"],
+  editSecret:["Shared credential","کلید مشترک"],
+  newSyncLink:["Updated sync link","لینک همگام‌سازی جدید"],
+  applyUpdatedLink:["Apply an updated sync link","اعمال لینک همگام‌سازی جدید"],
+  updatedSyncHint:["On the other server, open the same tunnel → Edit tunnel → Apply an updated sync link.",
+    "در سرور مقابل همین تونل را باز کن و از «ویرایش تونل ← اعمال لینک همگام‌سازی جدید» استفاده کن."],
+  editBalance:["Edit group and members","ویرایش گروه و تونل‌های انتخابی"],
+  editProbe:["Edit exit responder","ویرایش پاسخ‌دهندهٔ سرور خارج"],
+  checkDestinationEdit:["Check exit TCP service","صحت اتصال TCP به سرویس خارج بررسی شود"],
+  keepProbeKey:["Leave blank to keep the current key","برای نگه‌داشتن کلید فعلی خالی بگذار"],
+  editProbeTarget:["Exit service port (optional)","پورت سرویس مقصد در خارج (اختیاری)"],
+  portRestartConfirm:["Apply the new port? Active connections on this listener may disconnect.","پورت جدید اعمال شود؟ اتصال‌های فعال این ورودی ممکن است قطع شوند."],
   balStatusUnavailable:["Live status is temporarily unavailable. Retrying…","وضعیت زنده فعلاً در دسترس نیست. در حال تلاش مجدد…"],
   balRunningActions:["Routing policy and group members","سیاست توزیع و اعضای گروه"],
   balEligible:["Eligible for this group","قابل انتخاب برای این گروه"],
@@ -2183,6 +2315,7 @@ Object.assign(translations, {
   balSkipped:["Why some tunnels are missing","چرا بعضی تونل‌ها در فهرست نیستند؟"],
   balSkipped_remote:["This end has no user-facing listener","فوروارد کاربر روی این سمت تونل قرار ندارد"],
   balSkipped_noForward:["No local port forward configured","فوروارد محلی برای این تونل پیدا نشد"],
+  balSkipped_nativeLayer3:["Native C-Tunnel L3 has no loopback listener. Use Create a new group to test the matching FRP path.","تونل لایهٔ سه شنوندهٔ محلی ندارد. برای آزمون مسیر FRP متناظر، از ساخت گروه تازه استفاده کن."],
   balProtocolPreflight:["No route passed the check for","هیچ مسیری تست این پروتکل‌ها را پاس نکرد"],
   balOn:["Running","فعال"],
   balOff:["Stopped","متوقف"],
@@ -2253,6 +2386,12 @@ function renderBalanceStatus(view, force = false) {
   $("balance-auto-start").disabled = view.active;
   $("balance-stop").hidden = !view.active;
   $("balance-restart").hidden = !view.listenPort;
+  $("balance-rebind").hidden = !view.listenPort;
+  $("balance-edit").hidden = !view.listenPort;
+  $("balance-edit-probe").hidden = !view.probePort;
+  if (document.activeElement !== $("balance-new-inbound") && !$("balance-rebind").matches("[open]")) {
+    $("balance-new-inbound").value = view.listenPort || "";
+  }
   $("balance-probe-restart").hidden = !view.probePort;
   $("balance-automatic").hidden = !view.active || !view.manualPath;
   $("balance-policy").hidden = !view.active;
@@ -2454,10 +2593,21 @@ async function changeBalance(data, control) {
   try {
     if (data.mode === "entry" && data.action === "stop" && !window.confirm(t("balanceStopConfirm"))) return;
     if (data.action === "restart" && !window.confirm(t("balRestartConfirm"))) return;
+    if (["rebind","edit"].includes(data.action) && !window.confirm(t("portRestartConfirm"))) return;
     if (data.mode === "entry" && data.action === "start") setText("balance-wizard-error","");
     toast(t(data.action === "start" ? "balWait" : "balMaintenance"));
     const view = await api("/api/balance",data);
     if (data.action === "restart") toast(t("balRestarted"));
+    if (data.action === "edit") {
+      $("balance-dialog").close();
+      $("balance-probe-edit").close();
+      toast(t("success"));
+    }
+    if (data.action === "rebind") {
+      $("balance-rebind").open = false;
+      $("balance-new-inbound").value = view.listenPort;
+      toast(t("inboundPortSaved"));
+    }
     if (data.action === "start") {
       if (data.mode === "entry") $("balance-dialog").close();
       $("balance-key").value = "";
@@ -2476,6 +2626,7 @@ async function changeBalance(data, control) {
     }
   } catch (error) {
     if ($("balance-dialog").open) setText("balance-wizard-error",tr(error.message));
+    else if ($("balance-probe-edit").open) setText("balance-probe-edit-error",tr(error.message));
     else toast(tr(error.message),true);
   } finally {
     control.disabled = false;
@@ -2492,7 +2643,8 @@ function balanceRequest(action) {
               probe:Number(row.querySelector('[data-port="probe"]').value)};
     });
   return {mode:"entry",action,routes,policy:balancePolicy(),address:$("balance-address").value.trim(),
-          protocol:$("balance-protocol").value,port:Number($("balance-port").value),key:$("balance-key").value.trim()};
+          protocol:$("balance-protocol").value,port:Number($("balance-port").value),key:$("balance-key").value.trim(),
+          checkDestination:$("balance-check-destination").checked};
 }
 
 function unreadyBalanceProtocols(view) {
@@ -2504,13 +2656,15 @@ function canStartBalance(view) {
     Boolean(view?.routes.some(row => row.healthy || row.udpHealthy));
 }
 
+let balanceEditing = false;
+
 function renderBalanceWizard() {
   $("balance-steps").replaceChildren(...stepStrip(["balanceEntry","balanceMembers","balStrategy","balancePreview"],balanceStep));
   $("balance-entry").querySelectorAll(".balance-stage").forEach(stage => {
     stage.hidden = Number(stage.dataset.step) !== balanceStep;
   });
   setText("balance-back",t(balanceStep ? "wizardPrevious" : "close"));
-  setText("balance-next",t(balanceStep === 3 ? "balStart" : "wizardNext"));
+  setText("balance-next",t(balanceStep === 3 ? (balanceEditing ? "saveConfig" : "balStart") : "wizardNext"));
   $("balance-next").disabled = balanceWizardBusy || (balanceStep === 3 && !canStartBalance(balancePreview));
   $("balance-retest").disabled = balanceWizardBusy;
   if (balanceStep === 3) {
@@ -2531,7 +2685,7 @@ async function testBalanceWizard() {
   setText("balance-wizard-error","");
   renderBalanceWizard();
   try {
-    const result = await api("/api/balance",balanceRequest("preview"));
+    const result = await api("/api/balance",balanceRequest(balanceEditing ? "preview-edit" : "preview"));
     if (serial !== balanceWizardRevision || balanceStep !== 3 || !$("balance-dialog").open) return;
     balancePreview = result;
     if (!canStartBalance(result)) {
@@ -2548,7 +2702,9 @@ async function testBalanceWizard() {
   }
 }
 
-$("balance-add").addEventListener("click",() => {
+function openBalanceEditor(edit) {
+  balanceEditing = edit;
+  $("balance-check-destination").checked = edit && Boolean(balanceView?.checkDestination);
   balanceStep = 0;
   balancePreview = null;
   balanceWizardBusy = false;
@@ -2556,6 +2712,22 @@ $("balance-add").addEventListener("click",() => {
   setText("balance-wizard-error","");
   renderBalanceWizard();
   $("balance-dialog").showModal();
+}
+$("balance-add").addEventListener("click",() => openBalanceEditor(false));
+$("balance-edit").addEventListener("click",() => openBalanceEditor(true));
+$("balance-edit-probe").addEventListener("click",() => {
+  $("edit-probe-port").value = balanceView.probePort;
+  $("edit-probe-target").value = balanceView.probeTarget ?? "";
+  $("edit-probe-key").value = "";
+  setText("balance-probe-edit-error","");
+  $("balance-probe-edit").showModal();
+});
+$("close-probe-edit").addEventListener("click",() => $("balance-probe-edit").close());
+$("balance-probe-edit-form").addEventListener("submit",event => {
+  event.preventDefault();
+  changeBalance({mode:"probe",action:"edit",port:$("edit-probe-port").valueAsNumber,
+    target:$("edit-probe-target").value ? $("edit-probe-target").valueAsNumber : null,
+    key:$("edit-probe-key").value.trim()},event.submitter);
 });
 $("balance-back").addEventListener("click",() => {
   if (!balanceStep) { $("balance-dialog").close(); return; }
@@ -2596,7 +2768,7 @@ $("balance-entry").addEventListener("submit",event => {
   }
   if (balanceStep === 3) {
     if (canStartBalance(balancePreview)) {
-      changeBalance(balanceRequest("start"),event.submitter);
+      changeBalance(balanceRequest(balanceEditing ? "edit" : "start"),event.submitter);
     }
     return;
   }
@@ -2612,6 +2784,12 @@ $("balance-probe").addEventListener("submit",event => {
   event.preventDefault();
   changeBalance({mode:"probe",action:"start",port:Number($("balance-probe-port").value),
                  key:$("balance-probe-key").value.trim()}, event.submitter);
+});
+$("balance-rebind-form").addEventListener("submit",event => {
+  event.preventDefault();
+  const port = $("balance-new-inbound").valueAsNumber;
+  const control = event.currentTarget.querySelector("button");
+  if (port !== balanceView?.listenPort) changeBalance({mode:"entry",action:"rebind",port},control);
 });
 $("balance-keygen").addEventListener("click",() => {
   $("balance-probe-key").value = [...crypto.getRandomValues(new Uint8Array(32))]

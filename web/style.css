@@ -1203,3 +1203,7 @@ dialog.modal::backdrop { backdrop-filter:none;background:#050505ab }
   .page-heading { min-width:0 }
   .creation-dialog .field-grid { min-width:0 }
 }
+
+.port-edit-form { display:flex;align-items:end;gap:8px;flex-wrap:wrap;margin-block:8px }
+.port-edit-form label { display:grid;gap:5px;flex:1 1 11rem;min-width:0 }
+.port-edit-form button { min-height:40px }
