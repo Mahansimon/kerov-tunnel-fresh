@@ -1,6 +1,28 @@
 "use strict";
 
 const translations = {
+  tailscale:["Tailscale","Tailscale"],
+  tailscaleDesc:["Connect this server to a Tailnet and forward TCP or UDP to a peer.","اتصال سرور به Tailnet و فوروارد TCP یا UDP به سرور مقابل."],
+  tsRefresh:["Refresh status","به‌روزرسانی وضعیت"],
+  tsSetup:["Install or connect","نصب یا اتصال"],
+  tsHelp:["Run setup on both servers and approve them in the same Tailnet. Create forwards on the entry server only. The destination service must accept connections at its Tailnet IP.",
+    "روی هر دو سرور راه‌اندازی را بزن و ورودشان را به یک Tailnet تأیید کن. فوروارد فقط روی سرور ورودی ساخته می‌شود. سرویس مقصد باید روی IP تیل‌اسکیل اتصال بپذیرد."],
+  tsForward:["Create entry forward","ساخت فوروارد روی سرور ورودی"],
+  tsName:["Forward name","نام فوروارد"],
+  tsPeer:["Destination Tailnet IPv4","IPv4 تیل‌اسکیل مقصد"],
+  tsListener:["Listener exposure","دسترسی به پورت ورودی"],
+  tsLocal:["Loopback for load balancing","محلی برای توزیع بار"],
+  tsPublic:["Public IPv4","عمومی روی IPv4"],
+  tsLogin:["Approve server in Tailscale","تأیید سرور در Tailscale"],
+  tsBusy:["Tailscale is working…","عملیات Tailscale در حال اجراست…"],
+  tsAdd:["Add forwarding rule","افزودن قانون فوروارد"],
+  tsBind:["Local port","پورت ورودی"],
+  tsTarget:["Destination port","پورت مقصد"],
+  tsProto:["Protocol","پروتکل"],
+  tsApply:["Create this forward on the entry server?","فوروارد روی این سرور ورودی ساخته شود؟"],
+  tsPublicApply:["This port is configured to accept public IPv4 connections. Continue?","این پورت برای دریافت اتصال عمومی IPv4 تنظیم شده. ادامه می‌دهی؟"],
+  tsLocalEdit:["Edit this forward on the entry server. Changes can restart the listener.","فوروارد را روی همین سرور ورودی ویرایش کن. اعمال تغییرات ممکن است ورودی را راه‌اندازی مجدد کند."],
+
   control:["Tunnel control center","مرکز کنترل تونل"],
   signIn:["Sign in","ورود"],
   username:["Username","نام کاربری"], password:["Password","رمز ورود"], workspace:["Workspace","فضای مدیریت"], system:["System","سیستم"],
@@ -177,7 +199,9 @@ function toast(text, danger = false) {
 
 async function api(path, data) {
   const revision = state.authRevision;
-  const budget = path === "/api/balance" && ["restart","rebind","edit"].includes(data?.action) ? 130000 :
+  const budget = path === "/api/tailscale" && data?.action === "setup" ? 290000 :
+    path === "/api/tailscale" && data?.action === "forward" ? 65000 :
+    path === "/api/balance" && ["restart","rebind","edit"].includes(data?.action) ? 130000 :
     (path.endsWith("/ports") && data?.newPort || path.endsWith("/edit") && (data?.configuration || data?.link)) ? 180000 : path.startsWith("/api/balance") || path.startsWith("/api/tunnel/") ? 65000 : 15000;
   const options = {cache:"no-store",signal:AbortSignal.timeout(budget)};
   if (data !== undefined) Object.assign(options, {method:"POST",
@@ -288,6 +312,10 @@ function showLogin() {
   $("speed-workflow").replaceChildren();
   $("benchmark-workflow").replaceChildren();
   $("balance-workflow").replaceChildren();
+  $("tailscale-card").hidden = true;
+  $("ts-form").reset();
+  $("ts-form").hidden = true;
+  $("ts-status").replaceChildren();
   if ($("balance-dialog").open) $("balance-dialog").close();
   renderSpeedMeter();
   state.tunnel = null;
@@ -661,14 +689,96 @@ function renderTunnels(always = false) {
 function renderActions() {
   const specs = [
     ["benchmark-actions",[["coordinator","◴"],["peer","⇥"],["speed","◉"]]],
-    ["tool-actions",[["watchdog","⌁"],["mtu","↔"],["tune","⌘"],["backup","↓"],["restore","↑"]]]
+    ["tool-actions",[["tailscale","⇄"],["watchdog","⌁"],["mtu","↔"],["tune","⌘"],["backup","↓"],["restore","↑"]]]
   ];
   for (const [target, cards] of specs) {
     $(target).replaceChildren(...cards.map(([key,icon]) => make("article",{className:"card tool-card"},
       make("span",{className:"node-icon","aria-hidden":"true"},icon), make("h2",{},t(key)),make("p",{},t(key + "Desc")),
-      button(t("toolOpen"),{onclick:() => key === "speed" ? navigate("speed") : openFlow(key)}))));
+      button(t("toolOpen"),{onclick:() => key === "speed" ? navigate("speed") : key === "tailscale" ? openTailscale() : openFlow(key)}))));
   }
 }
+
+async function openTailscale() {
+  await navigate("tools");
+  $("tailscale-card").hidden = false;
+  $("tailscale-card").scrollIntoView({block:"nearest"});
+  await tailscaleAction();
+}
+
+async function tailscaleAction(data) {
+  const root = $("tailscale-card");
+  if (root.getAttribute("aria-busy") === "true") return;
+  const revision = state.authRevision;
+  root.setAttribute("aria-busy", "true");
+  const controls = [$("ts-setup"),$("ts-refresh"), ...$("ts-form").querySelectorAll("button")];
+  controls.forEach(control => {control.disabled = true;});
+  $("ts-status").replaceChildren(message(t("tsBusy")));
+  try {
+    const result = await api("/api/tailscale", data);
+    if (revision !== state.authRevision) return;
+    if (result.service) {
+      $("ts-status").replaceChildren();
+      toast(t("success"));
+      navigate("tunnels");
+      poll();
+      return;
+    }
+    const labels = {
+      "Running":["Connected","متصل"],
+      "NeedsLogin":["Login required","نیاز به ورود"],
+      "Stopped":["Stopped","متوقف"],
+      "NeedsMachineAuth":["Device approval required","نیاز به تأیید دستگاه"],
+      "Not installed":["Not installed","نصب نشده"],
+      "Daemon unavailable":["Daemon unavailable","سرویس در دسترس نیست"],
+      "Direct":["Direct","مستقیم"], "DERP":["DERP","رلهٔ DERP"],
+      "Peer relay":["Peer relay","رلهٔ همتا"], "Idle":["Idle","بدون ترافیک جاری"],
+    };
+    const localized = key => labels[key]?.[state.lang === "fa" ? 1 : 0] ?? key;
+    const peers = result.peers ?? [];
+    const selected = $("ts-peer").value;
+    $("ts-peer").replaceChildren(...peers.map(peer =>
+      make("option",{value:peer.ip}, [peer.name,peer.ip].filter(Boolean).join(" · "))));
+    if (peers.some(peer => peer.ip === selected)) $("ts-peer").value = selected;
+    $("ts-form").hidden = result.state !== "Running" || !peers.length;
+    $("ts-status").replaceChildren(
+      make("p",{},localized(result.state),result.addresses?.length ? ltr(" · " + result.addresses.join(" / ")) : null),
+      result.login ? make("a",{className:"button primary",href:result.login,target:"_blank",rel:"noopener noreferrer"},t("tsLogin")) : null,
+      peers.length ? table([t("tsPeer"),t("status")],peers.map(peer =>
+        [ltr([peer.ip,peer.name].filter(Boolean).join(" · ")),localized(peer.path)])) : null);
+  } catch (error) {
+    if (revision === state.authRevision) $("ts-status").replaceChildren(message(error.message));
+  } finally {
+    root.removeAttribute("aria-busy");
+    controls.forEach(control => {control.disabled = false;});
+  }
+}
+
+function addTailscaleForward() {
+  const rows = $("ts-forwards");
+  if (rows.children.length >= 8) return;
+  const field = (key, name) => make("label",{},make("span",{"data-text":key},t(key)),
+    make("input",{type:"number",name,min:1,max:65535,required:"",dir:"ltr"}));
+  const protocol = make("select",{name:"proto","aria-label":t("tsProto")},
+    ...["tcp","udp","both"].map(value => make("option",{value},value.toUpperCase())));
+  const row = make("div",{className:"tool-grid"},field("tsBind","bind"),field("tsTarget","target"),
+    make("label",{},make("span",{"data-text":"tsProto"},t("tsProto")),protocol),
+    rows.children.length ? button("×",{"aria-label":t("remove"),onclick:() => row.remove()}) : null);
+  rows.append(row);
+}
+
+$("ts-refresh").addEventListener("click",() => tailscaleAction());
+$("ts-setup").addEventListener("click",() => tailscaleAction({action:"setup"}));
+$("ts-from-create").addEventListener("click",openTailscale);
+$("ts-add").addEventListener("click",addTailscaleForward);
+$("ts-form").addEventListener("submit",event => {
+  event.preventDefault();
+  const form = new FormData(event.currentTarget);
+  const listen = form.get("listen");
+  if (!window.confirm(t(listen === "0.0.0.0" ? "tsPublicApply" : "tsApply"))) return;
+  const ports = form.getAll("bind").map((bind,i) => ({bind,target:form.getAll("target")[i],proto:form.getAll("proto")[i]}));
+  tailscaleAction({action:"forward",name:form.get("name"),foreign_ip:form.get("foreign_ip"),listen,ports});
+});
+addTailscaleForward();
 
 function renderCores() {
   $("core-grid").replaceChildren(...Object.entries(state.cores).map(([core,ready]) => make("article",{className:"card tool-card"},
@@ -1010,7 +1120,7 @@ function renderTunnelDetails() {
         oninput:event => {view.configDraft = event.target.value;}});
       const linkInput = make("textarea",{rows:3,dir:"ltr",spellcheck:"false",autocomplete:"off",required:"",
         placeholder:"kerov://…",value:view.syncDraft ?? "",oninput:event => {view.syncDraft = event.target.value;}});
-      children.push(formCard(t("edit"),make("p",{className:"muted"},t("tunnelEditHint")),
+      children.push(formCard(t("edit"),make("p",{className:"muted"},t(value.configuration.engine === "tailscale" ? "tsLocalEdit" : "tunnelEditHint")),
         editableTunnelFields(value,editor,view),
         make("details",{},make("summary",{},t("editAdvancedJSON")),editor),
         button(t("saveConfig"),{disabled:view.busy ? "" : null,onclick:() => {
@@ -1022,9 +1132,9 @@ function renderTunnelDetails() {
             renderTunnelDetails();
           }
         }},"primary"),
-        value.link ? make("section",{className:"progress-section"},make("h3",{},t("newSyncLink")),
+        value.link && value.configuration.engine !== "tailscale" ? make("section",{className:"progress-section"},make("h3",{},t("newSyncLink")),
           make("p",{className:"muted"},t("updatedSyncHint")),copyLink(value.link,"link")) : null));
-      children.push(formCard(t("applyUpdatedLink"),make("p",{className:"muted"},t("updatedSyncHint")),
+      if (value.configuration.engine !== "tailscale") children.push(formCard(t("applyUpdatedLink"),make("p",{className:"muted"},t("updatedSyncHint")),
         make("form",{className:"workflow-prompt",onsubmit:event => {
           event.preventDefault();
           if (window.confirm(t("portRestartConfirm"))) tunnelRequest("edit",{link:linkInput.value.replace(/\s+/g,"")});

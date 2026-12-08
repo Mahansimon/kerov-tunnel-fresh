@@ -24,7 +24,7 @@
   <div id="panel" class="layout" hidden>
     <div class="workspace">
       <header class="topbar">
-        <a class="brand" href="#" data-page="overview"><span class="brand-mark" aria-hidden="true">⌁</span><strong>Kerov</strong><small>v2.4.3</small></a>
+        <a class="brand" href="#" data-page="overview"><span class="brand-mark" aria-hidden="true">⌁</span><strong>Kerov</strong><small>v2.4.4</small></a>
         <button type="button" id="mobile-nav-toggle" class="button ghost mobile-nav-toggle"
           data-act="mobile-navigation" data-aria="panelNav" aria-controls="panel-nav" aria-expanded="false">
           <span id="mobile-nav-label"></span><span aria-hidden="true">▾</span>
@@ -149,7 +149,33 @@
           <div id="benchmark-workflow"></div>
           <article class="card table-card"><div class="card-heading"><div><h2 data-text="history">Benchmark history</h2><p data-text="historyHint">Latest measured results and winning transports</p></div></div><div id="history-table"></div></article>
         </section>
-        <section id="tools" class="page" hidden><div class="tool-grid" id="tool-actions"></div></section>
+        <section id="tools" class="page" hidden>
+          <div class="tool-grid" id="tool-actions"></div>
+          <section id="tailscale-card" class="card" hidden>
+            <div class="card-heading">
+              <h2>Tailscale</h2>
+              <div class="log-toolbar">
+                <button id="ts-refresh" type="button" class="button ghost" data-text="tsRefresh">Refresh status</button>
+                <button id="ts-setup" type="button" class="button primary" data-text="tsSetup">Install or connect</button>
+              </div>
+            </div>
+            <p class="muted" data-text="tsHelp"></p>
+            <div id="ts-status" aria-live="polite"></div>
+            <form id="ts-form" class="workflow-prompt" hidden>
+              <h3 data-text="tsForward">Create entry forward</h3>
+              <div class="tool-grid">
+                <label><span data-text="tsName">Forward name</span><input name="name" required maxlength="32" pattern="[A-Za-z0-9_\-]{1,32}" dir="ltr"></label>
+                <label><span data-text="tsPeer">Destination Tailnet IPv4</span><select id="ts-peer" name="foreign_ip" required dir="ltr"></select></label>
+                <label><span data-text="tsListener">Listener exposure</span><select name="listen"><option value="127.0.0.1" data-text="tsLocal">Loopback for load balancing</option><option value="0.0.0.0" data-text="tsPublic">Public IPv4</option></select></label>
+              </div>
+              <div id="ts-forwards"></div>
+              <div class="log-toolbar">
+                <button id="ts-add" type="button" class="button ghost" data-text="tsAdd">Add forwarding rule</button>
+                <button type="submit" class="button primary" data-text="tsForward">Create entry forward</button>
+              </div>
+            </form>
+          </section>
+        </section>
         <section id="cores" class="page" hidden><div class="tool-grid" id="core-grid"></div></section>
         <section id="balance" class="page" hidden>
           <div class="tool-grid balance-auto-tools">
@@ -292,6 +318,7 @@
   <dialog id="creation-dialog" class="modal creation-dialog" aria-labelledby="create-dialog-title">
     <div class="modal-head wizard-head">
       <h2 id="create-dialog-title" data-text="create">Create tunnel</h2>
+      <button id="ts-from-create" type="button" class="button ghost">Tailscale</button>
       <button type="button" class="button ghost close" data-act="close-create" data-aria="close" aria-label="Close">×</button>
     </div>
     <div id="creation-root"></div>
