@@ -1,6 +1,9 @@
 "use strict";
 
 const translations = {
+  "Raw lanes (1–8)":["Raw lanes (1–8)","تعداد مسیرهای خام (۱ تا ۸)"],
+  "Raw reliability":["Raw reliability","پروتکل بازیابی بسته در مسیر خام"],
+
   "Tunnel port between servers":["Tunnel port between servers","پورت ارتباط بین دو سرور"],
   "Parallel lanes (1–16)":["Parallel lanes (1–16)","تعداد مسیرهای موازی (۱ تا ۱۶)"],
   "Resume TCP streams after lane loss?":["Resume TCP streams after lane loss","ادامهٔ اتصال‌های TCP پس از قطع مسیر"],
@@ -1701,7 +1704,7 @@ function comparisonRows(rows, comparison = false, deploy = false, ranked = false
     make("progress",{max,value:Number.isFinite(value) ? Math.max(0,value) : 0,"aria-label":t(sense === "down" ? "rx" : "tx")}),
     make("strong",{dir:"ltr"},Number.isFinite(value) ? rate(value) + " Mbps" : "—"));
   const sorted = ranked ? rows : [...rows].sort((a,b) => (b.mbps || 0) - (a.mbps || 0));
-  const passed = sorted.filter(row => ranked ? row.eligible === true : row.display_status === "OK" && row.mbps > 0);
+  const passed = sorted.filter(row => ranked ? row.eligible === true : row.display_status === "OK" && (row.mbps > 0 || row.udp?.authenticated > 0));
   const best = passed[0];
   return make("div",{className:"compare-results"},
     comparison ? make("div",{className:"compare-summary"},
@@ -1720,7 +1723,8 @@ function comparisonRows(rows, comparison = false, deploy = false, ranked = false
              t("loss") + " " + num(row.loss,1) + "%"].join(" · ")),
           row.carrierPort ? make("small",{},t("balCarrierPort") + " " + row.carrierPort) : null,
           row.reason ? make("small",{},tr(row.reason)) : null),
-        make("div",{className:"bench-bars"},bar(row.mbps,"down"),bar(row.ul_mbps,"up")))));
+        make("div",{className:"bench-bars"},bar(row.udp && !row.mbps ? null : row.mbps,"down"),
+          bar(row.udp && !row.ul_mbps ? null : row.ul_mbps,"up")))));
 }
 
 function renderSpeedMeter() {
@@ -1944,6 +1948,9 @@ async function openCreation() {
     state.createCandidate = null;
     if (engine?.transports.some(item => item.id === row.transport)) {
       Object.assign(state.create.draft,{direction:row.direction,engine:row.engine,transport:row.transport});
+      if (row.transport === "shabdiz-gre6" && Array.isArray(row.ipv6) && row.ipv6.length === 2) {
+        [state.create.draft.iranIp,state.create.draft.foreignIp] = row.ipv6;
+      }
     }
   }
   renderCreation();
@@ -1983,7 +1990,7 @@ async function loadSettings(partial = false) {
     for (const field of schema.fields) if (generated.includes(field.id) && !Object.hasOwn(draft.values,field.id)) draft.values[field.id] = field.value;
     if (schema.ports) {
       const allowed = schema.ports.protocols;
-      draft.ports = draft.ports.map(item => allowed.includes(item.proto) ? item : {...item,proto:allowed.at(-1)});
+      draft.ports = draft.ports.slice(0,schema.ports.limit ?? 50).map(item => allowed.includes(item.proto) ? item : {...item,proto:allowed.at(-1)});
     }
   } catch (error) {
     if (state.create === c && revision === c.revision) c.error = error.message;
@@ -2161,7 +2168,7 @@ function portSection(settings) {
     ["brokennode","dagger","backhaul","ctunnel","paqet","rakhsh"].includes(state.create.draft.engine) ?
       make("label",{className:"choice"},make("input",{type:"checkbox",checked:state.create.draft.remapPorts ? "" : null,
         onchange:event => {state.create.draft.remapPorts = event.target.checked;}}),t("remapLocalPorts")) : null,
-    button("+ " + t("addMapping"),{disabled:rows.length >= 50 ? "" : null,onclick:() => {
+    button("+ " + t("addMapping"),{disabled:rows.length >= (settings.limit ?? 50) ? "" : null,onclick:() => {
       rows.push(nextRow()); renderSettings();
       $("dynamic-settings").querySelectorAll(".port-row input[type=number]")[2 * (rows.length - 1)]?.focus();
     }}));
@@ -2366,7 +2373,7 @@ Object.assign(translations, {
   "Group installed. Waiting for the exit TCP service.":["Group installed. Waiting for the exit TCP service.","گروه نصب شد و منتظر سرویس TCP روی سرور خارج است."],
   "benchState_OK":["Passed","موفق"], "benchState_UNSTABLE":["Unstable","ناپایدار"],
   "benchState_NO ECHO":["No response","بدون پاسخ"], "benchState_START FAIL":["Startup failed","خطا در اجرا"],
-  "benchState_SKIPPED":["Skipped","رد شد"], "benchState_TCP ONLY":["TCP only","فقط TCP"],
+  "benchState_SKIPPED":["Skipped","رد شد"], "benchState_TCP ONLY":["TCP only","فقط TCP"], "benchState_UDP ONLY":["UDP only","فقط UDP"],
   "benchState_SETUP":["Starting tunnel","راه‌اندازی تونل"],
   "benchState_RETRY":["Trying another carrier port","آزمون دوباره روی پورت دیگر"],
   "benchState_WAITING ECHO":["Waiting for peer","در انتظار پاسخ سرور مقابل"],
