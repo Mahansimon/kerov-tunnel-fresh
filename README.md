@@ -1,4 +1,4 @@
-# Kerov Tunnel v2.4.4
+# Kerov Tunnel v2.4.6
 
 Multi-core tunnel manager & smart benchmark CLI for Ubuntu 22.04+ (amd64 / arm64).
 
@@ -16,23 +16,10 @@ Multi-core tunnel manager & smart benchmark CLI for Ubuntu 22.04+ (amd64 / arm64
 - ICMP Tunnel — IPv4 ICMP with a local SOCKS5 listener (amd64, separate core)
 - C-Tunnel — native direct transports
 
-## Install
-Online:
-```bash
-curl -fsSL https://raw.githubusercontent.com/Mahansimon/kerov-tunnel-fresh/main/setup-kerov.sh | sudo bash
-```
-
-Offline (Iran server without GitHub access):
-```bash
-# On the foreign server (creates ./kerov-tunnel-full-offline.zip in the current directory)
-curl -fsSL https://raw.githubusercontent.com/Mahansimon/kerov-tunnel-fresh/main/setup-kerov.sh | sudo bash -s -- --offline
-# Copy kerov-tunnel-full-offline.zip to the Iran server, then:
-unzip kerov-tunnel-full-offline.zip && cd kerov-tunnel && sudo bash kerov-install.sh
-```
-
 ## Web panel appearance
 
-The panel uses a charcoal and orange interface inspired by the Kerov.
+The panel uses a charcoal and orange interface inspired by the
+[MIT-licensed NeoTunnel panel](https://github.com/neoauroraproject/neotunnel).
 Vazirmatn and Unbounded are bundled for offline use. The top bar switches the
 language, light or dark theme, and live monitoring. The overview shows measured
 interface traffic for the paths displayed. The Statistics page charts up to
@@ -84,6 +71,24 @@ server to replace members or change listener settings. Use **S → 18 Edit exit
 probe** on the exit server to update the probe. If its port or key changes,
 match the probe forwards and key in the entry group.
 
+## Rakhsh
+
+Linux amd64 includes the upstream Rakhsh v0.2.0 core, so Kerov can install it
+without fetching an additional binary. Choose **Rakhsh** under **Create
+Tunnel** in the CLI or the web wizard, select Direct or Reverse, and apply
+the generated Kerov link to the other server. The link is private because it
+contains the tunnel credentials.
+
+Kerov exposes TCP, TLS, WS, WSS, QUIC, QUIC v2 and KCP for TCP and UDP
+forwarding. Enable **Resume** on both ends to let Rakhsh continue TCP
+streams after losing a lane. UDP, a service restart and a switch to another
+Kerov engine do not preserve existing streams. Rakhsh is available in Smart
+Benchmark, Speed Test and both manual and automatic load balancing. Rakhsh
+forwards used by an automatically created group bind to loopback.
+
+The release binary, checksum, upstream license and source archives are
+under `cores/rakhsh/`.
+
 ## Tailscale
 
 1. On **both** servers, use **CLI → 01 Create Tunnel → 3 Tailscale** or **Web → Server tools → Tailscale**. Choose **Install or connect** and approve both servers in the same Tailnet. Existing connected Tailscale clients are reused.
@@ -91,7 +96,7 @@ match the probe forwards and key in the entry group.
 3. Choose the public listener for direct public traffic or keep the default loopback listener to add the forward as an existing member in **Load Balancing**. Manage the entry forward under **Tunnels**. The exit only needs its approved official client and the destination service.
 4. Use **Speed Test → Measure a local tunnel** on entry and **Start the peer responder** on exit. Use a spare Tailnet TCP port permitted by policy. The authenticated test measures the existing Tailnet connection without reconfiguring the application port.
 
-The automatic benchmark matrix uses temporary carriers with public IPs. Tailscale is measured separately after login. The existing-tunnel load balancer checks that the Tailnet TCP destination accepts connections when no probe is configured. UDP without an echo probe can only confirm the local listener. The status card reports the kind of active Tailscale path, which can change after traffic starts. Initial installation needs network access to Tailscale's package servers. Kerov removal deletes Kerov forwards and leaves the independently managed Tailscale client and its login in place.
+The automatic benchmark matrix uses temporary carriers with public IPs. Tailscale is measured separately after login. The existing-tunnel load balancer checks that the Tailnet TCP destination accepts connections when no probe is configured. UDP without an echo probe can only confirm the local listener. The status card reports the kind of active Tailscale path, which can change after traffic starts. Initial installation needs network access to Tailscale's package servers. On Ubuntu 24.04, Kerov installs the official package using the Noble APT repository. Kerov removal deletes Kerov forwards and leaves the independently managed Tailscale client and its login in place.
 
 ## TCP and UDP load balancing
 
@@ -183,8 +188,8 @@ update the CLI and install the bundled cores without downloading packages or
 restarting existing tunnels.
 
 ```bash
-unzip Kerov-Tunnel-v2.4.4.zip -d kerov-v2.4.4
-cd kerov-v2.4.4/kerov-tunnel
+unzip Kerov-Tunnel-v2.4.6.zip -d kerov-v2.4.6
+cd kerov-v2.4.6/kerov-tunnel
 sudo bash kerov-install.sh --offline
 sudo kerov
 ```
@@ -409,6 +414,20 @@ Ping the peer's private address to check traffic across the tunnel.
 After upgrading from an earlier release, select a **Retired Private IP** entry
 in **Manage Tunnels** and confirm removal. Repeat on each host that has an
 instance. The upgrade itself leaves installed instances in place.
+
+## Install
+Online:
+```bash
+curl -fsSL https://raw.githubusercontent.com/Mahansimon/kerov-tunnel-fresh/main/setup-kerov.sh | sudo bash
+```
+
+Offline (Iran server without GitHub access):
+```bash
+# On the foreign server (creates ./kerov-tunnel-full-offline.zip in the current directory)
+curl -fsSL https://raw.githubusercontent.com/Mahansimon/kerov-tunnel-fresh/main/setup-kerov.sh | sudo bash -s -- --offline
+# Copy kerov-tunnel-full-offline.zip to the Iran server, then:
+unzip kerov-tunnel-full-offline.zip && cd kerov-tunnel && sudo bash kerov-install.sh
+```
 
 ## Usage
 ```bash

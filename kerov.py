@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Kerov Tunnel v2.4.4 — Multi-Core Tunnel Manager & Smart Benchmark CLI
+Kerov Tunnel v2.4.6 — Multi-Core Tunnel Manager & Smart Benchmark CLI
 Engines:
   [Reverse] BrokenNode (12 transports incl. ip-spoofing)
             DaggerConnect v4.3.1 (13 transports)
@@ -43,6 +43,7 @@ from pathlib import Path
 
 import psutil
 import yaml
+from kerov_rakhsh import CASES as RAKHSH_BENCH_CASES, TRANSPORTS as RAKHSH_TRANSPORTS
 from rich import box
 from rich.console import Console, Group
 from rich.live import Live
@@ -75,6 +76,7 @@ BINS = {
     "icmp": "/usr/local/lib/kerov/cores/ICMPTunnel",
     "ctunnel": "/usr/local/bin/ctunnel",
     "ctunnel-engine": "/usr/local/bin/ctunnel-engine",
+    "rakhsh": "/usr/local/lib/kerov/cores/rakhsh",
 }
 
 BANNER = r"""
@@ -328,7 +330,7 @@ def _protect_instance_name(name: str):
     existing = META_DIR / f"{name}.json"
     if existing.is_file() and (is_balance_route({"name": name}) or
                                json.loads(existing.read_text(encoding="utf-8")).get("engine") in
-                               (RETIRED_PRIVATE_IP_ENGINE, "ctunnel", "tailscale", *ADDED_ENGINES, *REMOVED_ENGINES)):
+                               (RETIRED_PRIVATE_IP_ENGINE, "ctunnel", "tailscale", "rakhsh", *ADDED_ENGINES, *REMOVED_ENGINES)):
         raise ValueError(f"Name '{name}' is already used by a managed tunnel. Choose another name.")
 
 
@@ -431,7 +433,7 @@ def _sample_net_mbps():
 
 
 UI_MAX_W = 112
-KEROV_VERSION = "v2.4.4"
+KEROV_VERSION = "v2.4.6"
 if console.color_system in ("256", "truecolor"):
     ACCENT, DIVIDER = "#ff7861", "#785a50"
     CREAM, MUTED = "#f3eee7", "#b5ada4"
@@ -554,7 +556,8 @@ def render_header(*, main_menu=False):
     status = Text()
     status.append(f"● {online}/{len(tunnels)} running", style=OK_C if online else MUTED)
     installed_cores += int(_ctunnel_ready()) + int(shutil.which("tailscale") is not None)
-    status.append(f"  ·  {installed_cores}/9 engines  ·  ", style=MUTED)
+    installed_cores += int(os.access(BINS["rakhsh"], os.X_OK))
+    status.append(f"  ·  {installed_cores}/10 engines  ·  ", style=MUTED)
     status.append("Watchdog " + ("ON" if wd_active else "OFF"), style=OK_C if wd_active else MUTED)
     status.append("  ·  ", style=MUTED)
     status.append("BBR " + ("ON" if bbr == "bbr" else "OFF"), style=OK_C if bbr == "bbr" else MUTED)
@@ -1765,6 +1768,9 @@ def create_tunnel_menu():
                     svc = deploy_kerov_udp(cfg, "foreign", clean_link)
                 elif eng == "ctunnel":
                     svc = deploy_ctunnel(cfg, "foreign", clean_link)
+                elif eng == "rakhsh":
+                    from kerov_rakhsh import deploy
+                    svc = deploy(cfg, "foreign", clean_link)
                 elif eng in ADDED_ENGINES:
                     svc = deploy_added_engine(cfg, "foreign", clean_link)
                 else:
@@ -1838,7 +1844,7 @@ def allocate_local_tunnel_ports(cfg, *, remap=False, reserved_ports=()):
 
     engine, transport = cfg["engine"], cfg["transport"]
     mappings = balance.tunnel_forwards(
-        {"engine":engine, "role":"iran" if engine == "ctunnel" else
+        {"engine":engine, "role":"iran" if engine in ("ctunnel", "rakhsh") else
          "server" if cfg["direction"] == "reverse" else "client"}, cfg)
     if not mappings and engine not in ("dagger", "backhaul", "brokennode", "ctunnel"):
         return []
@@ -1904,13 +1910,23 @@ def iran_sync_link(cfg):
             "Prepare this tunnel for the running load-balancing group?", default=False):
         prepare_balancing_member(cfg)
         return encode_link("kerov", cfg)
-    scalable = cfg["engine"] in ("brokennode", "dagger", "backhaul", "ctunnel", "paqet")
+    scalable = cfg["engine"] in ("brokennode", "dagger", "backhaul", "ctunnel", "paqet", "rakhsh")
     if scalable:
         remap = Confirm.ask("Assign a free internal port if a local port is already in use?", default=False)
         for kind, old, new in allocate_local_tunnel_ports(cfg, remap=remap):
             console.print(Text(f"{kind} port {old} → {new}. The sync link uses the assigned port.", style=ACCENT))
     return encode_link("kerov", cfg)
 
+
+
+def wizard_rakhsh(name, iran_ip, foreign_ip, direction, *, transport=None):
+    transport = transport or _select_transport("Rakhsh transport", [name for name, _ in RAKHSH_TRANSPORTS], "tcp")
+    tunnel_port = IntPrompt.ask("Tunnel port between servers", default=7443)
+    lanes = IntPrompt.ask("Parallel lanes (1–16)", default=4)
+    resume = Confirm.ask("Resume TCP streams after lane loss?", default=True)
+    return dict(name=name, engine="rakhsh", direction=direction, transport=transport,
+                iran_ip=iran_ip, foreign_ip=foreign_ip, tunnel_port=tunnel_port,
+                lanes=lanes, resume=resume, psk=secrets.token_hex(32), ports=ask_port_mappings())
 
 
 def _iran_engine_flow(dir_choice: str, name: str, iran_ip: str):
@@ -1920,9 +1936,10 @@ def _iran_engine_flow(dir_choice: str, name: str, iran_ip: str):
             ("2", "DaggerConnect", "13 transports"),
             ("3", "Backhaul Premium", "10 transports · AnyTLS & IPX"),
             ("4", "C-Tunnel", "Native Reverse transports"),
+            ("5", "Rakhsh", "TCP/UDP forwarding and TCP Resume"),
             ("0", "Back to Main Menu", ""),
         ))
-        eng_c = Prompt.ask("Select Engine", choices=["0", "1", "2", "3", "4"], default="1")
+        eng_c = Prompt.ask("Select Engine", choices=["0", "1", "2", "3", "4", "5"], default="1")
         if eng_c == "0":
             return None
         if eng_c == "1":
@@ -1937,6 +1954,11 @@ def _iran_engine_flow(dir_choice: str, name: str, iran_ip: str):
             cfg = wizard_backhaul(name, iran_ip)
             sync_link = iran_sync_link(cfg)
             svc = deploy_backhaul(cfg, "iran", sync_link)
+        elif eng_c == "5":
+            from kerov_rakhsh import deploy
+            cfg = wizard_rakhsh(name, iran_ip, "", "reverse")
+            sync_link = iran_sync_link(cfg)
+            svc = deploy(cfg, "iran", sync_link)
         else:
             cfg = wizard_ctunnel(name, iran_ip, "", "reverse")
             sync_link = iran_sync_link(cfg)
@@ -1948,9 +1970,10 @@ def _iran_engine_flow(dir_choice: str, name: str, iran_ip: str):
             ("3", "Kerov-UDP Special", "udp2raw FakeTCP + WireGuard"),
             ("4", "ICMP Tunnel", "IPv4 ICMP · SOCKS5"),
             ("5", "C-Tunnel", "Native Direct transports"),
+            ("6", "Rakhsh", "TCP/UDP forwarding and TCP Resume"),
             ("0", "Back to Main Menu", ""),
         ))
-        eng_c = Prompt.ask("Select Engine", choices=["0", "1", "2", "3", "4", "5"], default="1")
+        eng_c = Prompt.ask("Select Engine", choices=["0", "1", "2", "3", "4", "5", "6"], default="1")
         if eng_c == "0":
             return None
         foreign_ip = ""
@@ -1974,6 +1997,11 @@ def _iran_engine_flow(dir_choice: str, name: str, iran_ip: str):
             cfg = wizard_ctunnel(name, iran_ip, foreign_ip, "direct")
             sync_link = iran_sync_link(cfg)
             svc = deploy_ctunnel(cfg, "iran", sync_link)
+        elif eng_c == "6":
+            from kerov_rakhsh import deploy
+            cfg = wizard_rakhsh(name, iran_ip, foreign_ip, "direct")
+            sync_link = iran_sync_link(cfg)
+            svc = deploy(cfg, "iran", sync_link)
         else:
             cfg = wizard_icmp(name, iran_ip, foreign_ip)
             sync_link = iran_sync_link(cfg)
@@ -3175,6 +3203,14 @@ def _quick_deploy_winner(best: dict, iran_ip: str, foreign_ip: str, spoof_opts=N
     name = Prompt.ask("Tunnel Instance Name", default=f"win-{eng[:2]}{secrets.randbelow(90)+10}").strip()
     name = "".join(c for c in name if c.isalnum() or c in "-_") or "winner"
     _protect_instance_name(name)
+    if eng == "rakhsh":
+        from kerov_rakhsh import deploy
+        cfg = wizard_rakhsh(name, iran_ip, foreign_ip, best["direction"], transport=tr)
+        link = iran_sync_link(cfg)
+        service = deploy(cfg, "iran", link)
+        console.print(Text(f"Started {service}", style=OK_C))
+        print_copyable_link("WINNER AUTO-SYNC LINK READY", link, "Apply this link on Foreign via Create Tunnel.")
+        return
     if eng in ADDED_ENGINES:
         cfg = wizard_icmp(name, iran_ip, foreign_ip)
         link = encode_link("kerov", cfg)
@@ -3320,7 +3356,7 @@ def _managed_speed_case(tunnel, cfg):
     from kerov_balance_auto import CASES
     case = (cfg.get("engine"), cfg.get("kcp_mode", cfg.get("transport")) if cfg.get("engine") == "paqet"
             else cfg.get("transport"), cfg.get("direction"))
-    entry_role = {"ctunnel":"iran", "paqet":"client"}.get(tunnel["engine"], "server")
+    entry_role = {"ctunnel":"iran", "rakhsh":"iran", "paqet":"client"}.get(tunnel["engine"], "server")
     return case if (case in CASES and tunnel["role"] == entry_role
                     and tunnel["engine"] != "gretap-ipsec" and cfg.get("iran_ip")) else None
 
@@ -3489,7 +3525,7 @@ def _serve_timed_echo(server, key, deadline):
                   else "[yellow]Peer echo session expired.[/]")
 
 
-ADDED_BENCH_CASES = [("icmp", "icmp", "direct")]
+ADDED_BENCH_CASES = [("icmp", "icmp", "direct"), *RAKHSH_BENCH_CASES]
 
 MATRIX_BENCH_CASES = BASE_BENCH_CASES + ADDED_BENCH_CASES
 SYNCHRONIZED_BENCH_CASES = [
@@ -3513,7 +3549,9 @@ def _temporary_bench_config(case, iran_ip, foreign_ip, tport, fport, secret):
                direction=direction, iran_ip=_added_ipv4(iran_ip), foreign_ip=_added_ipv4(foreign_ip),
                tunnel_port=tport)
     probe_side = "iran"
-    if engine in ("brokennode", "backhaul", "paqet"):
+    if engine == "rakhsh":
+        cfg.update(psk=digest.hex(), balance_local=True, ports=[{"bind":fport, "target":fport, "proto":"tcp"}])
+    elif engine in ("brokennode", "backhaul", "paqet"):
         cfg["ports"] = [{"bind": fport, "target": fport, "proto": "tcp"}]
         cfg["token"] = digest.hex()[:32]
         cfg["extra"] = {"foreign_ip": cfg["foreign_ip"]}
@@ -3607,7 +3645,7 @@ def _temporary_bench_endpoint(cfg, side, probe_side, fport, key, tmpdir):
         with _kerov_udp_bench_endpoint(cfg, side, fport, key, tmpdir) as detail:
             yield detail
         return
-    if cfg["engine"] in ("dagger", "backhaul", "brokennode", "paqet"):
+    if cfg["engine"] in ("dagger", "backhaul", "brokennode", "paqet", "rakhsh"):
         with _process_bench_endpoint(cfg, side, fport, key, tmpdir) as log_path:
             yield lambda: _bench_core_log(log_path, cfg)
         return
@@ -3841,6 +3879,10 @@ def _process_bench_endpoint(cfg, side, fport, key, tmpdir):
         elif engine == "backhaul":
             _, contents = _backhaul_config(cfg, side, tls_directory=tmpdir)
             extension = "toml"
+        elif engine == "rakhsh":
+            from kerov_rakhsh import config
+            _, _, contents, _ = config(cfg, side, local=True)
+            extension, extra_args = "toml", ["run"]
         else:
             contents = yaml.safe_dump(_paqet_bench_config(cfg, side, fport, cleanup), sort_keys=False)
             extra_args = ["run"]
@@ -4616,7 +4658,7 @@ def benchmark_menu():
         test_payload = {"iran_ip": iran_ip, "ctrl_port": ctrl_port, "secret": secret}
         if any(case in DAGGER_TUN_BENCH_CASES for case in bench_cases):
             test_payload["dagger_tun_matrix"] = True
-        if (selected_engines & set(ADDED_ENGINES) or test_payload.get("dagger_tun_matrix")
+        if (any(case in ADDED_BENCH_CASES for case in bench_cases) or test_payload.get("dagger_tun_matrix")
                 or any(case in SYNCHRONIZED_BENCH_CASES for case in bench_cases)):
             test_payload["temporary_matrix"] = True
             test_payload["synchronized_cases"] = True
@@ -4727,7 +4769,7 @@ def benchmark_menu():
                         board.mark(idx, "SETUP")
 
                         note = ""
-                        if (eng in ADDED_ENGINES or (eng, tr, direction) in DAGGER_TUN_BENCH_CASES
+                        if ((eng, tr, direction) in ADDED_BENCH_CASES or (eng, tr, direction) in DAGGER_TUN_BENCH_CASES
                                 or (eng, tr, direction) in SYNCHRONIZED_BENCH_CASES):
                             metrics, display_status, note = _run_added_bench(
                                 conn, (eng, tr, direction), iran_ip, foreign_ip, tport, fport, secret,
@@ -5575,6 +5617,7 @@ def server_core_status():
         ("ICMP Tunnel", "Direct (Iran=Cli)", BINS["icmp"]),
         ("C-Tunnel", "Direct / Reverse", BINS["ctunnel"]),
         ("Tailscale", "Tailnet TCP / UDP", shutil.which("tailscale") or "/usr/bin/tailscale"),
+        ("Rakhsh", "Direct / Reverse", BINS["rakhsh"]),
     ])
     for label, d, path in rows:
         ok_bin = _ctunnel_ready() if path == BINS["ctunnel"] else Path(path).is_file() and os.access(path, os.X_OK)
@@ -5670,7 +5713,7 @@ def uninstall_kerov():
     run_cmd(["systemctl", "daemon-reload"])
     if Confirm.ask("Also remove bundled core binaries?", default=True):
         for b in ("/usr/local/bin/brokennode", "/usr/local/bin/DaggerLauncher", "/usr/local/bin/backhaul_premium",
-                  "/usr/local/bin/udp2raw", "/root/backhaul-core/backhaul_premium"):
+                  "/usr/local/bin/udp2raw", "/root/backhaul-core/backhaul_premium", BINS["rakhsh"]):
             Path(b).unlink(missing_ok=True)
         shutil.rmtree("/opt/paqet-plus", ignore_errors=True)
         shutil.rmtree("/usr/local/lib/DaggerConnect-offline-v4.3.1", ignore_errors=True)

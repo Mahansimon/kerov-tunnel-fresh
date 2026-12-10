@@ -103,7 +103,7 @@ def local_forward_side(meta, cfg):
         return role in ("client", "iran", "entry")
     if engine == "gretap-ipsec":
         return role in ("client", "iran", "entry") and cfg.get("balance_local")
-    return engine == "ctunnel" and role in ("iran", "entry")
+    return engine in ("ctunnel", "rakhsh") and role in ("iran", "entry")
 
 
 def tunnel_forwards(meta, cfg):
@@ -143,6 +143,8 @@ def configured_forwards(kerov, meta):
     engine = meta["engine"]
     if engine == "ctunnel" and path.suffix == ".json":
         return json.loads(raw).get("ports")
+    if engine == "rakhsh" and path.suffix == ".toml":
+        return kerov.decode_link(meta["sync_link"], "kerov").get("ports")
     if engine in ("gretap-ipsec", "tailscale") and path.suffix == ".json":
         return json.loads(raw).get("ports")
     if engine == "ctunnel" and path.suffix == ".env":
@@ -301,6 +303,8 @@ def member_targets(members, options):
 def supports_member(cfg):
     import kerov
     engine, method = cfg["engine"], cfg["transport"]
+    if engine == "rakhsh":
+        return method in dict(kerov.RAKHSH_TRANSPORTS)
     if engine == "ctunnel":
         return method in kerov.CTUNNEL_L4
     if engine in ("dagger", "brokennode", "backhaul"):

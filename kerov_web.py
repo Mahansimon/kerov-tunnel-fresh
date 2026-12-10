@@ -857,7 +857,7 @@ def editable_forwards(tunnel):
     owner = {r["name"] for r in balance.settings("entry").get("routes", [])}
     if kerov.is_balance_route(tunnel) or cfg.get("group_member") or tunnel["name"] in owner:
         raise ValueError("Edit the public port on the Load Balancing page for a group member.")
-    if tunnel["engine"] not in {"ctunnel", "brokennode", "backhaul", "dagger", "paqet", "tailscale"}:
+    if tunnel["engine"] not in {"ctunnel", "brokennode", "backhaul", "dagger", "paqet", "tailscale", "rakhsh"}:
         raise ValueError("Public port editing is unavailable for this engine.")
     if not balance.local_forward_side(tunnel, cfg):
         raise ValueError("Open the tunnel on the entry server to edit its public port.")
@@ -924,7 +924,7 @@ def edit_tunnel_port(tunnel, data):
     if any(p["bind"] == new and protocols.intersection(balance.mapping_protocols(p)) for p in mappings):
         raise ValueError("A forward in this tunnel already uses the new port.")
     kerov._check_added_listeners([(proto, new) for proto in protocols])
-    if tunnel["engine"] == "tailscale":
+    if tunnel["engine"] in ("tailscale", "rakhsh"):
         next_mappings = [{**p, "bind":new} if p["bind"] == old else p for p in mappings]
         result = edit_tunnel_configuration(tunnel, {"configuration":{**cfg, "ports":next_mappings}})
         return {"ports":next_mappings, "changed":result.get("changed", False)}
@@ -1058,6 +1058,9 @@ def apply_tunnel_config(tunnel, side, cfg):
         service = deploy(cfg, update=True)
         command("systemctl", "start", service, timeout=25)
         return service
+    if engine == "rakhsh":
+        from kerov_rakhsh import deploy
+        return deploy(cfg, side, link)
     if engine == "ctunnel":
         return kerov.deploy_ctunnel(cfg, side, link, update=True)
     if engine in {"brokennode", "dagger", "backhaul", "paqet"}:

@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import shlex
 import socket
 import subprocess
 import sys
@@ -61,6 +62,69 @@ def status():
             "peers":sorted(nodes, key=lambda node:(node["name"], node["ip"])), "login":url if LOGIN.fullmatch(url) else ""}
 
 
+def _ubuntu_noble(release=Path("/etc/os-release")):
+    try:
+        fields = {}
+        for line in release.read_text(encoding="utf-8").splitlines():
+            key, _, value = line.partition("=")
+            if key in {"ID", "VERSION_ID", "UBUNTU_CODENAME", "VERSION_CODENAME"}:
+                parts = shlex.split(value)
+                if len(parts) == 1:
+                    fields[key] = parts[0]
+    except (OSError, ValueError):
+        return False
+    codename = fields.get("UBUNTU_CODENAME") or fields.get("VERSION_CODENAME")
+    return fields.get("ID") == "ubuntu" and (codename == "noble" or not codename and fields.get("VERSION_ID") == "24.04")
+
+
+def _download_install_file(url, limit):
+    with urllib.request.urlopen(url, timeout=20) as response:
+        data = response.read(limit + 1)
+    if not data or len(data) > limit:
+        raise RuntimeError("Unexpected response from the official Tailscale download server.")
+    return data
+
+
+def _install_command(args, stage, *, timeout, input_data=None):
+    result = subprocess.run(args, input=input_data, capture_output=True, timeout=timeout,
+                            env={**os.environ, "DEBIAN_FRONTEND":"noninteractive"})
+    if result.returncode:
+        details = b"\n".join(output.strip() for output in (result.stdout, result.stderr) if output.strip())
+        raise RuntimeError(f"{stage} failed (exit {result.returncode}). " +
+                           details[-3000:].decode(errors="replace"))
+
+
+def _install_noble(root=Path("/")):
+    from kerov_balance import write_atomic
+
+    archive = "https://pkgs.tailscale.com/stable/ubuntu"
+    key = Path("/usr/share/keyrings/tailscale-archive-keyring.gpg")
+    source = root / "etc/apt/sources.list.d/tailscale.list"
+    key_path = root / key.relative_to("/")
+    if not source.exists():
+        key_data = _download_install_file(f"{archive}/noble.noarmor.gpg", 64 * 1024)
+        if key_data[0] < 128:
+            raise RuntimeError("The Tailscale repository signing key was not a binary OpenPGP key.")
+        key_path.parent.mkdir(parents=True, mode=0o755, exist_ok=True)
+        source.parent.mkdir(parents=True, mode=0o755, exist_ok=True)
+        if not key_path.exists():
+            write_atomic(key_path, key_data, mode=0o644)
+        line = f"deb [signed-by={key}] {archive} noble main\n"
+        write_atomic(source, line.encode(), mode=0o644)
+    elif not key_path.exists():
+        # Restore the key only if the existing source references the official path.
+        current = source.read_text(encoding="utf-8")
+        if str(key) in current and f"{archive} noble " in current:
+            key_data = _download_install_file(f"{archive}/noble.noarmor.gpg", 64 * 1024)
+            if key_data[0] < 128:
+                raise RuntimeError("The Tailscale repository signing key was not a binary OpenPGP key.")
+            key_path.parent.mkdir(parents=True, mode=0o755, exist_ok=True)
+            write_atomic(key_path, key_data, mode=0o644)
+    apt = ["apt-get", "-o", "Acquire::Retries=1", "-o", "DPkg::Lock::Timeout=25"]
+    _install_command([*apt, "update"], "APT repository refresh", timeout=95)
+    _install_command([*apt, "install", "-y", "tailscale"], "Tailscale APT install", timeout=95)
+
+
 def setup():
     kerov.KEROV_ETC.mkdir(parents=True, exist_ok=True)
     with (kerov.KEROV_ETC / ".tailscale-setup.lock").open("a") as lock:
@@ -69,11 +133,11 @@ def setup():
         except BlockingIOError:
             raise ValueError("Tailscale setup is already running on this server.") from None
         if not shutil.which("tailscale"):
-            with urllib.request.urlopen("https://tailscale.com/install.sh", timeout=20) as response:
-                script = response.read(256 * 1024 + 1)
-            if not script or len(script) > 256 * 1024:
-                raise RuntimeError("Unexpected response from the official Tailscale installer.")
-            subprocess.run(["/bin/sh"], input=script, check=True, capture_output=True, timeout=220)
+            if _ubuntu_noble():
+                _install_noble()
+            else:
+                script = _download_install_file("https://tailscale.com/install.sh", 256 * 1024)
+                _install_command(["/bin/sh"], "Official Tailscale installer", timeout=220, input_data=script)
         _systemctl("enable", "--now", "tailscaled.service")
         current = status()
         if current["state"] == "Running":

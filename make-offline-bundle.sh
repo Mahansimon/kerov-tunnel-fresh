@@ -21,6 +21,8 @@ command -v zip >/dev/null 2>&1 || { apt-get update -qq && apt-get install -y -qq
 ARCH=$(kerov_udp2raw_arch) || err "Unsupported arch: $(uname -m)"
 (cd "$CORES_DIR" && sha256sum -c paqet-plus-SHA256SUMS) ||
   err "Packaged paqet-plus binaries are missing or invalid."
+(cd "$CORES_DIR/rakhsh" && sha256sum -c rakhsh-x86_64-unknown-linux-musl.sha256) ||
+  err "The Linux amd64 Rakhsh bundle is missing or invalid."
 
 STAGE=$(mktemp -d)
 trap 'rm -rf -- "$STAGE"' EXIT

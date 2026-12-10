@@ -30,15 +30,17 @@ ENGINE_TRANSPORTS = {
     "brokennode": tuple(name for name, _ in kerov.BROKENNODE_TRANSPORTS if name != "spoof"),
     "paqet": tuple(transport for engine, transport, _ in kerov.BASE_BENCH_CASES if engine == "paqet"),
     "ctunnel": kerov.CTUNNEL_L4 + kerov.CTUNNEL_BALANCE_FRP,
+    "rakhsh": tuple(dict(kerov.RAKHSH_TRANSPORTS)),
     gre.ENGINE: (gre.TRANSPORT,),
 }
 CASE_DIRECTIONS = {"dagger":"reverse", "backhaul":"reverse", "brokennode":"reverse",
-                   "paqet":"direct", "ctunnel":"reverse", gre.ENGINE:"direct"}
+                   "paqet":"direct", "ctunnel":"reverse", "rakhsh":"reverse", gre.ENGINE:"direct"}
 CASES = [(engine, transport, CASE_DIRECTIONS[engine])
          for engine, transports in ENGINE_TRANSPORTS.items() for transport in transports]
 CASES += [("ctunnel", transport, "direct") for transport in kerov.CTUNNEL_L4]
+CASES += [case for case in kerov.RAKHSH_BENCH_CASES if case[2] == "direct"]
 UNIT_PREFIXES = {"dagger":("dc", "json"), "backhaul":("bh", "toml"),
-                 "brokennode":("bn", "json"), "paqet":("pq", "yaml"), "ctunnel":("ct", "env"), gre.ENGINE:("l2", "json")}
+                 "rakhsh":("rakhsh", "toml"), "brokennode":("bn", "json"), "paqet":("pq", "yaml"), "ctunnel":("ct", "env"), gre.ENGINE:("l2", "json")}
 PROTOCOL_VERSION = 10
 MAX_CONTROL_BYTES = 131072
 AUTO_PATHS = 5
@@ -179,7 +181,7 @@ def free_port(reserved, host=LOCAL, *, guarded=False):
     raise ValueError("Unable to allocate a unique internal port.")
 
 
-UDP_ENGINES = {"dagger", "brokennode", "paqet", "ctunnel"}
+UDP_ENGINES = {"dagger", "brokennode", "paqet", "ctunnel", "rakhsh"}
 
 
 def supports_udp(engine, carrier):
@@ -380,6 +382,10 @@ def temporary_route(cfg, side, path):
             contents = json.dumps(doc)
         elif engine == "backhaul":
             _, contents = kerov._backhaul_config(cfg, side, tls_directory=directory)
+        elif engine == "rakhsh":
+            from kerov_rakhsh import config
+            _, _, contents, _ = config(cfg, side, local=True)
+            command.append("run")
         elif engine == "ctunnel":
             config_flag = "-config"
             contents = ctunnel_env(cfg, side, trial=True)
@@ -655,6 +661,9 @@ def install_routes(configs, side, pending):
             service = deploy_gre_route(cfg, side)
         elif engine == "ctunnel":
             service = deploy_ctunnel_route(cfg, side, lines)
+        elif engine == "rakhsh":
+            from kerov_rakhsh import deploy
+            service = deploy(cfg, side)
         else:
             deploy = {"dagger":kerov.deploy_dagger, "backhaul":kerov.deploy_backhaul,
                       "brokennode":kerov.deploy_brokennode, "paqet":kerov.deploy_paqet}[engine]

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-#  Kerov Tunnel v2.4.4 — All-in-One Installer (10 Engines • Offline-First • Ubuntu 22+)
+#  Kerov Tunnel v2.4.6 — All-in-One Installer (10 Engines • Offline-First • Ubuntu 22+)
 # ==============================================================================
 set -euo pipefail
 
@@ -298,11 +298,28 @@ install_local_udp2raw() {
   fi
 }
 
+install_rakhsh_core() {
+  case "$(uname -m)" in
+    x86_64|amd64) ;;
+    *) return 0 ;;
+  esac
+  local asset="rakhsh-x86_64-unknown-linux-musl"
+  local binary="$CORES_DIR/rakhsh/$asset"
+  [ -f "$binary" ] || err "Bundled Rakhsh v0.2.0 is missing. Extract the complete Kerov archive."
+  printf '%s  %s\n' '87b8ae0b27222d950fd2b9f38abf62d53b7d2d539a3d58fbc856e9ca8e5308e0' "$binary" |
+    sha256sum --check --status || err "Bundled Rakhsh v0.2.0 failed SHA-256 verification."
+  install -d -m 0755 /usr/local/lib/kerov/cores
+  install_release_file 0755 "$binary" /usr/local/lib/kerov/cores/rakhsh ||
+    err "The bundled Rakhsh executable could not be installed."
+  ok "Rakhsh v0.2.0 core installed (Linux amd64)."
+}
+
 install_cli() {
+  install_rakhsh_core
   install -d "$KEROV_DIR"
   install_release_file 0755 "$SRC_DIR/kerov.py" "$KEROV_DIR/kerov.py"
   local file
-  for file in kerov_web.py kerov_web_worker.py kerov_web_form.py kerov_balance.py kerov_balance_auto.py kerov_balance_gre.py kerov_tailscale.py setup-kerov.sh; do
+  for file in kerov_web.py kerov_web_worker.py kerov_web_form.py kerov_balance.py kerov_balance_auto.py kerov_balance_gre.py kerov_tailscale.py kerov_rakhsh.py setup-kerov.sh; do
     install_release_file 0644 "$SRC_DIR/$file" "$KEROV_DIR/$file"
   done
   install -d -m 0755 "$KEROV_DIR/web"
@@ -318,7 +335,7 @@ install_cli() {
     done
   fi
   if [ "$upgrade" = false ]; then
-    ok "Kerov Tunnel v2.4.4 installed! Launch anytime with: sudo kerov"
+    ok "Kerov Tunnel v2.4.6 installed! Launch anytime with: sudo kerov"
   fi
 }
 
@@ -356,7 +373,7 @@ cat <<'EOF'
   ╦╔═╔═╗╦═╗╔═╗╦  ╦  ╔╦╗╦ ╦╔╗╔╔╗╔╔═╗╦
   ╠╩╗║╣ ╠╦╝║ ║╚╗╔╝   ║ ║ ║║║║║║║║╣ ║
   ╩ ╩╚═╝╩╚═╚═╝ ╚╝    ╩ ╚═╝╝╚╝╝╚╝╚═╝╩═╝
-      All-in-One Installer v2.4.4
+      All-in-One Installer v2.4.6
 EOF
 echo -e "${C_N}"
 

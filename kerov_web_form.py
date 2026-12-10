@@ -12,13 +12,13 @@ import kerov
 from kerov_web_worker import emit, safe_link, validate_tunnel
 
 ENGINES = {
-    "reverse": ("brokennode", "dagger", "backhaul", "ctunnel"),
-    "direct": ("paqet", "gretap-ipsec", "kerov-udp", "icmp", "ctunnel"),
+    "reverse": ("brokennode", "dagger", "backhaul", "ctunnel", "rakhsh"),
+    "direct": ("paqet", "gretap-ipsec", "kerov-udp", "icmp", "ctunnel", "rakhsh"),
 }
 LABELS = {
     "brokennode": "BrokenNode", "dagger": "DaggerConnect", "backhaul": "Backhaul Premium",
     "ctunnel": "C-Tunnel", "paqet": "paqet-plus", "gretap-ipsec": "GRETAP / IPsec",
-    "kerov-udp": "Kerov-UDP", "icmp": "ICMP Tunnel",
+    "kerov-udp": "Kerov-UDP", "icmp": "ICMP Tunnel", "rakhsh": "Rakhsh",
 }
 FIXED = {
     "paqet": ("kcp",), "gretap-ipsec": ("gretap-l2/ikev2",), "kerov-udp": ("faketcp+wireguard",), "icmp": ("icmp",),
@@ -35,7 +35,7 @@ def catalog():
 
 def transports(engine, direction):
     tables = {"brokennode": kerov.BROKENNODE_TRANSPORTS, "dagger": kerov.DAGGER_TRANSPORTS,
-              "backhaul": kerov.BACKHAUL_TRANSPORTS}
+              "backhaul": kerov.BACKHAUL_TRANSPORTS, "rakhsh": kerov.RAKHSH_TRANSPORTS}
     if engine in tables:
         return tables[engine]
     if engine == "ctunnel":
@@ -142,7 +142,7 @@ def selected(data):
 
 def addresses(data, direction, engine, transport, inspect_only):
     require_foreign = direction == "direct" or engine == "ctunnel"
-    version = 6 if engine == "ctunnel" and transport == "ip6gre" else (4 if engine == "ctunnel" else None)
+    version = 6 if engine == "ctunnel" and transport == "ip6gre" else (4 if engine in ("ctunnel", "rakhsh") else None)
     defaults = ("2001:db8::1", "2001:db8::2") if version == 6 else ("192.0.2.1", "192.0.2.2")
     result = []
     for index, key in enumerate(("iranIp", "foreignIp")):
@@ -193,6 +193,8 @@ def build(data, inspect_only):
             cfg = getattr(kerov, f"wizard_{engine}")(name, iran, transport=transport)
         elif engine in kerov.ADDED_ENGINES:
             cfg = kerov.wizard_icmp(name, iran, foreign)
+        elif engine == "rakhsh":
+            cfg = kerov.wizard_rakhsh(name, iran, foreign, direction, transport=transport)
         elif engine == "ctunnel":
             cfg = kerov.wizard_ctunnel(name, iran, foreign, direction, transport=transport)
         elif engine == "gretap-ipsec":
@@ -226,7 +228,7 @@ def deploy(data):
         cfg["foreign_ip"] = kerov.get_public_ip()
     if role == "iran" and data.get("balanceMember") is True:
         kerov.prepare_balancing_member(cfg)
-    elif role == "iran" and engine in ("brokennode", "dagger", "backhaul", "ctunnel", "paqet"):
+    elif role == "iran" and engine in ("brokennode", "dagger", "backhaul", "ctunnel", "paqet", "rakhsh"):
         for kind, old, new in kerov.allocate_local_tunnel_ports(cfg, remap=data.get("remapPorts") is True):
             kerov.console.print(f"{kind} port {old} → {new}. The sync link uses the assigned port.")
     link = kerov.encode_link("kerov", cfg)
@@ -235,7 +237,10 @@ def deploy(data):
     functions = {"brokennode": kerov.deploy_brokennode, "dagger": kerov.deploy_dagger, "backhaul": kerov.deploy_backhaul,
                  "paqet": kerov.deploy_paqet, "gretap-ipsec": kerov.deploy_gretap_ipsec,
                  "kerov-udp": kerov.deploy_kerov_udp, "ctunnel": kerov.deploy_ctunnel}
-    if engine == "dagger":
+    if engine == "rakhsh":
+        from kerov_rakhsh import deploy as deploy_rakhsh
+        service = deploy_rakhsh(cfg, role, link)
+    elif engine == "dagger":
         service = kerov.deploy_dagger(cfg, role, link, checked=True)
     else:
         service = functions.get(engine, kerov.deploy_added_engine)(cfg, role, link)
