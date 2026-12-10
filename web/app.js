@@ -1,6 +1,10 @@
 "use strict";
 
 const translations = {
+  "Tunnel port between servers":["Tunnel port between servers","پورت ارتباط بین دو سرور"],
+  "Parallel lanes (1–16)":["Parallel lanes (1–16)","تعداد مسیرهای موازی (۱ تا ۱۶)"],
+  "Resume TCP streams after lane loss?":["Resume TCP streams after lane loss","ادامهٔ اتصال‌های TCP پس از قطع مسیر"],
+
   tailscale:["Tailscale","Tailscale"],
   tailscaleDesc:["Connect this server to a Tailnet and forward TCP or UDP to a peer.","اتصال سرور به Tailnet و فوروارد TCP یا UDP به سرور مقابل."],
   tsRefresh:["Refresh status","به‌روزرسانی وضعیت"],
@@ -953,7 +957,7 @@ function renderTunnelModal() {
   if (!tunnel) { navigate("tunnels"); return; }
   const tabs = tunnel.engine === "manual-ip" ? ["health"] : ["health","logs","config","link"];
   if (tunnel.engine !== "manual-ip") tabs.splice(1,0,"edit");
-  if (["ctunnel","backhaul","brokennode","dagger","paqet"].includes(tunnel.engine)) tabs.splice(2,0,"ports");
+  if (["ctunnel","backhaul","brokennode","dagger","paqet","rakhsh"].includes(tunnel.engine)) tabs.splice(2,0,"ports");
   const root = $("tunnel-detail");
   root.replaceChildren(make("article",{className:"card tunnel-expanded"},
     make("header",{className:"tunnel-expanded-head"},make("h2",{},ltr(tunnel.name)),
@@ -2112,7 +2116,7 @@ function renderSettings() {
     return;
   }
   const inputs = schema.fields.map(field => {
-    const value = workingValue(field), label = tr(field.label);
+    const value = workingValue(field), label = Object.hasOwn(translations, field.label) ? t(field.label) : tr(field.label);
     const attributes = {"data-field":field.id};
     if (field.type === "switch") {
       const input = make("input",{...attributes,type:"checkbox",onchange:event => {
@@ -2154,7 +2158,7 @@ function portSection(settings) {
       wizardField(t("protocol"),settings.protocols.map(proto => [proto,proto.toUpperCase()]),row.proto,"port-protocol-" + index,
         protocol => {row.proto = protocol;}),
       button("×",{"aria-label":t("removeMapping"),onclick:() => {rows.splice(index,1); renderSettings();}}))),
-    ["brokennode","dagger","backhaul","ctunnel","paqet"].includes(state.create.draft.engine) ?
+    ["brokennode","dagger","backhaul","ctunnel","paqet","rakhsh"].includes(state.create.draft.engine) ?
       make("label",{className:"choice"},make("input",{type:"checkbox",checked:state.create.draft.remapPorts ? "" : null,
         onchange:event => {state.create.draft.remapPorts = event.target.checked;}}),t("remapLocalPorts")) : null,
     button("+ " + t("addMapping"),{disabled:rows.length >= 50 ? "" : null,onclick:() => {
@@ -2307,7 +2311,7 @@ Object.assign(translations, {
   balReason_ready:["Authenticated probe","تست معتبر تا مقصد"],
   "balance-auto":["Test and create a new group","آزمون و ساخت گروه تازه"],
   "balance-join":["Join from the exit server","پیوستن از سرور خارج"],
-  "balance-autoDesc":["Tests supported forwarding modes across DaggerConnect, Backhaul, BrokenNode, paqet-plus, C-Tunnel and GRE/IPsec. The five highest-scoring healthy paths (or up to eight chosen manually) share one public TCP and/or UDP port.","حالت‌های فوروارد سازگار در DaggerConnect، Backhaul، BrokenNode، paqet-plus، C-Tunnel و GRE/IPsec تست می‌شوند. تا پنج مسیر برتر خودکار انتخاب می‌شوند یا مسیرها را دستی انتخاب کن."],
+  "balance-autoDesc":["Tests supported forwarding modes across DaggerConnect, Backhaul, BrokenNode, paqet-plus, C-Tunnel, Rakhsh and GRE/IPsec. The five highest-scoring healthy paths (or up to eight chosen manually) share one public TCP and/or UDP port.","حالت‌های فوروارد سازگار در DaggerConnect، Backhaul، BrokenNode، paqet-plus، C-Tunnel، رخش و GRE/IPsec تست می‌شوند. تا پنج مسیر برتر خودکار انتخاب می‌شوند یا مسیرها را دستی انتخاب کن."],
   "balance-joinDesc":["On the exit server open Load Balancing → Join automatic group and paste this private link.","روی سرور خارج وارد توزیع بار ← پیوستن به گروه خودکار شوید و این لینک خصوصی را بچسبانید."],
   balanceAutoStart:["Start on entry server","شروع روی سرور ورودی"], balanceJoinStart:["Join on exit server","پیوستن روی سرور خارج"],
   balanceInstall:["Install on both servers","ساخت روی هر دو سرور"], balanceVerify:["Verify paths","بررسی تونل‌های ساخته‌شده"],
