@@ -23,6 +23,7 @@ import yaml
 import kerov
 import kerov_balance as balance
 import kerov_balance_gre as gre
+import kerov_rakhsh as rakhsh
 
 ENGINE_TRANSPORTS = {
     "dagger": tuple(name for name, _ in kerov.DAGGER_TRANSPORTS if name not in ("tun", "dc6")),
@@ -41,7 +42,7 @@ CASES += [("ctunnel", transport, "direct") for transport in kerov.CTUNNEL_L4]
 CASES += [case for case in kerov.RAKHSH_BENCH_CASES if case[2] == "direct"]
 UNIT_PREFIXES = {"dagger":("dc", "json"), "backhaul":("bh", "toml"),
                  "rakhsh":("rakhsh", "toml"), "brokennode":("bn", "json"), "paqet":("pq", "yaml"), "ctunnel":("ct", "env"), gre.ENGINE:("l2", "json")}
-PROTOCOL_VERSION = 10
+PROTOCOL_VERSION = 11
 MAX_CONTROL_BYTES = 131072
 AUTO_PATHS = 5
 PORT_LIMIT = 65535
@@ -190,28 +191,40 @@ def supports_udp(engine, carrier):
 
 
 def trial_protocol(engine, carrier, requested):
+    if engine == "rakhsh" and carrier in rakhsh.DATAGRAMS:
+        return "udp"
     return requested if requested == "tcp" or supports_udp(engine, carrier) else "tcp"
 
 
 def route_config(carrier, name, entry, exit_ip, carrier_port, traffic, target, probe, echo, key, *,
-                 engine="dagger", direction=None, protocol="tcp"):
+                 engine="dagger", direction=None, protocol="tcp", ipv6=None, probe_carrier=None):
     direction = direction or CASE_DIRECTIONS.get(engine)
-    if (engine, carrier, direction) not in CASES or not isinstance(name, str) or not re.fullmatch(r"kb-[a-f0-9]{12}-[1-9][0-9]?", name):
+    if (engine, carrier, direction) not in CASES or not isinstance(name, str) or not re.fullmatch(r"kb-[a-f0-9]{12}-[1-9][0-9]{0,2}", name):
         raise ValueError("Unknown carrier or invalid group route name.")
     if protocol not in ("tcp", "udp", "both") or (protocol != "tcp" and not supports_udp(engine, carrier)):
         raise ValueError("This carrier does not expose a supported UDP forward.")
+    datagram = engine == "rakhsh" and carrier in rakhsh.DATAGRAMS
+    if datagram and protocol != "udp":
+        raise ValueError("Shabdiz can carry UDP only.")
+    if engine == "rakhsh" and carrier == "shabdiz-gre6":
+        entry, exit_ip = (rakhsh.peer_ip((ipv6 or (None,None))[i], carrier) for i in (0,1))
+    else:
+        entry, exit_ip = str(ipaddress.IPv4Address(entry)), str(ipaddress.IPv4Address(exit_ip))
     key = kerov._added_secret(key, 64)
     ports = [dict(bind=balance.port(traffic), target=balance.port(target), proto=protocol)]
     if probe is not None:
         ports.append(dict(bind=balance.port(probe), target=balance.port(echo), proto=protocol))
     cfg = dict(name=name, direction=direction, engine=engine, transport=carrier,
-        iran_ip=str(ipaddress.IPv4Address(entry)), foreign_ip=str(ipaddress.IPv4Address(exit_ip)),
+        iran_ip=entry, foreign_ip=exit_ip,
         balance_local=True, psk=key, profile_id=name,
         extra=dict(pool=4), ports=ports)
     if engine != gre.ENGINE:
         cfg["tunnel_port"] = balance.port(carrier_port)
     else:
         _, cfg["iran_tun_ip"], cfg["foreign_tun_ip"], *_ = gre.settings(cfg, "iran")
+    if datagram and probe is not None:
+        cfg["rakhsh_probe_carrier"] = balance.port(probe_carrier)
+        rakhsh.variants(cfg)
     if engine in ("brokennode", "backhaul"):
         cfg.update(token=key[:24], preset=(10, "fast", 10, 3))
     if engine == "backhaul":
@@ -383,8 +396,9 @@ def temporary_route(cfg, side, path):
         elif engine == "backhaul":
             _, contents = kerov._backhaul_config(cfg, side, tls_directory=directory)
         elif engine == "rakhsh":
-            from kerov_rakhsh import config
-            _, _, contents, _ = config(cfg, side, local=True)
+            if problem := rakhsh.raw_problem(carrier):
+                raise RuntimeError(problem)
+            _, _, contents, _ = rakhsh.config(cfg, side, local=True, status_socket=directory / "control.sock")
             command.append("run")
         elif engine == "ctunnel":
             config_flag = "-config"
@@ -441,8 +455,8 @@ def measure(port, key, *, seconds=25, progress=None, on_error=None):
 
 
 @contextmanager
-def udp_trial_echo(port, key):
-    # Same fixed-size authenticated exchange as the production responder.
+def udp_trial_echo(port, key, *, allow_finish=False):
+    # The production health protocol never permits remote shutdown.
     stop = threading.Event()
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
         sock.bind((LOCAL, port))
@@ -453,7 +467,10 @@ def udp_trial_echo(port, key):
             while not stop.is_set():
                 try:
                     data, peer = sock.recvfrom(128)
-                    responder.datagram_received(data, peer)
+                    if allow_finish and hmac.compare_digest(data, hmac.digest(key, b"kerov/udp-test/done", "sha256")):
+                        stop.set()
+                    else:
+                        responder.datagram_received(data, peer)
                 except socket.timeout:
                     continue
                 except OSError:
@@ -461,7 +478,7 @@ def udp_trial_echo(port, key):
         worker = threading.Thread(target=loop, daemon=True)
         worker.start()
         try:
-            yield
+            yield stop
         finally:
             stop.set()
             worker.join(1)
@@ -553,15 +570,15 @@ def cached_results(path, manifest):
 
 
 def trial_measure(conn, path, index, engine, carrier, direction, name, entry, peer, carrier_port, bind, key, board,
-                  protocol="tcp", *, retry=False):
+                  protocol="tcp", *, retry=False, ipv6=None):
     send(conn, action="trial", name=name, engine=engine, direction=direction, carrier=carrier,
-         carrier_port=carrier_port, bind=bind, key=key, protocol=protocol)
+         carrier_port=carrier_port, bind=bind, key=key, protocol=protocol, ipv6=ipv6)
     remote = expect(conn, "trial-ready")
     if remote.get("ready") is not True:
         return ("PORT BUSY" if remote.get("portBusy") else "START FAIL"), None, str(remote.get("reason", ""))[:240]
 
     cfg = route_config(carrier, name, entry, peer, carrier_port, bind, remote["echo"], None, None, key,
-                       engine=engine, direction=direction, protocol=protocol)
+                       engine=engine, direction=direction, protocol=protocol, ipv6=ipv6)
     metrics, detail, start_error = None, "", False
     last_errors = []
     with ExitStack() as trial:
@@ -732,7 +749,8 @@ def usable_row(row, protocol):
         return False
     tcp = row["mbps"] > 0 and row["ul_mbps"] > 0
     udp = (row.get("udp") or {}).get("authenticated", 0) >= 3
-    return (protocol == "udp" or tcp) and (protocol == "tcp" or udp)
+    udp_only = row["engine"] == "rakhsh" and row["transport"] in rakhsh.DATAGRAMS
+    return (protocol == "udp" or tcp or protocol == "both" and udp_only) and (protocol == "tcp" or udp)
 
 
 def choose_members(rows, protocol="tcp"):
@@ -744,14 +762,23 @@ def choose_members(rows, protocol="tcp"):
     kerov._print_cli_options("BALANCING · SELECT PATHS", modes)
     mode = kerov.Prompt.ask("Select balancing members", choices=["auto","manual"], default="auto")
     if mode == "auto":
-        return replying[:AUTO_PATHS]
+        picked = replying[:AUTO_PATHS]
+        if protocol == "both" and not any(row["mbps"] > 0 for row in picked):
+            shared = next((row for row in replying if row["mbps"] > 0), None)
+            if shared is None:
+                raise ValueError("No path passed both TCP and UDP. Use the UDP-only group for Shabdiz.")
+            picked[-1] = shared
+        return picked
     choices = [(index, f"{row['engine']} / {row['transport']} · {row['direction']}",
-                ("" if protocol == "udp" else f"↓ {row['mbps']:.1f} ↑ {row['ul_mbps']:.1f} Mbps · ") +
+                ("UDP · " if not row["mbps"] and row.get("udp") else f"↓ {row['mbps']:.1f} ↑ {row['ul_mbps']:.1f} Mbps · ") +
                 f"RTT {row['rtt']:.1f} ms · loss {row['loss']:.0f}%")
                for index, row in enumerate(replying)]
     picked = kerov.choose_many("Select responding paths", choices, defaults=range(min(AUTO_PATHS,len(replying))),
                              minimum=2, maximum=min(balance.MAX_ROUTES,len(replying)))
-    return [replying[index] for index in picked]
+    selected = [replying[index] for index in picked]
+    if protocol == "both" and not any(row["mbps"] > 0 for row in selected):
+        raise ValueError("Select at least one path with passing TCP and UDP tests.")
+    return selected
 
 
 def carrier_allocation(conn, selected, base, reserved):
@@ -761,11 +788,17 @@ def carrier_allocation(conn, selected, base, reserved):
     nearby = range(start, start + (65 if base else len(TRIAL_PORTS)))
     seen = set(reserved)
     ports = {}
-    members = [row for row in selected if row["engine"] != gre.ENGINE]
+    members = []
+    for row in selected:
+        if row["engine"] == gre.ENGINE:
+            continue
+        members.append(row)
+        if row["engine"] == "rakhsh" and row["transport"] in rakhsh.DATAGRAMS:
+            members.append({**row, "probe":True, "carrierPort":None})
     # Give each member first claim on its own tested port before allocating substitutes.
     for reuse in (True, False):
         for row in members:
-            identity = (row["engine"], row["transport"], row["direction"])
+            identity = (row["engine"], row["transport"], row["direction"], row.get("probe", False))
             if identity in ports:
                 continue
             tested = row.get("carrierPort")
@@ -783,7 +816,7 @@ def carrier_allocation(conn, selected, base, reserved):
             if not reuse and identity not in ports:
                 raise ValueError(f"No free carrier port for {row['engine']}/{row['transport']} in {nearby.start}–{nearby.stop - 1}.")
     reserved.update(seen)
-    return iter(ports[(row["engine"], row["transport"], row["direction"])] for row in members)
+    return iter(ports[(row["engine"], row["transport"], row["direction"], row.get("probe", False))] for row in members)
 
 
 def select_destination(conn, inbound, probe_key, protocol):
@@ -813,7 +846,8 @@ def trial_port_order(cursor):
     return ports[offset:] + ports[:offset]
 
 
-def try_carriers(conn, path, index, engine, carrier, direction, name, entry, peer, protocol, board, remote_ports):
+def try_carriers(conn, path, index, engine, carrier, direction, name, entry, peer, protocol, board, remote_ports,
+                 *, ipv6=None):
     listening_here = direction == "reverse"
     port_list = trial_port_order(index)
     if engine == gre.ENGINE:
@@ -833,7 +867,7 @@ def try_carriers(conn, path, index, engine, carrier, direction, name, entry, pee
         board.mark(index, "RETRY" if first_timeout else "SETUP", carrierPort=carrier_port)
         status, metrics, note = trial_measure(conn, path, index, engine, carrier, direction, name,
                                               entry, peer, carrier_port, bind, secrets.token_hex(32), board, protocol,
-                                              retry=first_timeout is not None)
+                                              retry=first_timeout is not None, ipv6=ipv6)
         if status == "PORT BUSY":
             last_note = note
             continue
@@ -858,6 +892,7 @@ def run_trial_matrix(conn, path, entry, peer, group, protocol, local, exit_engin
     remote_ports = set(reported_ports) & set(TRIAL_PORTS)
     entry_frp_problem = frp_problem() if "ctunnel" in local else ""
     exit_frp_problem = info.get("frpProblem", "The exit did not report FRP capabilities.")
+    ipv6 = (info.get("entryIpv6"), info.get("rakhshIpv6"))
     with kerov.BenchmarkBoard("LOAD BALANCING · TESTING ROUTES", CASES) as board:
         for index, (engine, carrier, direction) in enumerate(CASES):
             name = f"kb-{group}-{index + 1}"
@@ -875,14 +910,27 @@ def run_trial_matrix(conn, path, entry, peer, group, protocol, local, exit_engin
                 note = " · ".join(f"{side}: {problem}" for side, problem in
                                   (("Entry", entry_frp_problem), ("Exit", exit_frp_problem)) if problem)
                 outcome, metrics, carrier_port = "SKIPPED", None, None
+            elif engine == "rakhsh" and carrier == "shabdiz-gre6" and not all(ipv6):
+                outcome, metrics, carrier_port = "SKIPPED", None, None
+                note = "IPv6 GRE needs global IPv6 on both servers."
+            elif engine == "rakhsh" and carrier in rakhsh.RAW_CARRIERS and (
+                    raw_note := rakhsh.raw_problem(carrier) or info.get("rakhshRawProblem")):
+                outcome, metrics, carrier_port = "SKIPPED", None, None
+                note = str(raw_note)
             else:
                 measurement = trial_protocol(engine, carrier, protocol)
                 outcome, metrics, note, carrier_port = try_carriers(conn, path, index, engine, carrier, direction,
-                                                      name, entry, peer, measurement, board, remote_ports)
+                                                      name, entry, peer, measurement, board, remote_ports,
+                                                      ipv6=ipv6 if carrier == "shabdiz-gre6" else None)
                 if measurement != protocol:
-                    note = "TCP diagnostic; this transport has no supported UDP forward in this group. " + note
-                    if outcome in ("OK", "UNSTABLE"):
-                        outcome = "TCP ONLY"
+                    if measurement == "udp":
+                        note = "UDP-only carrier. " + note
+                        if protocol == "tcp" and outcome in ("OK", "UNSTABLE"):
+                            outcome = "UDP ONLY"
+                    else:
+                        note = "TCP diagnostic; this transport has no supported UDP forward in this group. " + note
+                        if outcome in ("OK", "UNSTABLE"):
+                            outcome = "TCP ONLY"
             board.mark(index, outcome, reason=note, **(metrics or {}))
             scores = dict(metrics or {}, carrierPort=carrier_port if engine != gre.ENGINE else None)
             if metrics:
@@ -925,8 +973,12 @@ def choose_group():
             if not isinstance(reported, list):
                 raise ValueError("Invalid exit core list.")
             exit_engines = {engine for engine in ENGINE_TRANSPORTS if engine in reported}
+            if "rakhsh" in local and "rakhsh" in exit_engines:
+                info["entryIpv6"] = rakhsh.global_ipv6()
             signature_data = dict(version=PROTOCOL_VERSION, protocol=protocol, local=core_revision(local), remote=info.get("revision"),
                                   cases=[list(case) for case in CASES],
+                                  rakhshIpv6=[info.get("entryIpv6"), info.get("rakhshIpv6")],
+                                  rakhshRaw=[rakhsh.raw_problem("icmp") if "rakhsh" in local else None, info.get("rakhshRawProblem")],
                                   frp=[frp_problem() if "ctunnel" in local else None, info.get("frpProblem")])
             results_path = cache_path(entry, peer, protocol)
             cached = cached_results(results_path, signature_data)
@@ -973,11 +1025,18 @@ def choose_group():
                 policy["rotationGB"] = kerov.IntPrompt.ask("Rotate after traffic in GB", default=10)
                 policy["rotationSeconds"] = kerov.IntPrompt.ask("Maximum seconds before rotation (0 = off)", default=0)
             policy = balance.policy_settings(policy)
-            configs = [route_config(row["transport"],f"kb-{group}-{i}",entry,peer,
-                                    None if row["engine"] == gre.ENGINE else next(carrier_ports),
-                                    free_port(used, guarded=True),target,free_port(used, guarded=True),remote_probe,secrets.token_hex(32),
-                                    engine=row["engine"], direction=row["direction"], protocol=protocol)
-                       for i,row in enumerate(selected,1)]
+            configs = []
+            for index, row in enumerate(selected, 1):
+                engine, carrier = row["engine"], row["transport"]
+                datagram = engine == "rakhsh" and carrier in rakhsh.DATAGRAMS
+                configs.append(route_config(
+                    carrier, f"kb-{group}-{index}", entry, peer,
+                    None if engine == gre.ENGINE else next(carrier_ports),
+                    free_port(used, guarded=True), target, free_port(used, guarded=True), remote_probe,
+                    secrets.token_hex(32), engine=engine, direction=row["direction"],
+                    protocol="udp" if datagram else protocol,
+                    ipv6=(info.get("entryIpv6"), info.get("rakhshIpv6")) if carrier == "shabdiz-gre6" else None,
+                    probe_carrier=next(carrier_ports) if datagram else None))
             kerov.workflow_stage("balanceInstall")
             kerov.workflow_note("Installing selected routes on both servers.", [route_label(cfg) for cfg in configs])
             with ExitStack() as pending:
@@ -996,8 +1055,12 @@ def choose_group():
                                routes=[dict(name=cfg["name"], traffic=cfg["ports"][0]["bind"], probe=cfg["ports"][1]["bind"])
                                        for cfg in installed])
 
+                expected_protocols = {cfg["name"]: (("tcp","udp") if cfg["ports"][0]["proto"] == "both"
+                                      else (cfg["ports"][0]["proto"],)) for cfg in installed}
+
                 def qualified(row):
-                    return (protocol == "udp" or row["healthy"]) and (protocol == "tcp" or row["udpHealthy"])
+                    transports = expected_protocols[row["name"]]
+                    return ("tcp" not in transports or row["healthy"]) and ("udp" not in transports or row["udpHealthy"])
 
                 kerov.workflow_stage("balanceVerify")
                 deadline = time.monotonic() + 40
@@ -1027,6 +1090,9 @@ def choose_group():
                     details = " | ".join(f"{route_label(cfg)}: {errors.get(cfg['name'], 'passed')}" for cfg in configs)
                     raise ValueError("Fewer than two routes passed verification. Changes were rolled back. "
                                      "Check the listed carrier ports and run a fresh test. " + details)
+                wanted = {"tcp","udp"} if protocol == "both" else {protocol}
+                if wanted - {kind for member in verified for kind in expected_protocols[member]}:
+                    raise ValueError("Verified group paths do not cover all selected protocols. Changes were rolled back.")
                 if len(verified) != len(configs):
                     kerov.workflow_note("Some selected routes failed.", [
                         f"{route_label(cfg)}: {errors.get(cfg['name'], 'verification failed')}"
@@ -1097,7 +1163,9 @@ def _join(conn, entry, directory):
     peer = conn.getsockname()[0]
     engines = core_inventory()
     problems = {engine:core_problem(engine) for engine in ENGINE_TRANSPORTS if engine not in engines}
+    ipv6 = rakhsh.global_ipv6() if "rakhsh" in engines else ""
     send(conn, action="cores", engines=sorted(engines), revision=core_revision(engines), problems=problems,
+         rakhshIpv6=ipv6, rakhshRawProblem=rakhsh.raw_problem("icmp") if "rakhsh" in engines else "",
          frpProblem=frp_problem() if "ctunnel" in engines else "C-Tunnel core unavailable.")
     available_ports = set()
     while True:
@@ -1149,7 +1217,8 @@ def _join(conn, entry, directory):
             continue
         cfg = route_config(task["carrier"],task["name"],entry,peer,task["carrier_port"],
                            task["bind"],echo,None,None,task["key"],engine=engine,direction=task["direction"],
-                           protocol=task.get("protocol", "tcp"))
+                           protocol=task.get("protocol", "tcp"),
+                           ipv6=(task["ipv6"][0],ipv6) if task["carrier"] == "shabdiz-gre6" else None)
         with ExitStack() as trial:
             try:
                 protocol = task.get("protocol", "tcp")
@@ -1190,12 +1259,15 @@ def _join(conn, entry, directory):
             traffic, probe = raw["ports"]
             cfg = route_config(raw["transport"],raw["name"],entry,peer,raw.get("tunnel_port"),
                                traffic["bind"],target,probe["bind"],echo,raw["psk"],
-                               engine=raw["engine"],direction=raw["direction"], protocol=traffic["proto"])
-            if cfg["engine"] not in engines or (cfg["direction"] == "direct" and "tunnel_port" in cfg and cfg["tunnel_port"] not in available_ports):
+                               engine=raw["engine"],direction=raw["direction"], protocol=traffic["proto"],
+                               ipv6=(raw["iran_ip"], ipv6) if raw["transport"] == "shabdiz-gre6" else None,
+                               probe_carrier=raw.get("rakhsh_probe_carrier"))
+            carrier_ports = [cfg[key] for key in ("tunnel_port", "rakhsh_probe_carrier") if key in cfg]
+            if cfg["engine"] not in engines or (cfg["direction"] == "direct" and set(carrier_ports) - available_ports):
                 raise ValueError("The chosen carrier is unavailable on the exit server.")
             configs.append(cfg)
         ports = [port["bind"] for cfg in configs for port in cfg["ports"]]
-        ports.extend(cfg["tunnel_port"] for cfg in configs if "tunnel_port" in cfg)
+        ports.extend(cfg[key] for cfg in configs for key in ("tunnel_port","rakhsh_probe_carrier") if key in cfg)
         if (len({cfg["name"] for cfg in configs}) != len(configs)
                 or len({(cfg["engine"], cfg["transport"], cfg["direction"]) for cfg in configs}) != len(configs)
                 or len(set(ports)) != len(ports)):

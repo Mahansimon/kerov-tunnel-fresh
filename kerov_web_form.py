@@ -10,6 +10,7 @@ from types import SimpleNamespace
 
 import kerov
 from kerov_web_worker import emit, safe_link, validate_tunnel
+from kerov_rakhsh import RAW_CARRIERS
 
 ENGINES = {
     "reverse": ("brokennode", "dagger", "backhaul", "ctunnel", "rakhsh"),
@@ -105,14 +106,15 @@ class Fields:
     def menu(self, _title, options):
         self.labels = {str(number): name for number, name, *_ in options}
 
-    def mappings_for(self, *, default_443=True, protocols=("tcp", "udp", "both")):
+    def mappings_for(self, *, default_443=True, protocols=("tcp", "udp", "both"), limit=None):
         default_protocol = protocols[-1] if "both" not in protocols else "both"
         self.ports = {"default443": default_443, "protocols": protocols,
-                      "defaultProtocol": default_protocol}
+                      "defaultProtocol": default_protocol, "limit":limit}
         if self.inspect_only:
             return []
-        if not isinstance(self.mappings, list) or len(self.mappings) > 50:
-            raise ValueError("At most 50 port mappings are allowed.")
+        maximum = limit or 50
+        if not isinstance(self.mappings, list) or len(self.mappings) > maximum:
+            raise ValueError(f"At most {maximum} port mappings are allowed.")
         result = []
         for entry in self.mappings:
             if not isinstance(entry, dict) or entry.get("proto") not in protocols:
@@ -141,8 +143,9 @@ def selected(data):
 
 
 def addresses(data, direction, engine, transport, inspect_only):
-    require_foreign = direction == "direct" or engine == "ctunnel"
-    version = 6 if engine == "ctunnel" and transport == "ip6gre" else (4 if engine in ("ctunnel", "rakhsh") else None)
+    require_foreign = direction == "direct" or engine == "ctunnel" or engine == "rakhsh" and transport in RAW_CARRIERS
+    version = 6 if (engine, transport) in (("ctunnel","ip6gre"), ("rakhsh","shabdiz-gre6")) else (
+        4 if engine in ("ctunnel", "rakhsh") else None)
     defaults = ("2001:db8::1", "2001:db8::2") if version == 6 else ("192.0.2.1", "192.0.2.2")
     result = []
     for index, key in enumerate(("iranIp", "foreignIp")):
@@ -194,7 +197,7 @@ def build(data, inspect_only):
         elif engine in kerov.ADDED_ENGINES:
             cfg = kerov.wizard_icmp(name, iran, foreign)
         elif engine == "rakhsh":
-            cfg = kerov.wizard_rakhsh(name, iran, foreign, direction, transport=transport)
+            cfg = kerov.wizard_rakhsh(name, iran, foreign, direction, transport=transport, inspect_only=inspect_only)
         elif engine == "ctunnel":
             cfg = kerov.wizard_ctunnel(name, iran, foreign, direction, transport=transport)
         elif engine == "gretap-ipsec":

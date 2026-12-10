@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Kerov Tunnel v2.4.6 — Multi-Core Tunnel Manager & Smart Benchmark CLI
+Kerov Tunnel v2.4.7 — Multi-Core Tunnel Manager & Smart Benchmark CLI
 Engines:
   [Reverse] BrokenNode (12 transports incl. ip-spoofing)
             DaggerConnect v4.3.1 (13 transports)
@@ -323,7 +323,7 @@ def save_meta(meta: dict):
 
 
 def is_balance_route(tunnel):
-    return re.fullmatch(r"kb-[a-f0-9]{12}-[1-9][0-9]?", tunnel.get("name", "")) is not None
+    return re.fullmatch(r"kb-[a-f0-9]{12}-[1-9][0-9]{0,2}", tunnel.get("name", "")) is not None
 
 
 def _protect_instance_name(name: str):
@@ -433,7 +433,7 @@ def _sample_net_mbps():
 
 
 UI_MAX_W = 112
-KEROV_VERSION = "v2.4.6"
+KEROV_VERSION = "v2.4.7"
 if console.color_system in ("256", "truecolor"):
     ACCENT, DIVIDER = "#ff7861", "#785a50"
     CREAM, MUTED = "#f3eee7", "#b5ada4"
@@ -584,10 +584,10 @@ def pause():
 #  PORT MAPPING HELPER
 # ==============================================================================
 
-def ask_port_mappings(*, default_443=True, protocols=("tcp", "udp", "both")):
+def ask_port_mappings(*, default_443=True, protocols=("tcp", "udp", "both"), limit=None):
     console.print("[bold cyan]Port Mappings[/] [dim](format: 443 or 8443=443; leave empty when done)[/]")
     ports = []
-    while True:
+    while limit is None or len(ports) < limit:
         spec = Prompt.ask("  Port mapping [dim](empty=done)[/]", default="").strip()
         if not spec:
             break
@@ -605,8 +605,9 @@ def ask_port_mappings(*, default_443=True, protocols=("tcp", "udp", "both")):
         except ValueError:
             console.print("  [red]✗ Invalid port number. Use 1-65535.[/]")
     if not ports and default_443:
-        ports.append({"bind": 443, "target": 443, "proto": "both"})
-        console.print("  [yellow]! Defaulted to 443 -> 443 (both)[/]")
+        protocol = "both" if "both" in protocols else protocols[-1]
+        ports.append({"bind": 443, "target": 443, "proto": protocol})
+        console.print(f"  [yellow]! Defaulted to 443 -> 443 ({protocol})[/]")
     return ports
 
 
@@ -1919,14 +1920,34 @@ def iran_sync_link(cfg):
 
 
 
-def wizard_rakhsh(name, iran_ip, foreign_ip, direction, *, transport=None):
-    transport = transport or _select_transport("Rakhsh transport", [name for name, _ in RAKHSH_TRANSPORTS], "tcp")
+def wizard_rakhsh(name, iran_ip, foreign_ip, direction, *, transport=None, inspect_only=False):
+    import kerov_rakhsh as rakhsh
+    transport = transport or _select_transport("Rakhsh transport", [key for key, _ in RAKHSH_TRANSPORTS], "tcp")
+    raw = transport in rakhsh.RAW_CARRIERS
+    datagram = transport in rakhsh.DATAGRAMS
+    if not inspect_only:
+        family = "IPv6" if transport == "shabdiz-gre6" else "IPv4"
+        if transport == "shabdiz-gre6" and not isinstance(ipaddress.ip_address(iran_ip), ipaddress.IPv6Address):
+            iran_ip = Prompt.ask(f"Entry public {family} address")
+        if raw and (not foreign_ip or (transport == "shabdiz-gre6" and ":" not in foreign_ip)):
+            foreign_ip = Prompt.ask(f"Exit public {family} address")
+        rakhsh.peer_ip(iran_ip, transport)
+        if direction == "direct" or raw:
+            rakhsh.peer_ip(foreign_ip, transport)
     tunnel_port = IntPrompt.ask("Tunnel port between servers", default=7443)
-    lanes = IntPrompt.ask("Parallel lanes (1–16)", default=4)
-    resume = Confirm.ask("Resume TCP streams after lane loss?", default=True)
-    return dict(name=name, engine="rakhsh", direction=direction, transport=transport,
-                iran_ip=iran_ip, foreign_ip=foreign_ip, tunnel_port=tunnel_port,
-                lanes=lanes, resume=resume, psk=secrets.token_hex(32), ports=ask_port_mappings())
+    cfg = dict(name=name, engine="rakhsh", direction=direction, transport=transport,
+               iran_ip=iran_ip, foreign_ip=foreign_ip, tunnel_port=tunnel_port, psk=secrets.token_hex(32))
+    if not datagram:
+        cfg["resume"] = Confirm.ask("Resume TCP streams after lane loss?", default=True)
+        if raw:
+            cfg["raw_lanes"] = IntPrompt.ask("Raw lanes (1–8)", default=1)
+            cfg["reliability"] = Prompt.ask("Raw reliability", choices=["quic","kcp"], default="quic")
+        else:
+            cfg["lanes"] = IntPrompt.ask("Parallel lanes (1–16)", default=4)
+    cfg["ports"] = ask_port_mappings(default_443=not datagram,
+                                    protocols=("udp",) if datagram else ("tcp","udp","both"),
+                                    limit=1 if datagram else None)
+    return cfg
 
 
 def _iran_engine_flow(dir_choice: str, name: str, iran_ip: str):
@@ -3205,7 +3226,8 @@ def _quick_deploy_winner(best: dict, iran_ip: str, foreign_ip: str, spoof_opts=N
     _protect_instance_name(name)
     if eng == "rakhsh":
         from kerov_rakhsh import deploy
-        cfg = wizard_rakhsh(name, iran_ip, foreign_ip, best["direction"], transport=tr)
+        addresses = best.get("ipv6") or (iran_ip,foreign_ip)
+        cfg = wizard_rakhsh(name, *addresses, best["direction"], transport=tr)
         link = iran_sync_link(cfg)
         service = deploy(cfg, "iran", link)
         console.print(Text(f"Started {service}", style=OK_C))
@@ -3365,9 +3387,13 @@ def _speed_trial_config(spec, port, key):
     from kerov_balance_auto import TRIAL_PORTS, route_config
     if not isinstance(spec, dict) or spec.get("carrier") not in TRIAL_PORTS:
         raise ValueError("Invalid isolated speed-test carrier port.")
-    return route_config(spec["transport"], f"kb-{key[:12]}-1", spec["iran"], spec["foreign"],
+    from kerov_rakhsh import DATAGRAMS
+    transport, engine = spec["transport"], spec["engine"]
+    ipv6 = (spec["iran"],spec["foreign"]) if (engine,transport) == ("rakhsh","shabdiz-gre6") else None
+    return route_config(transport, f"kb-{key[:12]}-1", spec["iran"], spec["foreign"],
                         spec["carrier"], spec["bind"], port, None, None, key,
-                        engine=spec["engine"], direction=spec["direction"])
+                        engine=engine, direction=spec["direction"], ipv6=ipv6,
+                        protocol="udp" if engine == "rakhsh" and transport in DATAGRAMS else "tcp")
 
 
 def _isolated_speed_trial(tunnel, cfg, port, key):
@@ -3379,9 +3405,13 @@ def _isolated_speed_trial(tunnel, cfg, port, key):
     if carrier is None:
         raise ValueError("No temporary carrier port available in 49200–49263.")
     foreign = cfg.get("foreign_ip") or Prompt.ask("Foreign server public IPv4").strip()
+    if (engine, transport) == ("rakhsh", "shabdiz-gre6"):
+        from kerov_rakhsh import peer_ip
+        iran, foreign = peer_ip(cfg["iran_ip"], transport), peer_ip(foreign, transport)
+    else:
+        iran, foreign = _added_ipv4(cfg["iran_ip"]), _added_ipv4(foreign)
     spec = dict(engine=engine, transport=transport, direction=direction, carrier=carrier,
-                bind=free_port({carrier, port}, guarded=True), iran=_added_ipv4(cfg["iran_ip"]),
-                foreign=_added_ipv4(foreign))
+                bind=free_port({carrier, port}, guarded=True), iran=iran, foreign=foreign)
     _speed_trial_config(spec, port, key)
     return spec
 
@@ -3458,6 +3488,9 @@ def _serve_managed_benchmark(cfg):
         path = _speed_trial_config(trial, port, key)
         if cfg.get("echo_ip") != "127.0.0.1" or cfg.get("echo_iface"):
             raise ValueError("The isolated speed test must use peer loopback.")
+        testing_udp = path["ports"][0]["proto"] == "udp"
+        if (cfg.get("udp") is True) != testing_udp:
+            raise ValueError("The test protocol does not match the isolated carrier.")
         with tempfile.TemporaryDirectory(prefix="kerov-speed-") as directory, temporary_route(path, "foreign", Path(directory)):
             _serve_managed_benchmark({k:v for k,v in cfg.items() if k != "isolated"})
         return
@@ -3471,6 +3504,14 @@ def _serve_managed_benchmark(cfg):
         raise ValueError("The managed benchmark echo endpoint must use loopback or private TUN IPv4.")
     port = _added_port(cfg, "echo_port")
     key = bytes.fromhex(_added_secret(cfg["secret"], 64))
+    if cfg.get("udp") is True:
+        from kerov_balance_auto import udp_trial_echo
+        if str(address) != "127.0.0.1" or cfg.get("echo_iface") or cfg.get("timed"):
+            raise ValueError("The authenticated UDP echo uses peer loopback.")
+        with udp_trial_echo(port, key, allow_finish=True) as stopped:
+            console.print(Text(f"UDP peer echo ready on {address}:{port}. Waiting up to five minutes."))
+            stopped.wait(BENCH_PEER_WAIT)
+        return
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server:
         server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         if cfg.get("echo_iface"):
@@ -3536,7 +3577,7 @@ SYNCHRONIZED_BENCH_CASES = [
 BENCH_SETUP_ERRORS = (OSError, EOFError, ValueError, TypeError, KeyError, RuntimeError, subprocess.CalledProcessError)
 
 
-def _temporary_bench_config(case, iran_ip, foreign_ip, tport, fport, secret):
+def _temporary_bench_config(case, iran_ip, foreign_ip, tport, fport, secret, *, ipv6=None):
     if case not in ADDED_BENCH_CASES and case not in DAGGER_TUN_BENCH_CASES and case not in SYNCHRONIZED_BENCH_CASES:
         raise ValueError("Unsupported temporary test case.")
     engine, transport, direction = case
@@ -3550,7 +3591,11 @@ def _temporary_bench_config(case, iran_ip, foreign_ip, tport, fport, secret):
                tunnel_port=tport)
     probe_side = "iran"
     if engine == "rakhsh":
-        cfg.update(psk=digest.hex(), balance_local=True, ports=[{"bind":fport, "target":fport, "proto":"tcp"}])
+        import kerov_rakhsh as rakhsh
+        if transport == "shabdiz-gre6":
+            cfg["iran_ip"], cfg["foreign_ip"] = (rakhsh.peer_ip((ipv6 or (None,None))[i], transport) for i in (0,1))
+        protocol = "udp" if transport in rakhsh.DATAGRAMS else "tcp"
+        cfg.update(psk=digest.hex(), balance_local=True, ports=[{"bind":fport, "target":fport, "proto":protocol}])
     elif engine in ("brokennode", "backhaul", "paqet"):
         cfg["ports"] = [{"bind": fport, "target": fport, "proto": "tcp"}]
         cfg["token"] = digest.hex()[:32]
@@ -3880,8 +3925,10 @@ def _process_bench_endpoint(cfg, side, fport, key, tmpdir):
             _, contents = _backhaul_config(cfg, side, tls_directory=tmpdir)
             extension = "toml"
         elif engine == "rakhsh":
-            from kerov_rakhsh import config
-            _, _, contents, _ = config(cfg, side, local=True)
+            import kerov_rakhsh as rakhsh
+            if problem := rakhsh.raw_problem(cfg["transport"]):
+                raise RuntimeError(problem)
+            _, _, contents, _ = rakhsh.config(cfg, side, local=True, status_socket=tmpdir / f"{cfg['name']}.sock")
             extension, extra_args = "toml", ["run"]
         else:
             contents = yaml.safe_dump(_paqet_bench_config(cfg, side, fport, cleanup), sort_keys=False)
@@ -3907,8 +3954,13 @@ def _process_bench_endpoint(cfg, side, fport, key, tmpdir):
                 time.sleep(0.15)
             if side == "foreign":
                 address = cfg[f"{side}_tun"] if tun else "127.0.0.1"
-                with _bench_echo_listener(address, fport, key, device=device):
-                    yield log_path
+                if engine == "rakhsh" and cfg["ports"][0]["proto"] == "udp":
+                    from kerov_balance_auto import udp_trial_echo
+                    with udp_trial_echo(fport, key):
+                        yield log_path
+                else:
+                    with _bench_echo_listener(address, fport, key, device=device):
+                        yield log_path
             else:
                 yield log_path
         except (OSError, RuntimeError) as error:
@@ -3928,6 +3980,14 @@ def _process_bench_endpoint(cfg, side, fport, key, tmpdir):
 def _probe_temporary_bench(cfg, side, fport, key, progress, on_echo_error=None):
     address = "127.0.0.1"
     engine = cfg["engine"]
+    if engine == "rakhsh" and cfg["ports"][0]["proto"] == "udp":
+        from kerov_balance_auto import udp_trial
+        result = udp_trial(fport, key)
+        if result:
+            return {**result, "udp":result, "mbps":0, "ul_mbps":0}
+        if on_echo_error:
+            on_echo_error("No authenticated UDP reply.")
+        return None
     if cfg["transport"] == "tun" or engine == "kerov-udp":
         peer = "foreign" if side == "iran" else "iran"
         source, address = cfg[f"{side}_tun"], cfg[f"{peer}_tun"]
@@ -4052,8 +4112,13 @@ def _run_brokennode_direct_bench(conn, transport, iran_ip, foreign_ip, tport, fp
             _read_bench_line(conn, limit=128)
 
 
-def _run_added_bench(conn, case, iran_ip, foreign_ip, tport, fport, secret, tmpdir, board, idx):
-    cfg, probe_side, key = _temporary_bench_config(case, iran_ip, foreign_ip, tport, fport, secret)
+def _run_added_bench(conn, case, iran_ip, foreign_ip, tport, fport, secret, tmpdir, board, idx, *, ipv6=None):
+    import kerov_rakhsh as rakhsh
+    if case[:2] == ("rakhsh","shabdiz-gre6") and (not ipv6 or not all(ipv6)):
+        return None, "SKIPPED", "IPv6 GRE needs global IPv6 on both servers."
+    if case[0] == "rakhsh" and (problem := rakhsh.raw_problem(case[1])):
+        return None, "SKIPPED", problem
+    cfg, probe_side, key = _temporary_bench_config(case, iran_ip, foreign_ip, tport, fport, secret, ipv6=ipv6)
     peer_options = {}
     wireguard = cfg["engine"] == "kerov-udp"
     if wireguard:
@@ -4064,7 +4129,7 @@ def _run_added_bench(conn, case, iran_ip, foreign_ip, tport, fport, secret, tmpd
         except BENCH_SETUP_ERRORS as error:
             return None, "START FAIL", f"Iran: {error}"
     _send_bench_message(conn, {"action": "start-temporary", "case": case, "foreign_ip": foreign_ip,
-                               "tport": tport, "fport": fport, "options": peer_options})
+                               "tport": tport, "fport": fport, "options": peer_options, "ipv6":ipv6})
     with ExitStack() as local:
         ready = _read_bench_message(conn) if wireguard else None
         setup_error = ""
@@ -4109,6 +4174,8 @@ def _run_added_bench(conn, case, iran_ip, foreign_ip, tport, fport, secret, tmpd
                 peer_detail = _read_bench_message(conn).get("detail", "")
                 if isinstance(peer_detail, str) and peer_detail:
                     note += f" · Foreign core: {peer_detail[:180]}"
+            if metrics and metrics.get("udp"):
+                note = "Authenticated UDP echo; RTT, jitter and loss."
             return metrics, _bench_outcome(metrics) if metrics else "NO ECHO", note
         except BENCH_SETUP_ERRORS as error:
             return None, "START FAIL", str(error).splitlines()[0][:240]
@@ -4133,10 +4200,12 @@ def _bench_rate(rate):
 
 
 def _bench_outcome(metrics):
+    if metrics.get("udp") and not metrics["mbps"] and not metrics["ul_mbps"]:
+        return "OK" if metrics["loss"] == 0 else "UNSTABLE"
     return "OK" if metrics["loss"] == 0 and metrics["mbps"] > 0 and metrics["ul_mbps"] > 0 else "UNSTABLE"
 
 
-BENCH_TERMINAL_STATES = {"OK", "UNSTABLE", "NO ECHO", "START FAIL", "SKIPPED", "TCP ONLY"}
+BENCH_TERMINAL_STATES = {"OK", "UNSTABLE", "NO ECHO", "START FAIL", "SKIPPED", "TCP ONLY", "UDP ONLY"}
 
 
 def workflow_stage(stage):
@@ -4255,7 +4324,10 @@ def _render_bench_results(results, title="BENCHMARK RESULTS"):
         grade = "—" if status in ("SKIPPED", "START FAIL") else _grade_badge(row["mbps"], row["rtt"], row["loss"])
         failed = row["loss"] == 100
         down, up = row["mbps"], row.get("ul_mbps", 0)
-        rate = "—" if failed else " / ".join(_bench_rate(value) if value else "Failed" for value in (down, up))
+        udp_only = bool(row.get("udp") and not down and not up)
+        rate = "—" if failed or udp_only else " / ".join(_bench_rate(value) if value else "Failed" for value in (down, up))
+        if udp_only:
+            grade = "—"
         timing = "—" if failed else f"{row['rtt']:.1f} / {row['jitter']:.1f} ms"
         bar = _speed_bar(row["mbps"], max_speed, 8)
         loss = "—" if status in ("SKIPPED", "START FAIL", "NO ECHO") else f"{row['loss']:.0f}%"
@@ -4326,9 +4398,58 @@ def _select_managed_test_tunnel(tunnels):
     return None if selection == "0" else tunnels[int(selection) - 1]
 
 
+def _measure_rakhsh_udp(tunnel, cfg):
+    from kerov_balance import settings
+    from kerov_balance_auto import temporary_route, udp_trial
+    case = ("rakhsh", cfg["transport"], cfg["direction"])
+    group = settings("entry")
+    row = next((item for item in group.get("routes", []) if item["name"] == tunnel["name"]
+                and item.get("probe") and "udp" in item.get("probeProtocols", ())), None)
+    if row:
+        port, key, trial = row["probe"], group["key"], None
+        workflow_note("Authenticated UDP group probe", [f'{tunnel["name"]} · UDP {port}'])
+    else:
+        key = secrets.token_hex(32)
+        port = _added_port({"port":IntPrompt.ask("Unused peer echo UDP port", default=49500)}, "port")
+        trial = _isolated_speed_trial(tunnel, cfg, port, key)
+        link = encode_link("kerov-test", {"kind":"managed","echo_ip":"127.0.0.1","echo_port":port,
+                                        "secret":key,"udp":True,"isolated":trial})
+        print_copyable_link("Rakhsh UDP benchmark", link, "Start the peer responder on the exit server.")
+        if not Confirm.ask("Peer echo ready. Start the measurements?", default=False):
+            return
+    with ExitStack() as cleanup, BenchmarkBoard(f"UDP TEST · {tunnel['name']}", [case]) as board:
+        if trial:
+            directory = Path(cleanup.enter_context(tempfile.TemporaryDirectory(prefix="kerov-speed-")))
+            cleanup.enter_context(temporary_route(_speed_trial_config(trial, port, key), "iran", directory))
+        local_port = trial["bind"] if trial else port
+        secret = bytes.fromhex(key)
+        board.mark(0, "UDP ECHO")
+        try:
+            result = udp_trial(local_port, secret)
+        finally:
+            if trial:
+                with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as client:
+                    client.sendto(hmac.digest(secret, b"kerov/udp-test/done", "sha256"), ("127.0.0.1",local_port))
+        if result:
+            metrics = {**result, "udp":result, "mbps":0, "ul_mbps":0}
+            board.mark(0, _bench_outcome(metrics), **metrics)
+        else:
+            board.mark(0, "NO ECHO")
+            raise ValueError("No authenticated UDP echo. Check the peer responder and the path.")
+    _render_bench_results([dict(engine=case[0], transport=case[1], direction=case[2],
+                                display_status=_bench_outcome(metrics), **metrics,
+                                reason="UDP reachability, loss and latency; no throughput sample.")],
+                          title="MANAGED TUNNEL RESULT")
+
+
 def _measure_managed_tunnel(tunnel, measurement):
     try:
         cfg = _managed_speed_config(tunnel)
+        from kerov_rakhsh import DATAGRAMS
+        if tunnel["engine"] == "rakhsh" and cfg["transport"] in DATAGRAMS:
+            _measure_rakhsh_udp(tunnel, cfg)
+            pause()
+            return
         dagger_tun = None
         transport = tunnel["transport"]
         if tunnel["engine"] == "dagger" and cfg["transport"] == "tun":
@@ -4662,6 +4783,8 @@ def benchmark_menu():
                 or any(case in SYNCHRONIZED_BENCH_CASES for case in bench_cases)):
             test_payload["temporary_matrix"] = True
             test_payload["synchronized_cases"] = True
+        if "rakhsh" in selected_engines:
+            test_payload["rakhsh_matrix"] = True
         if "kerov-udp" in selected_engines:
             test_payload["kerov_udp_matrix"] = True
         if run_ctunnel_bench:
@@ -4748,6 +4871,13 @@ def benchmark_menu():
                 pause()
                 return
             auth_expected += " KW1"
+        if test_payload.get("rakhsh_matrix"):
+            if hmac.compare_digest(auth_line, auth_expected):
+                console.print("[red]Update both servers to the same Kerov version for the complete Rakhsh benchmark.[/]")
+                conn.close()
+                pause()
+                return
+            auth_expected += " RK1"
         if not hmac.compare_digest(auth_line, auth_expected):
             console.print(f"[red]✗ Rejected unauthenticated connection from {addr[0]}.[/]")
             conn.close()
@@ -4755,6 +4885,15 @@ def benchmark_menu():
             return
         conn.settimeout(BENCH_CONTROL_TIMEOUT)
         foreign_ip = addr[0]
+        rakhsh_ipv6 = None
+        if test_payload.get("rakhsh_matrix"):
+            from kerov_rakhsh import global_ipv6
+            try:
+                setup = _read_bench_message(conn)
+                rakhsh_ipv6 = (global_ipv6(), setup.get("rakhsh_ipv6"))
+            except BENCH_SETUP_ERRORS as error:
+                conn.close()
+                raise ValueError(f"Rakhsh benchmark setup failed: {error}") from error
         console.print(f"[bold green]✔ Foreign server connected from {foreign_ip}! Starting {mode_name.upper()} matrix ({len(bench_cases)} tests)...[/]\n")
 
         results = []
@@ -4773,7 +4912,7 @@ def benchmark_menu():
                                 or (eng, tr, direction) in SYNCHRONIZED_BENCH_CASES):
                             metrics, display_status, note = _run_added_bench(
                                 conn, (eng, tr, direction), iran_ip, foreign_ip, tport, fport, secret,
-                                tmpdir, board, idx,
+                                tmpdir, board, idx, ipv6=rakhsh_ipv6 if tr == "shabdiz-gre6" else None,
                             )
                         elif eng == "brokennode" and direction == "direct" and tr.startswith("spoof/"):
                             metrics, display_status, note = _run_brokennode_direct_bench(
@@ -4831,6 +4970,8 @@ def benchmark_menu():
                             score = -9999
                         results.append({"engine": eng, "transport": tr, "direction": direction, **metrics,
                                         "score": score, "display_status": display_status, "reason": note})
+                        if tr == "shabdiz-gre6" and rakhsh_ipv6 and all(rakhsh_ipv6):
+                            results[-1]["ipv6"] = rakhsh_ipv6
 
 
             if run_ctunnel_bench:
@@ -4861,15 +5002,16 @@ def benchmark_menu():
                 "mode": mode_name,
                 "winner": best,
             })
+            performance = (f"Authenticated UDP echo · RTT {best['rtt']:.1f} ms · loss {best['loss']:.0f}%"
+                           if best.get("udp") and not best["mbps"] else
+                           f"↓{best['mbps']:.1f} / ↑{best.get('ul_mbps',0):.1f} Mbps | RTT {best['rtt']:.1f} ms")
             send_telegram_alert(
                 f"<b>Kerov Benchmark Complete</b> ({mode_name})\n"
-                f"Winner: <b>{best['engine'].upper()} / {best['transport']}</b>\n"
-                "Speed: "
-                f"↓{best['mbps']:.1f} / ↑{best.get('ul_mbps',0):.1f} Mbps | RTT: {best['rtt']:.1f} ms"
+                f"Winner: <b>{best['engine'].upper()} / {best['transport']}</b>\n{performance}"
             )
             console.print(_cli_panel(
                 f"[bold green]BENCHMARK WINNER[/] [bold white]{best['engine'].upper()}[/] → [bold cyan]{best['transport']}[/] "
-                f"([yellow]{best['direction'].upper()}[/]) • [bold green]↓{best['mbps']:.1f} / ↑{best.get('ul_mbps',0):.1f} Mbps[/] • [white]{best['rtt']:.1f} ms RTT[/]\n\n"
+                f"([yellow]{best['direction'].upper()}[/]) • {performance}\n\n"
                 "[bold yellow]Press [D] for 1-Click Deploy Winner on this server, or [Enter] to return.[/]",
                 border_style="green", box=box.ROUNDED
             ))
@@ -4930,7 +5072,12 @@ def benchmark_menu():
                     auth_line += " MX1"
                 if cfg.get("kerov_udp_matrix"):
                     auth_line += " KW1"
+                if cfg.get("rakhsh_matrix"):
+                    auth_line += " RK1"
                 s.sendall((auth_line + "\n").encode())
+                if cfg.get("rakhsh_matrix"):
+                    from kerov_rakhsh import global_ipv6
+                    _send_bench_message(s, {"rakhsh_ipv6":global_ipv6()})
                 s.settimeout(BENCH_CONTROL_TIMEOUT)
                 s.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
                 console.print("[bold green]✔ Connected! Running synchronized tests (watch results on Iran)...[/]")
@@ -4948,7 +5095,8 @@ def benchmark_menu():
                         try:
                             case, fport = tuple(msg["case"]), int(msg["fport"])
                             config, probe_side, case_key = _temporary_bench_config(
-                                case, iran_ip, msg["foreign_ip"], msg["tport"], fport, secret
+                                case, iran_ip, msg["foreign_ip"], msg["tport"], fport, secret,
+                                ipv6=msg.get("ipv6")
                             )
                             ready = {"ready": True}
                             if config["engine"] == "kerov-udp":
@@ -5652,6 +5800,17 @@ def _cleanup_tunnel(t: dict):
     eng = t.get("engine")
     if t.get("config"):
         Path(t["config"]).unlink(missing_ok=True)
+        if eng == "rakhsh":
+            from kerov_rakhsh import probe_file, runtime_path
+            probe_file(t["config"]).unlink(missing_ok=True)
+            runtime = runtime_path(name)
+            for index in (0, 1):
+                (runtime / f"{index}.sock").unlink(missing_ok=True)
+            if runtime.is_dir():
+                try:
+                    runtime.rmdir()
+                except OSError:
+                    pass
     if eng == "paqet" and t.get("role") == "server" and not is_balance_route(t):
         try:
             port = int(str(t.get("endpoint", "")).rsplit(":", 1)[1])

@@ -325,6 +325,10 @@ def prepare_member(cfg):
         raise ValueError("The group has no identifiable destination forward.")
     protocols = set(entry.get("protocols", ["tcp"]))
     engine, method = cfg["engine"], cfg["transport"]
+    from kerov_rakhsh import DATAGRAMS
+    datagram = engine == "rakhsh" and method in DATAGRAMS
+    if datagram:
+        protocols &= {"udp"}
     if engine == "backhaul":
         if method != "tcp":
             protocols.discard("udp")
@@ -337,6 +341,10 @@ def prepare_member(cfg):
     cfg["ports"] = [dict(bind=public, target=port(targets[label]), proto=protocol)
                     for label in ("traffic", "probe") if targets.get(label)]
     kerov.allocate_local_tunnel_ports(cfg, remap=True, reserved_ports=(public,))
+    if datagram and len(cfg["ports"]) > 1:
+        from kerov_balance_auto import free_port
+        used = {public, cfg["tunnel_port"], *(port["bind"] for port in cfg["ports"])}
+        cfg["rakhsh_probe_carrier"] = free_port(used, guarded=True)
     cfg["group_member"] = True
     return {"public":public, "traffic":cfg["ports"][0]["bind"], "target":targets["traffic"],
             "probe":cfg["ports"][1]["bind"] if len(cfg["ports"]) > 1 else None}

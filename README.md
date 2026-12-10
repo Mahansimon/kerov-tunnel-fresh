@@ -1,4 +1,4 @@
-# Kerov Tunnel v2.4.6
+# Kerov Tunnel v2.4.7
 
 Multi-core tunnel manager & smart benchmark CLI for Ubuntu 22.04+ (amd64 / arm64).
 
@@ -16,23 +16,10 @@ Multi-core tunnel manager & smart benchmark CLI for Ubuntu 22.04+ (amd64 / arm64
 - ICMP Tunnel — IPv4 ICMP with a local SOCKS5 listener (amd64, separate core)
 - C-Tunnel — native direct transports
 
-## Install
-Online:
-```bash
-curl -fsSL https://raw.githubusercontent.com/Mahansimon/kerov-tunnel-fresh/main/setup-kerov.sh | sudo bash
-```
-
-Offline (Iran server without GitHub access):
-```bash
-# On the foreign server (creates ./kerov-tunnel-full-offline.zip in the current directory)
-curl -fsSL https://raw.githubusercontent.com/Mahansimon/kerov-tunnel-fresh/main/setup-kerov.sh | sudo bash -s -- --offline
-# Copy kerov-tunnel-full-offline.zip to the Iran server, then:
-unzip kerov-tunnel-full-offline.zip && cd kerov-tunnel && sudo bash kerov-install.sh
-```
-
 ## Web panel appearance
 
-The panel uses a charcoal and orange interface inspired by the Kerov.
+The panel uses a charcoal and orange interface inspired by the
+[MIT-licensed NeoTunnel panel](https://github.com/neoauroraproject/neotunnel).
 Vazirmatn and Unbounded are bundled for offline use. The top bar switches the
 language, light or dark theme, and live monitoring. The overview shows measured
 interface traffic for the paths displayed. The Statistics page charts up to
@@ -92,12 +79,26 @@ Tunnel** in the CLI or the web wizard, select Direct or Reverse, and apply
 the generated Kerov link to the other server. The link is private because it
 contains the tunnel credentials.
 
-Kerov exposes TCP, TLS, WS, WSS, QUIC, QUIC v2 and KCP for TCP and UDP
-forwarding. Enable **Resume** on both ends to let Rakhsh continue TCP
-streams after losing a lane. UDP, a service restart and a switch to another
-Kerov engine do not preserve existing streams. Rakhsh is available in Smart
-Benchmark, Speed Test and both manual and automatic load balancing. Rakhsh
-forwards used by an automatically created group bind to loopback.
+Kerov exposes all 23 upstream carriers in Direct and Reverse. The seven stream
+carriers and the four raw stream carriers offer TCP and UDP forwarding. The
+12 Shabdiz datagram carriers accept one UDP mapping per native instance. The
+creation wizard restricts those mappings to UDP, and groups use a separate
+native instance for the authenticated Shabdiz health probe.
+
+Enable **Resume** to let Rakhsh continue TCP streams after losing a lane.
+Resume does not migrate UDP flows or connections to another Kerov engine.
+Rakhsh is available in Smart Benchmark, managed tests and both manual and
+automatic load balancing. A UDP-only test reports authenticated echo, loss,
+jitter and latency. A UDP-only carrier participates in the UDP side of a
+mixed group and requires a TCP-capable member for TCP.
+
+Raw carriers require Linux raw socket access and a working path for their
+outer protocol on both hosts. IPv6 GRE requires IPv6 on both sides. Kerov
+discovers global IPv6 for paired tests and reports a clear skip if it is
+missing. L2 TCP and Shabdiz L2 need a routable Ethernet path with neighbor
+discovery. Use those two carriers only on a topology that provides it.
+Upgrade both servers before starting a paired benchmark or creating a new
+automatic balancing group.
 
 The release binary, checksum, upstream license and source archives are
 under `cores/rakhsh/`.
@@ -201,8 +202,8 @@ update the CLI and install the bundled cores without downloading packages or
 restarting existing tunnels.
 
 ```bash
-unzip Kerov-Tunnel-v2.4.6.zip -d kerov-v2.4.6
-cd kerov-v2.4.6/kerov-tunnel
+unzip Kerov-Tunnel-v2.4.7.zip -d kerov-v2.4.7
+cd kerov-v2.4.7/kerov-tunnel
 sudo bash kerov-install.sh --offline
 sudo kerov
 ```
@@ -427,6 +428,20 @@ Ping the peer's private address to check traffic across the tunnel.
 After upgrading from an earlier release, select a **Retired Private IP** entry
 in **Manage Tunnels** and confirm removal. Repeat on each host that has an
 instance. The upgrade itself leaves installed instances in place.
+
+## Install
+Online:
+```bash
+curl -fsSL https://raw.githubusercontent.com/Mahansimon/kerov-tunnel-fresh/main/setup-kerov.sh | sudo bash
+```
+
+Offline (Iran server without GitHub access):
+```bash
+# On the foreign server (creates ./kerov-tunnel-full-offline.zip in the current directory)
+curl -fsSL https://raw.githubusercontent.com/Mahansimon/kerov-tunnel-fresh/main/setup-kerov.sh | sudo bash -s -- --offline
+# Copy kerov-tunnel-full-offline.zip to the Iran server, then:
+unzip kerov-tunnel-full-offline.zip && cd kerov-tunnel && sudo bash kerov-install.sh
+```
 
 ## Usage
 ```bash
