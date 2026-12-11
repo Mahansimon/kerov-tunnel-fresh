@@ -257,10 +257,11 @@ def backup():
         write_private(key_path, secrets.token_hex(32))
     name = datetime.now().strftime("%Y%m%d-%H%M%S") + f"-{time.time_ns() % 1000000:06d}.tar.gz"
     path = directory / name
-    with tarfile.open(path, "w:gz") as archive:
+    with kerov.backup_output(path) as archive:
         for child in kerov.KEROV_ETC.iterdir():
-            if child != STATE and not child.name.startswith("."):
-                archive.add(child, arcname=f"etc/kerov/{child.name}")
+            if child != STATE and child.name!="core-recovery" and not child.name.startswith("."):
+                archive.add(child, arcname=f"etc/kerov/{child.name}",
+                            filter=lambda m: m if m.isfile() or m.isdir() else None)
         for unit in kerov.SYSTEMD_DIR.glob("kerov-*.service"):
             if unit.name != "kerov-web.service" and unit.is_file() and not unit.is_symlink():
                 archive.add(unit, arcname=f"etc/systemd/system/{unit.name}")
@@ -272,7 +273,7 @@ def backup():
 
 def backup_files():
     return sorted((path.name for path in (STATE / "backups").glob("*.tar.gz")
-                   if re.fullmatch(r"[0-9]{8}-[0-9]{6}-[0-9]{6}\.tar\.gz", path.name)), reverse=True)
+                   if path.with_suffix(".sig").is_file() and re.fullmatch(r"[0-9]{8}-[0-9]{6}-[0-9]{6}\.tar\.gz", path.name)), reverse=True)
 
 
 def restore():
@@ -281,21 +282,25 @@ def restore():
         emit("log", text="No panel backups on this server.")
         return
     backup_name = question("Backup archive", choices=backups, default=backups[0])
-    if not Confirm.ask("Restore this backup and reapply its services?", default=False):
-        return
     path = STATE / "backups" / backup_name
-    digest = hmac.digest(bytes.fromhex((STATE / "backup-key").read_text()), path.read_bytes(), "sha256").hex()
+    import io
+    payload = path.read_bytes()
+    digest = hmac.digest(bytes.fromhex((STATE / "backup-key").read_text()), payload, "sha256").hex()
     if not hmac.compare_digest(digest, path.with_suffix(".sig").read_text()):
         raise ValueError("Backup signature mismatch.")
-    with tarfile.open(path, "r:gz") as archive:
-        kerov.restore_backup_files(archive, panel=True)
-    kerov.run_cmd(["systemctl", "daemon-reload"], check=True)
+    with tarfile.open(fileobj=io.BytesIO(payload),mode="r:gz") as archive:
+        restored_names = kerov.restore_backup_files(archive, panel=True, reload_units=True,
+                  review=lambda summary:Confirm.ask(kerov.restore_message(summary),default=False))
+    if restored_names is None:
+        return
     for tunnel in kerov.list_tunnels():
+        if tunnel["name"] not in restored_names:
+            continue
         if tunnel["engine"] == "ctunnel" and tunnel.get("native_name"):
             cfg = json.loads(Path(tunnel["config"]).read_text())
             kerov.deploy_ctunnel(cfg, tunnel["role"], tunnel.get("sync_link", ""), update=True)
         else:
-            kerov.run_cmd(["systemctl", "enable", "--now", tunnel["service"]], check=True)
+            kerov.restart_restored(tunnel["service"])
     emit("log", text="Backup restored and services started.")
 
 

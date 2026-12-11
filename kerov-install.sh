@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-#  Kerov Tunnel v2.4.7 — All-in-One Installer (10 Engines • Offline-First • Ubuntu 22+)
+#  Kerov Tunnel v4.0.0 — All-in-One Installer (10 Engines • Offline-First • Ubuntu 22+)
 # ==============================================================================
 set -euo pipefail
 
@@ -10,7 +10,7 @@ info() { echo -e "${C_C}  [•]${C_N} $*"; }
 warn() { echo -e "${C_Y}  [!]${C_N} $*"; }
 err()  { echo -e "${C_R}  [✗]${C_N} $*" >&2; exit 1; }
 
-[ "$(id -u)" -eq 0 ] || err "Run as root: sudo bash kerov-install.sh"
+[[ "${1:-}" == --check-offline && $# == 1 ]] || [ "$(id -u)" -eq 0 ] || err "Run as root: sudo bash kerov-install.sh"
 
 if [ -r /etc/os-release ]; then
   . /etc/os-release
@@ -25,12 +25,14 @@ KEROV_ETC="/etc/kerov"
 cli_only=false
 ctunnel_core_only=false
 offline=false
+check_only=false
 upgrade=false
 icmp_core=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --cli-only) cli_only=true ;;
     --offline) offline=true ;;
+    --check-offline) offline=true; check_only=true ;;
     --upgrade) upgrade=true; offline=true ;;
     --ctunnel-core-only) ctunnel_core_only=true ; offline=true ;;
     --icmp-core)
@@ -38,13 +40,32 @@ while [ "$#" -gt 0 ]; do
       icmp_core="$2"
       shift
       ;;
-    *) err "Usage: sudo bash kerov-install.sh [--cli-only | --offline | --upgrade | --ctunnel-core-only] [--icmp-core /path/to/ICMPTunnel-linux-amd64]" ;;
+    *) err "Usage: sudo bash kerov-install.sh [--cli-only | --offline | --check-offline | --upgrade | --ctunnel-core-only] [--icmp-core /path/to/ICMPTunnel-linux-amd64]" ;;
   esac
   shift
 done
 if [ -n "$icmp_core" ] && [ ! -f "$icmp_core" ]; then
   err "ICMP core file not found: $icmp_core"
 fi
+
+# Verify local release artifacts before changing services or installed binaries.
+verify_release_assets() {
+  local file digest
+  while read -r digest file; do
+    if [[ -f "$CORES_DIR/$file" ]]; then
+      printf '%s  %s\n' "$digest" "$CORES_DIR/$file" | sha256sum -c --status || err "Invalid release asset: $file"
+    fi
+  done <<'HASHES'
+903b0ee4516ce19935454ab5371c99aa3efbbae7a59d8252afac8f3ee35fe9c6 udp2raw-linux-amd64
+183c8f379d8812de971c22119f225e4aa637329851eec9511e8ea99f7e824aa9 brokennode-linux-amd64
+63100d0c2e168f447c1478b08544dfb145c0c2a6bc84318ed2862c7e4131b25e DaggerConnect
+6931b4cefad948af639ad97984356ce04d4e61c4d2efdd9877eea455ef6514b1 backhaul_premium
+4a330bd6b3a5a1e2f2c397c13d113c4b989a941fe59e1a8c8ebd463e0b81c1ec runtime.tar.gz
+131391c7f060a95d9deab1b6d9e3027f4bed3f6c45f973b6c28e7762157e4c33 paqet-plus-SHA256SUMS
+87b8ae0b27222d950fd2b9f38abf62d53b7d2d539a3d58fbc856e9ca8e5308e0 rakhsh/rakhsh-x86_64-unknown-linux-musl
+HASHES
+}
+verify_release_assets
 
 install_brokennode_core() {
   local source="$CORES_DIR/brokennode-linux-amd64" target=/usr/local/bin/brokennode staging
@@ -109,6 +130,10 @@ install_icmp_core() {
   local release_url="https://github.com/Qteam-official/ICMPTunnel/releases/download/v1.1.0/ICMPTunnel-linux-amd64"
   local release_sha256="4cb34a6d0faf9292d1dc21b01fbeb1e1b176d2d4c728422934b7a1944d772c77"
 
+  if [ -z "$source" ] && [ -f "$CORES_DIR/ICMPTunnel-linux-amd64" ]; then
+    source="$CORES_DIR/ICMPTunnel-linux-amd64"
+    printf '%s  %s\n' "$release_sha256" "$source" | sha256sum -c --status || err "Invalid offline ICMP binary."
+  fi
   if [ -z "$source" ]; then
     if [ -x "$target" ]; then
       ok "ICMP Tunnel core already installed."
@@ -317,6 +342,7 @@ install_rakhsh_core() {
 install_cli() {
   install_rakhsh_core
   install -d "$KEROV_DIR"
+  install_release_file 0644 "$SRC_DIR/kerov_health.py" "$KEROV_DIR/kerov_health.py"
   install_release_file 0755 "$SRC_DIR/kerov.py" "$KEROV_DIR/kerov.py"
   local file
   for file in kerov_web.py kerov_web_worker.py kerov_web_form.py kerov_balance.py kerov_balance_auto.py kerov_balance_gre.py kerov_tailscale.py kerov_rakhsh.py setup-kerov.sh; do
@@ -326,16 +352,35 @@ install_cli() {
   for file in "$SRC_DIR"/web/*; do
     install_release_file 0644 "$file" "$KEROV_DIR/web/${file##*/}"
   done
+  # Licensed fonts are supplied separately by the server owner.
+  for file in Peyda-Regular.woff2 Peyda-Medium.woff2 Peyda-ExtraBold.woff2 YekanBakh-Bold.woff2 TrajanPro-Bold.woff2; do
+    local font="$SRC_DIR/fonts/$file"
+    if [[ -f "$font" && ! -L "$font" ]]; then
+      if python3 - "$font" <<'PYFONT'
+import os,sys,struct
+with open(sys.argv[1],"rb") as f:
+    size=os.fstat(f.fileno()).st_size
+    header=f.read(48)
+    if not (48<size<=16777216 and header[:4]==b"wOF2" and struct.unpack(">I",header[8:12])[0]==size):
+        raise SystemExit(1)
+PYFONT
+      then
+        install_release_file 0644 "$font" "$KEROV_DIR/web/$file"
+      else
+        warn "Invalid WOFF2 file skipped: $file"
+      fi
+    fi
+  done
   ln -sfT "$KEROV_DIR/kerov.py" /usr/local/bin/kerov
   if [ "$upgrade" = false ]; then
-    for file in kerov-web.service kerov-balance-probe.service; do
+    for file in kerov-web.service kerov-watchdog.service kerov-balance-probe.service; do
       if systemctl is-active --quiet "$file"; then
         systemctl restart "$file" || warn "Could not restart $file."
       fi
     done
   fi
   if [ "$upgrade" = false ]; then
-    ok "Kerov Tunnel v2.4.7 installed! Launch anytime with: sudo kerov"
+    ok "Kerov Tunnel v4.0.0 installed! Launch anytime with: sudo kerov"
   fi
 }
 
@@ -345,12 +390,80 @@ if [ "$ctunnel_core_only" = true ]; then
   exit 0
 fi
 
+if [[ "$offline" == true && "$upgrade" == false ]]; then
+  arch=$(kerov_udp2raw_arch) || err "Unsupported CPU."
+  info "Offline checks for $ID $VERSION_ID / $arch"
+  if [[ -f "$SRC_DIR/SHA256SUMS" ]]; then
+    (cd "$SRC_DIR" && sha256sum -c --quiet --strict SHA256SUMS) || err "Release file verification failed. Extract a clean ZIP."
+  else
+    warn "No top-level checksum file. Checking individual assets."
+  fi
+  for file in kerov.py kerov_{health,web,web_form,web_worker,rakhsh,balance,balance_auto,balance_gre,tailscale}.py setup-kerov.sh web/app.js; do
+    [[ -s "$SRC_DIR/$file" ]] || err "Missing release file: $file"
+  done
+  if [[ "$arch" == amd64 ]]; then
+    for file in rakhsh/rakhsh-x86_64-unknown-linux-musl DaggerConnect backhaul_premium brokennode-linux-amd64; do
+      [[ -s "$CORES_DIR/$file" ]] || err "Incomplete amd64 bundle: $file"
+    done
+    if [[ -f "$CORES_DIR/ICMPTunnel-linux-amd64" && -z "$icmp_core" ]]; then
+      printf '%s  %s\n' 4cb34a6d0faf9292d1dc21b01fbeb1e1b176d2d4c728422934b7a1944d772c77 "$CORES_DIR/ICMPTunnel-linux-amd64" | sha256sum -c --status || err "Invalid optional ICMP asset."
+    fi
+    [[ -n "$icmp_core" || -s "$CORES_DIR/ICMPTunnel-linux-amd64" || -x /usr/local/bin/ICMPTunnel || -x /usr/local/lib/kerov/cores/ICMPTunnel ]] || warn "Optional ICMP binary not included."
+  else
+    warn "ARM64 bundle lacks native Rakhsh, Dagger, Backhaul and BrokenNode."
+  fi
+  (cd "$CORES_DIR" && sha256sum --check --status paqet-plus-SHA256SUMS) || err "Paqet release verification failed."
+  (cd "$CORES_DIR/ctunnel" && awk -v arch="$arch" '$2 ~ ("-" arch "$") || $2 ~ /[.](service|sh)$/ {print}' SHA256SUMS | sha256sum --check --status -) || err "C-Tunnel verification failed."
+  for file in "paqet-plus-linux-$arch" "ctunnel/ctunnel-linux-$arch" "ctunnel/ctunnel-engine-linux-$arch"; do
+    [[ -s "$CORES_DIR/$file" ]] || err "Missing $file"
+  done
+  kerov_udp2raw_bundled "$CORES_DIR" "$arch" >/dev/null || warn "No compatible udp2raw in bundle."
+  [[ -d "$SRC_DIR/offline-debs" ]] || warn "Base ZIP only. System packages must already be installed."
+fi
 if [ "$cli_only" = true ] || [ "$offline" = true ]; then
+  if [[ "$offline" == true && "$upgrade" == false && "$cli_only" == false && -d "$SRC_DIR/offline-debs" ]]; then
+    (
+      cd "$SRC_DIR/offline-debs"
+      [[ "$(cat platform)" == "$ID-$VERSION_ID-$(dpkg --print-architecture)" ]] || err "Offline packages require matching OS release and architecture."
+      sha256sum --strict -c --status SHA256SUMS || err "Damaged offline dependency bundle."
+      [[ "$(find . -maxdepth 1 -name '*.deb' | wc -l)" == "$(grep -c '\.deb$' SHA256SUMS)" ]] || err "Unexpected offline package."
+      read -ra packages < packages.txt
+      (( ${#packages[@]} > 0 )) || err "Empty package list."
+      for package in "${packages[@]}"; do
+        [[ "$package" =~ ^[a-z0-9][a-z0-9.+-]*$ ]] || err "Invalid package name."
+      done
+      [[ "$check_only" == false ]] || exit 0
+      tmp=$(mktemp -d)
+      trap 'rm -rf -- "$tmp"' EXIT
+      # Only expose this release's local index. Keep system sources and lists unchanged.
+      ln -s "$PWD" "$tmp/repo"
+      mkdir -p "$tmp/lists/partial"
+      echo "deb [trusted=yes] file:$tmp/repo ./" > "$tmp/local.list"
+      args=(-o Dir::Etc::sourcelist="$tmp/local.list" -o Dir::Etc::sourceparts=- -o Dir::State::lists="$tmp/lists" -o Acquire::Languages=none)
+      apt-get "${args[@]}" update
+      apt-get "${args[@]}" --simulate --no-remove --no-install-recommends install "${packages[@]}" >/dev/null || err "Offline dependency resolution failed."
+      DEBIAN_FRONTEND=noninteractive apt-get "${args[@]}" --no-remove --no-install-recommends install -y "${packages[@]}"
+    )
+  fi
+  if [[ "$check_only" == true && -d "$SRC_DIR/offline-debs" ]]; then
+    ok "Offline archives and platform checked. APT resolution runs during installation."
+    exit 0
+  fi
   for dependency in python3 ip systemctl; do
     command -v "$dependency" >/dev/null 2>&1 || err "Required command not found: $dependency"
   done
-  PYTHONPATH="$KEROV_DIR" python3 -c 'import rich, yaml, psutil' 2>/dev/null ||
-    err "Install the Kerov Python dependencies (rich, PyYAML and psutil) before using --cli-only. See README.md."
+  PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$KEROV_DIR" python3 -c 'import rich, yaml, psutil' 2>/dev/null ||
+    err "Missing Python dependencies. Build the offline ZIP on a matching online server with make-offline-bundle.sh or install python3-rich python3-yaml python3-psutil."
+  python3 -B -c 'import cryptography' 2>/dev/null || warn "Install python3-cryptography to enable encrypted CLI links and password recovery."
+  for tool in openssl ss wg wg-quick iptables ipsec swanctl socat; do
+    command -v "$tool" >/dev/null || warn "Missing dependency: $tool. Related features may be unavailable."
+  done
+  if [[ "$check_only" == true ]]; then
+    ok "Required CLI dependencies checked. Review optional feature warnings. No changes made."
+    exit 0
+  fi
+  install -d -m 0700 "$KEROV_ETC" "$KEROV_ETC"/{brokennode,backhaul,paqet,dagger,gretap,udp,tls,meta,rakhsh}
+  mkdir -p /etc/brokennode /etc/DaggerConnect /opt/paqet-plus /root/backhaul-core
   install_ctunnel_core
   install_brokennode_core
   install_dagger_and_backhaul
@@ -373,7 +486,7 @@ cat <<'EOF'
   ╦╔═╔═╗╦═╗╔═╗╦  ╦  ╔╦╗╦ ╦╔╗╔╔╗╔╔═╗╦
   ╠╩╗║╣ ╠╦╝║ ║╚╗╔╝   ║ ║ ║║║║║║║║╣ ║
   ╩ ╩╚═╝╩╚═╚═╝ ╚╝    ╩ ╚═╝╝╚╝╝╚╝╚═╝╩═╝
-      All-in-One Installer v2.4.7
+      All-in-One Installer v4.0.0
 EOF
 echo -e "${C_N}"
 
@@ -384,12 +497,12 @@ echo "iptables-persistent iptables-persistent/autosave_v6 boolean true" | debcon
 
 apt-get update -qq
 apt-get install -y -qq -o DPkg::Lock::Timeout=300 \
-  python3 python3-pip python3-rich python3-yaml python3-psutil \
+  python3 python3-cryptography python3-pip python3-rich python3-yaml python3-psutil \
   curl wget jq tar gzip unzip ca-certificates openssl iproute2 iputils-ping \
   iptables iptables-persistent libpcap-dev libpcap0.8 \
   strongswan strongswan-pki wireguard-tools socat nano >/dev/null 2>&1 || \
 apt-get install -y -qq -o DPkg::Lock::Timeout=300 \
-  python3 python3-pip curl wget jq tar gzip unzip ca-certificates openssl iproute2 \
+  python3 python3-cryptography python3-pip curl wget jq tar gzip unzip ca-certificates openssl iproute2 \
   iputils-ping iptables libpcap-dev strongswan wireguard-tools socat nano
 if [ ! -f /etc/strongswan.d/charon/vici.conf ]; then
   apt-get install -y -qq -o DPkg::Lock::Timeout=300 strongswan-swanctl >/dev/null 2>&1 ||

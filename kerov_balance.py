@@ -13,6 +13,7 @@ import re
 import secrets
 import socket
 import statistics
+from kerov_health import echo_stats, delay_cost
 import subprocess
 import sys
 import tempfile
@@ -95,7 +96,7 @@ def local_forward_side(meta, cfg):
     role = meta.get("role") or cfg.get("role")
     direction = cfg.get("direction") or meta.get("direction")
     transport = cfg.get("transport") or meta.get("transport")
-    if transport == "spoof":
+    if engine == "brokennode" and transport == "spoof":
         return False
     if engine in ("backhaul", "brokennode", "dagger"):
         return direction in (None, "reverse") and role in ("server", "iran", "entry")
@@ -564,15 +565,13 @@ def preview_config(config, *, sample_speed):
             listeners = udp_listeners() if "udp" in config["protocols"] else set()
             await asyncio.gather(*(route.check(secret) for route in routes),
                                  *(route.check_udp(secret, listeners) for route in routes))
+        tcp = [r for r in routes if not r.draining and r.healthy and
+               (not r.check_destination or r.destination_ready is True)]
+        udp = [r for r in routes if not r.draining and r.udp_healthy]
         if sample_speed:
-            await asyncio.gather(*(route.check(secret, speed=True) for route in routes if route.healthy))
-        eligible = [route for route in routes if route.healthy or route.udp_healthy]
-        preferred = max(eligible, key=Route.score, default=None)
-        ready = []
-        if any(route.healthy and (not route.check_destination or route.destination_ready is True) for route in routes):
-            ready.append("tcp")
-        if any(route.udp_healthy for route in routes):
-            ready.append("udp")
+            await sample_paths(tcp, secret)
+        preferred = max(tcp, key=Route.score, default=None) or max(udp,key=Route.udp_score,default=None)
+        ready = (["tcp"] if tcp else []) + (["udp"] if udp else [])
         return {"routes": [route.report(0, route is preferred) for route in routes],
                 "protocols": config["protocols"], "readyProtocols": ready}
 
@@ -593,7 +592,7 @@ def journal_arguments():
     names.update(settings("probe").get("groupMembers", []))
     units = [*MODES.values(), *member_units(names)]
     return ["journalctl", *(arg for unit in units for arg in ("-u", unit)),
-            "-n", "80", "--no-pager", "-o", "short-iso"]
+            "-n", "500", "--no-pager", "-o", "short-iso"]
 
 
 def restart_group(mode, unit):
@@ -1017,21 +1016,40 @@ async def probe_path(route, key, speed):
     try:
         nonce = await reader.readexactly(16)
         rtt = (time.monotonic() - started) * 1000
-        mode = b"S" if speed else b"D" if route.check_destination else b"P"
+        mode = b"U" if speed == "upload" else b"S" if speed else b"D" if route.check_destination else b"P"
         writer.write(mode + signature(key, nonce + mode))
         await writer.drain()
         before = time.monotonic()
-        payload = await reader.readexactly(SAMPLE if speed else 1 if mode == b"D" else 0)
+        if mode == b"U":
+            writer.write(secrets.token_bytes(SAMPLE))
+            await writer.drain()
+        payload = await reader.readexactly(SAMPLE if mode == b"S" else 1 if mode == b"D" else 0)
         proof = await reader.readexactly(32)
         if not hmac.compare_digest(proof, signature(key, nonce + b"R" + mode + payload)):
             raise OSError("Unverified probe response")
-        mbps = len(payload) * 8 / (1e6 * max(time.monotonic() - before, 0.001)) if speed else None
+        mbps = SAMPLE * 8 / (1e6 * max(time.monotonic() - before, 0.001)) if speed else None
     finally:
         await close(writer)
     if not speed and "tcp" in route.protocols:
         _, service = await connect_forward(route.traffic, "traffic_refused")
         await close(service)
     return rtt, mbps, payload == b"1" if mode == b"D" else None
+
+
+async def sample_paths(routes, key):
+    # Only bandwidth samples are serialized. Health probes keep running independently.
+    for route in routes:
+        if route.healthy and not route.draining:
+            await route.check(key, speed=True)
+
+
+def path_quality(delays, outcomes):
+    if not delays:
+        return 0
+    weights = [0.85**i for i in range(len(outcomes))]
+    reliability = (sum(w*ok for w,ok in zip(weights,reversed(outcomes))) / sum(weights)
+                   if weights else 1)
+    return reliability**3 / (1 + delay_cost(echo_stats(list(delays))) / 50)
 
 
 class Route:
@@ -1046,15 +1064,19 @@ class Route:
         self.udp_healthy = False
         self.udp_reason = "pending"
         self.udp_successes = self.udp_failures = 0
-        self.udp_rtts = deque(maxlen=5)
+        self.udp_rtts = deque(maxlen=20)
         self.udp_results = deque(maxlen=12)
         self.udp_credit = self.udp_active = self.udp_total = 0
         self.udp_risk = 0
         self.udp_up = self.udp_down = 0
         self.draining = bool(config.get("draining", False))
         self.results = deque(maxlen=12)
-        self.rtts = deque(maxlen=5)
-        self.speed = None
+        self.rtts = deque(maxlen=20)
+        self.connecting = 0
+        self.speed_samples = deque(maxlen=3)
+        self.speed = self.up_speed = None
+        self.speed_misses = 0
+        self.tcp_quality = self.udp_quality = 0
         self.checked_speed = 0
         self.successes = self.failures = self.in_use = self.total = self.credit = 0
         self.uploaded = self.downloaded = self.dial_failures = self.dial_streak = 0
@@ -1069,12 +1091,17 @@ class Route:
         before = self.healthy, self.reason
         try:
             rtt, mbps, destination_ready = await asyncio.wait_for(probe_path(self, key, speed), 4)
+            if speed:
+                _, upload, _ = await asyncio.wait_for(probe_path(self, key, "upload"), 4)
         except (OSError, EOFError, asyncio.TimeoutError) as error:
             if speed:
-                self.speed = None
+                self.speed_misses += 1
+                if self.speed_misses >= 2:
+                    self.reset_speed()
                 return
             self.destination_ready = None
             self.results.append(False)
+            self.tcp_quality = path_quality(self.rtts,self.results)
             self.successes = 0
             self.failures += 1
             if isinstance(error, asyncio.TimeoutError):
@@ -1085,17 +1112,23 @@ class Route:
                 self.reason = "incomplete"
             if self.failures >= 2:
                 self.healthy = False
+                self.reset_speed()
                 self.credit = 0
             self.log_change(before, "tcp")
             return
         if speed:
-            self.speed = round(mbps, 2)
+            if not self.healthy:
+                return
+            self.speed_misses = 0
+            self.speed_samples.append((mbps,upload))
+            self.speed, self.up_speed = (round(statistics.median(v),2) for v in zip(*self.speed_samples))
             self.checked_speed = time.time()
             return
         self.results.append(True)
         self.destination_ready = destination_ready
         self.rtts.append(rtt)
-        self.failures = self.dial_streak = 0
+        self.tcp_quality = path_quality(self.rtts,self.results)
+        self.failures = 0
         self.successes += 1
         self.healthy = self.successes >= 2 or self.healthy
         self.reason = ("ready" if self.tailnet_peer or "tcp" in self.probe_protocols else "local_only") if self.healthy else "recovering"
@@ -1121,6 +1154,7 @@ class Route:
             self.udp_failures += 1
             if self.udp_failures >= 2:
                 self.udp_healthy = False
+                self.udp_credit = 0
             self.udp_reason = error.stage if isinstance(error, ForwardRefused) else "udp_timeout"
         else:
             self.udp_results.append(True)
@@ -1130,35 +1164,43 @@ class Route:
                 self.udp_risk = 0
             self.udp_healthy = self.udp_healthy or self.udp_successes >= 2
             self.udp_reason = ("ready" if "udp" in self.probe_protocols else "local_only") if self.udp_healthy else "recovering"
+        self.udp_quality = path_quality(self.udp_rtts,self.udp_results)
         self.log_change(before, "udp")
 
     def record_dial_failure(self):
+        self.results.append(False)
+        self.tcp_quality = path_quality(self.rtts,self.results)
         self.dial_failures += 1
         self.dial_streak += 1
         if self.dial_streak >= 2:
             self.healthy = False
             self.successes = self.credit = 0
             self.reason = "dial"
+            self.reset_speed()
+
+    def reset_speed(self):
+        self.speed_samples.clear()
+        self.speed = self.up_speed = None
 
     def score(self):
         if not self.healthy:
             return 0
-        reliability = sum(self.results) / len(self.results)
-        latency = statistics.median(self.rtts)
-        speed = self.speed or 0
-        return reliability ** 3 * (1 + math.log1p(speed)) / (1 + latency / 50)
+        if not self.tailnet_peer and "tcp" not in self.probe_protocols:
+            return .05 / (1 + self.dial_streak)
+        speed = min(self.speed or 0, self.up_speed or 0)
+        return self.tcp_quality * (1 + math.log1p(speed)/(1+self.speed_misses)) / (1+self.dial_streak)
 
     def udp_score(self):
-        if not self.udp_healthy:
-            return 0
-        if not self.udp_rtts:
-            return 0
-        success = sum(self.udp_results) / len(self.udp_results) if self.udp_results else 1
-        return success ** 3 / (1 + statistics.median(self.udp_rtts) / 50)
+        return self.udp_quality if self.udp_healthy else 0
 
     def report(self, weight, preferred):
         return dict(name=self.name, healthy=self.healthy, destinationReady=self.destination_ready,
-                    active=self.in_use, total=self.total,
+                    active=self.in_use, connecting=self.connecting, total=self.total, uploadSpeed=self.up_speed,
+                    p95=round(echo_stats(list(self.rtts))["p95"],1) if self.rtts else None,
+                    jitter=round(echo_stats(list(self.rtts))["jitter"],1) if self.rtts else None,
+                    samples=len(self.rtts), udpSamples=len(self.udp_rtts),
+                    udpP95=round(echo_stats(list(self.udp_rtts))["p95"],1) if self.udp_rtts else None,
+                    udpSuccess=round(100*sum(self.udp_results)/len(self.udp_results)) if self.udp_rtts else None,
                     latency=round(statistics.median(self.rtts), 1) if self.rtts else None, speed=self.speed,
                     success=round(100 * sum(self.results) / len(self.results)) if self.results else None,
                     draining=self.draining, reason=self.reason, score=round(self.score(), 3),
@@ -1193,6 +1235,7 @@ class Balancer:
         self.udp_rejected = 0
         self.udp_rotation = None
         self.udp_base = 0
+        self.sample_cursor = 0
         self.forced_turn = {"tcp":None, "udp":None}
 
     def apply_controls(self, config):
@@ -1218,7 +1261,7 @@ class Balancer:
         draining = {row["name"] for row in configured if row.get("draining")}
         for route in self.routes:
             if route.draining != (route.name in draining):
-                route.credit = 0
+                route.credit = route.udp_credit = 0
                 route.draining = route.name in draining
         self.select_primary(count=False)
         selection = config.get("rotationSelection", {})
@@ -1322,10 +1365,14 @@ class Balancer:
                 self.udp_challenger_checks = 0
         return self.udp_primary
 
-    def weights(self, candidates):
-        scores = {route: route.score() for route in candidates}
-        top = max(scores.values(), default=1) or 1
-        return {route: max(1, round(4 * score / top)) for route, score in scores.items()}
+    def weights(self, candidates, udp=False):
+        # A small prior avoids oscillation at low load. A busy route stays usable.
+        quality = {r: (r.udp_score() if udp else r.score()) for r in candidates}
+        load = {r: (r.udp_active if udp else r.in_use+r.connecting) for r in candidates}
+        baseline = min(load.values(), default=0) + 4
+        adjusted = {r: (q or .01) * math.sqrt(baseline/(4+load[r])) for r,q in quality.items()}
+        top = max(adjusted.values(),default=1)
+        return {r:max(1,round(32*q/top)) for r,q in adjusted.items()}
 
     def publish(self):
         strategy = self.policy["strategy"]
@@ -1333,13 +1380,14 @@ class Balancer:
         weights = self.weights(candidates) if strategy == "balanced" else {}
         tcp_pending = udp_pending = None
         udp_routes = self.udp_candidates()
+        udp_weights = self.weights(udp_routes, True) if strategy == "balanced" else {}
         if strategy == "rotation":
             tcp_pending = self.rotation_path(candidates)
             udp_pending = self.rotation_path(udp_routes, "udp")
             preferred = self.rotation_route if self.rotation_route in candidates else tcp_pending
             udp_preferred = self.udp_rotation if self.udp_rotation in udp_routes else udp_pending
         else:
-            preferred = self.primary if strategy == "best" else max(weights, key=Route.score, default=None)
+            preferred = self.primary if strategy == "best" else max(weights, key=weights.get, default=None)
             udp_preferred = self.udp_preferred(udp_routes) if udp_routes else None
         preferred = next((r for r in candidates if r.name == self.manual_path), preferred)
         udp_preferred = next((r for r in udp_routes if r.name == self.manual_path), udp_preferred)
@@ -1352,18 +1400,25 @@ class Balancer:
                      udpRotationNext=udp_pending.name if udp_pending and udp_pending is not self.udp_rotation else None,
                      rotationPool=[r.name for r in self.quality_pool(candidates, "tcp")] if strategy == "rotation" else [],
                      udpRotationPool=[r.name for r in self.quality_pool(udp_routes, "udp")] if strategy == "rotation" else [],
-                     routes=[route.report(weights.get(route, 0), route is preferred) for route in self.routes])
+                     routes=[dict(route.report(weights.get(route, 0), route is preferred), udpWeight=udp_weights.get(route,0)) for route in self.routes])
         write_atomic(STATUS, json.dumps(state).encode())
 
     async def check_all(self, speed=False):
-        jobs = [route.check(self.key, speed) for route in self.routes]
-        if not speed and any("udp" in route.protocols for route in self.routes):
+        if speed:
+            routes = self.candidates()
+            if routes:
+                offset = self.sample_cursor % len(routes)
+                self.sample_cursor += 1
+                await sample_paths(routes[offset:]+routes[:offset],self.key)
+            self.publish()
+            return
+        jobs = [route.check(self.key) for route in self.routes]
+        if any("udp" in route.protocols for route in self.routes):
             listeners = udp_listeners()
             jobs.extend(route.check_udp(self.key, listeners) for route in self.routes)
         await asyncio.gather(*jobs)
-        if not speed:
-            self.select_primary(count=True)
-            self.select_udp_primary(self.udp_candidates(), count=True)
+        self.select_primary(count=True)
+        self.select_udp_primary(self.udp_candidates(), count=True)
         self.publish()
 
     def choose(self, tried):
@@ -1416,10 +1471,11 @@ class Balancer:
             self.begin_rotation(preferred, "udp")
         if self.policy["strategy"] != "balanced" or preferred.name == self.manual_path:
             return preferred
-        for route in candidates:
-            route.udp_credit += 2 if route is preferred else 1
+        weights = self.weights(candidates, True)
+        for route, weight in weights.items():
+            route.udp_credit += weight
         selected = max(candidates, key=lambda r: r.udp_credit)
-        selected.udp_credit -= len(candidates) + 1
+        selected.udp_credit -= sum(weights.values())
         return selected
 
     async def accept(self, reader, writer):
@@ -1435,6 +1491,7 @@ class Balancer:
             deadline = time.monotonic() + 4
             while (remaining := deadline - time.monotonic()) > 0 and (route := self.choose(tried)):
                 tried.add(route)
+                route.connecting += 1
                 try:
                     upstream_reader, upstream = await asyncio.wait_for(
                         asyncio.open_connection(LOOPBACK, route.traffic), min(remaining, 1.5))
@@ -1442,6 +1499,8 @@ class Balancer:
                     route.record_dial_failure()
                     self.select_primary(count=False)
                     continue
+                finally:
+                    route.connecting -= 1
                 route.dial_streak = 0
                 route.total += 1
                 route.in_use += 1
@@ -1530,6 +1589,7 @@ class DatagramFlow(asyncio.DatagramProtocol):
         if self.route.udp_risk >= 2:
             before = self.route.udp_healthy, self.route.udp_reason
             self.route.udp_healthy = False
+            self.route.udp_credit = 0
             self.route.udp_successes = 0
             self.route.udp_reason = "traffic_refused"
             self.route.log_change(before, "udp")
@@ -1548,6 +1608,9 @@ class DatagramIngress(asyncio.DatagramProtocol):
 
     def datagram_received(self, data, client):
         flow = self.flows.get(client)
+        if flow is not None and not flow.route.udp_healthy:
+            self.drop(client, flow)
+            flow = None
         if flow is None:
             route = self.balancer.choose_datagram() if len(self.flows) < UDP_LIMIT else None
             if route is None:

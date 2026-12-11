@@ -16,6 +16,7 @@
       <h1>Kerov</h1>
       <label><span data-text="username">Username</span><input id="username" name="username" autocomplete="username" required value="admin" dir="ltr"></label>
       <label><span data-text="password">Password</span><span class="password-wrap"><input id="password" name="password" type="password" dir="ltr" autocomplete="current-password" required maxlength="256"><button type="button" id="reveal-password" class="button ghost reveal" data-act="reveal"></button></span></label>
+      <label class="otp-input"><span data-text="otpLabel"></span><input id="login-code" autocomplete="one-time-code" inputmode="numeric" dir="ltr" maxlength="6" placeholder="000000"></label>
       <p id="login-error" class="error" aria-live="polite"></p>
       <button id="login-submit" type="submit" class="button primary login-submit" data-text="signIn">Sign in</button>
     </form>
@@ -24,7 +25,7 @@
   <div id="panel" class="layout" hidden>
     <div class="workspace">
       <header class="topbar">
-        <a class="brand" href="#" data-page="overview"><span class="brand-mark" aria-hidden="true">⌁</span><strong>Kerov</strong><small>v2.4.7</small></a>
+        <a class="brand" href="#" data-page="overview"><span class="brand-mark" aria-hidden="true">⌁</span><strong>Kerov</strong><small>v4.0.0</small></a>
         <button type="button" id="mobile-nav-toggle" class="button ghost mobile-nav-toggle"
           data-act="mobile-navigation" data-aria="panelNav" aria-controls="panel-nav" aria-expanded="false">
           <span id="mobile-nav-label"></span><span aria-hidden="true">▾</span>
@@ -42,23 +43,30 @@
         </nav>
         <div class="header-controls">
           <span id="live-badge" class="online"><i></i><span>—</span></span>
-          <button type="button" class="button icon-button" data-act="pause" id="live-toggle" data-aria="pauseLive" aria-pressed="false">◉</button>
-          <button type="button" class="button icon-button" data-act="theme" data-aria="theme">☼</button>
-          <button type="button" class="button icon-button" data-act="search" data-aria="jumpSearch" aria-keyshortcuts="Control+K Meta+K">⌕</button>
+          <button type="button" class="button icon-button" data-act="pause" id="live-toggle" data-aria="pauseLive" aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg></button>
+          <button type="button" class="button icon-button" data-act="theme" data-aria="theme"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11Z"/></svg></button>
+          <button type="button" class="button icon-button" data-act="search" data-aria="jumpSearch" aria-keyshortcuts="Control+K Meta+K"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 16l5 5M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0"/></svg></button>
           <button type="button" class="button ghost language" data-act="language"></button>
-          <button type="button" class="button icon-button primary" data-page="create" data-aria="create">+</button>
-          <button type="button" class="button icon-button" data-act="logout" data-aria="logout">↪</button>
+          <button type="button" class="button icon-button primary" data-page="create" data-aria="create"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg></button>
+          <button type="button" class="button icon-button" data-act="logout" data-aria="logout"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4H4v16h6M9 12h12m-5-5 5 5-5 5"/></svg></button>
         </div>
       </header>
       <main id="main">
         <header class="page-header"><div class="page-heading"><div><h1 id="page-title"></h1><p id="page-summary"></p></div></div><button class="button primary" type="button" data-page="create" id="create-button"><span aria-hidden="true">＋</span> <span data-text="create">Create tunnel</span></button></header>
+        <div class="notice-bar"><button class="button ghost" type="button" id="notice-button"><span data-text="notifications"></span> <b id="notice-count"></b></button></div>
+        <div id="access-banner" class="tag" hidden data-text="viewerLabel"></div>
         <section id="overview" class="page">
+          <div id="alerts" hidden class="alert-strip" role="status"></div>
+          <div id="ops" hidden class="card report-panel"></div>
+          <details class="arrange"><summary data-text="arrange"></summary>
+            <div id="order-list"></div><button type="button" class="button ghost" id="order-reset" data-text="restoreOrder"></button>
+          </details>
           <div class="overview-lead">
-            <article class="card flow-card">
+            <article id="tile-flow" class="card flow-card">
               <div class="card-heading"><div><h2 class="display-heading" data-text="flow">Traffic flow</h2><p data-text="flowHint">Live tunnel throughput</p></div><span class="tag" id="flow-count"></span></div>
               <div id="traffic-flow"></div>
             </article>
-            <article class="card node-summary">
+            <article id="tile-node" class="card node-summary">
               <div class="card-heading"><div><h2 data-text="node">Server node</h2><strong id="overview-hostname" dir="ltr">—</strong></div><span id="server-bbr" class="tag"></span></div>
               <div class="server-unit" aria-hidden="true"><div><i></i><i></i><i></i><b></b></div><div><i></i><i></i><i></i><b></b></div><div><i></i><i></i><i></i><b></b></div></div>
               <div class="card-heading"><span id="overview-sample" class="muted"></span><button type="button" class="button ghost" data-page="tools" data-text="tools">Server tools</button></div>
@@ -66,7 +74,7 @@
           </div>
           <div class="overview-grid" id="gauges"></div>
           <div class="dashboard-grid">
-            <article class="card network">
+            <article id="tile-traffic" class="card network">
               <div class="card-heading"><div><h2 data-text="traffic">Network traffic</h2><p id="traffic-range-label" class="muted"></p></div>
                 <div class="chart-ranges" role="group" aria-label="Traffic time range" data-aria="trafficRange">
                   <button class="button ghost range" type="button" data-range="30" aria-pressed="false"></button>
@@ -80,13 +88,13 @@
               </div>
               <canvas id="traffic-chart" role="img" aria-label="Server throughput chart" data-aria="traffic"></canvas>
             </article>
-            <article class="card fleet">
+            <article id="tile-fleet" class="card fleet">
               <div class="card-heading"><div><h2 data-text="fleet">Tunnel health</h2><p data-text="fleetHint">Managed service status</p></div><span class="node-icon" aria-hidden="true">⇄</span></div>
               <div class="fleet-center"><div id="fleet-ring" class="fleet-ring"><canvas id="fleet-canvas" aria-hidden="true"></canvas><strong id="fleet-total">—</strong><small data-text="total">Total</small></div></div>
               <div class="fleet-key"><span><i></i><b data-text="active">Active</b><strong id="fleet-active">—</strong></span><span><i></i><b data-text="other">Other</b><strong id="fleet-other">—</strong></span></div>
               <div id="fleet-tunnels" class="fleet-tunnels"></div>
             </article>
-            <article class="card table-card overview-table-card">
+            <article id="tile-recent" class="card table-card overview-table-card">
               <div class="card-heading"><div><h2 data-text="recent">Managed tunnels</h2><p data-text="recentHint">Service state and interface throughput</p></div><button type="button" class="button ghost" data-page="tunnels" data-text="viewAll">View all</button></div>
               <div id="overview-table"></div>
             </article>
@@ -97,17 +105,32 @@
           <div id="tunnel-stats" class="overview-grid"></div>
           <article class="tunnel-list">
             <div class="tunnel-toolbar">
-              <input id="tunnel-search" class="search" type="search" data-placeholder="search" aria-label="Search tunnels">
-              <select id="status-filter" aria-label="Filter by status"></select>
-              <select id="engine-filter" aria-label="Filter by engine"></select>
+              <input id="tunnel-search" class="search" type="search" data-placeholder="search" data-aria="search">
+              <select id="status-filter" data-aria="filterStatus"></select>
+              <select id="engine-filter" data-aria="filterEngine"></select>
+            </div>
+            <div class="group-tools">
+              <select id="sort-by" data-aria="sortBy"><option value="name" data-text="sortName"></option><option value="rate" data-text="sortTraffic"></option><option value="failed" data-text="sortFailed"></option></select>
+              <button type="button" id="select-visible" class="button ghost" data-text="pickVisible"></button>
+              <span id="pick-count" role="status"></span>
+              <div class="inline-actions" id="batch-actions" hidden>
+                <button class="button ghost" data-batch="start" data-text="start"></button><button class="button ghost" data-batch="restart" data-text="restart"></button><button class="button danger" data-batch="stop" data-text="stop"></button><button id="unpick" class="button ghost" data-text="clearPicked"></button>
+              </div>
+            </div>
+            <div id="batch-result" role="status"></div>
+            <div id="tunnel-pages" class="op-row" hidden>
+              <button class="button ghost" id="tunnel-prev" data-text="pagePrev"></button>
+              <span id="tunnel-page-number" dir="ltr" aria-live="polite"></span>
+              <button class="button ghost" id="tunnel-next" data-text="pageNext"></button>
             </div>
             <div id="tunnels-table"></div>
           </article>
           <section id="tunnelDetail" class="page" hidden><div id="tunnel-detail"></div></section>
         </section>
         <section id="statistics" class="page" hidden>
+          <button class="button ghost" type="button" id="report-pdf" data-text="printPDF"></button>
           <article class="card chart-panel">
-            <div class="card-heading"><div><h2 data-text="traffic">Network traffic</h2><p data-text="statsWindow">Last two minutes of this session</p></div></div>
+            <div class="card-heading"><div><h2 data-text="traffic">Network traffic</h2><p id="stats-description" data-text="statsWindow"></p></div><select id="stats-period" data-aria="trafficRange"><option value="120" data-text="windowLive"></option><option value="3600" data-text="windowHour"></option><option value="21600" data-text="windowSix"></option><option value="86400" data-text="windowDay"></option></select></div>
             <div class="chart-stats"><span class="receive"><span data-text="rx">Download</span><strong id="stats-rx">—</strong><small>Mbps</small></span><span class="transmit"><span data-text="tx">Upload</span><strong id="stats-tx">—</strong><small>Mbps</small></span></div>
             <canvas id="stats-network" role="img" data-aria="traffic"></canvas>
           </article>
@@ -115,6 +138,16 @@
             <article class="card chart-panel"><div class="card-heading"><h2 data-text="cpu">CPU</h2></div><canvas id="stats-cpu" role="img" data-aria="cpu"></canvas></article>
             <article class="card chart-panel"><div class="card-heading"><h2 data-text="ram">Memory</h2></div><canvas id="stats-ram" role="img" data-aria="ram"></canvas></article>
           </div>
+          <article class="card report-panel">
+            <div class="card-heading"><h2 data-text="archiveTitle"></h2>
+            <select id="archive-span" data-aria="archiveTitle"><option value="7" data-text="seven"></option><option value="30" data-text="thirty"></option><option value="365" data-text="yearSpan"></option></select>
+            <button id="archive-csv" class="button ghost" data-text="csvDaily"></button></div>
+            <p id="archive-info" role="status"></p>
+            <canvas id="archive-chart" role="img" data-aria="archiveTitle"></canvas>
+            <div id="archive-details"></div>
+          </article>
+          <article class="card report-panel"><div class="card-heading"><h2 data-text="volumeReport"></h2><button class="button ghost" id="download-report" data-text="exportCSV"></button></div><div id="volume-report"></div></article>
+          <article class="card report-panel"><h2 data-text="changes"></h2><p class="muted" data-text="changesHint"></p><div id="changes"></div></article>
         </section>
         <section id="speed" class="page" hidden>
           <div class="speed-layout">
@@ -146,10 +179,11 @@
         </section>
         <section id="bench" class="page" hidden>
           <div class="tool-grid" id="benchmark-actions"></div>
-          <div id="benchmark-workflow"></div>
-          <article class="card table-card"><div class="card-heading"><div><h2 data-text="history">Benchmark history</h2><p data-text="historyHint">Latest measured results and winning transports</p></div></div><div id="history-table"></div></article>
+          <div id="last-bench" class="pulse"></div><div id="benchmark-workflow"></div>
+          <article class="card table-card"><div class="card-heading"><div><h2 data-text="history">Benchmark history</h2><p data-text="historyHint">Latest measured results and winning transports</p></div></div><div class="group-tools"><input id="history-search" type="search" data-placeholder="searchResults" data-aria="searchResults"><button id="download-history" class="button ghost" data-text="exportCSV"></button></div><div id="history-table"></div></article>
         </section>
         <section id="tools" class="page" hidden>
+          <article class="card report-panel" id="watch-card"><div class="card-heading"><h2 data-text="watchdog"></h2><button id="watch-refresh" class="button ghost" data-text="logRefresh"></button></div><div id="watch-report"></div></article>
           <div class="tool-grid" id="tool-actions"></div>
           <section id="tailscale-card" class="card" hidden>
             <div class="card-heading">
@@ -176,7 +210,7 @@
             </form>
           </section>
         </section>
-        <section id="cores" class="page" hidden><div class="tool-grid" id="core-grid"></div></section>
+        <section id="cores" class="page" hidden><div class="inline-actions"><button type="button" class="button ghost" id="verify-cores" data-text="checkCores"></button><button class="button ghost" id="core-export" data-text="csvInventory"></button></div><p id="core-info" role="status"></p><div class="tool-grid" id="core-grid"></div></section>
         <section id="balance" class="page" hidden>
           <div class="tool-grid balance-auto-tools">
             <article class="card form-card settings-card">
@@ -194,9 +228,9 @@
           <article class="card form-card settings-card">
             <h2 data-text="balGroup">TCP / UDP balancing group</h2>
             <p id="balance-read-error" class="error" role="status"></p>
-            <div id="balance-status"></div>
+            <div class="pulse" id="route-counts"></div><div id="balance-status"></div>
             <button type="button" id="balance-automatic" class="button ghost" data-text="balAutomatic" hidden>Return to automatic selection</button>
-            <details class="balance-logs"><summary data-text="balLogs">Balancing logs</summary><pre id="balance-logs" dir="ltr"></pre></details>
+            <details class="balance-logs"><summary data-text="balLogs">Balancing logs</summary><div id="group-filters"></div><pre id="balance-logs" dir="ltr"></pre></details>
             <details id="balance-running-actions" class="balance-controls" hidden>
               <summary data-text="balRunningActions">Routing policy and group members</summary>
             <h3 id="balance-custom-title" data-text="balCustomize">Customize routing</h3>
@@ -256,13 +290,33 @@
         </section>
 
         <section id="settings" class="page" hidden>
+          <article id="scope-panel" class="card form-card settings-card" hidden><h2 data-text="scopeTitle"></h2><div id="scope-body"></div></article>
+          <article class="card form-card settings-card preferences">
+            <h2 data-text="displayTitle"></h2><p data-text="localDisplay"></p>
+            <div class="prefs-grid">
+              <label class="form-field"><span data-text="accentLabel"></span><select id="pref-accent">
+                <option value="copper" data-text="copper"></option><option value="wine" data-text="wine"></option>
+                <option value="jade" data-text="jade"></option><option value="sky" data-text="sky"></option></select></label>
+              <label class="form-field"><span data-text="fontSize"></span><select id="pref-size"><option value="regular">16 px</option><option value="large">18 px</option><option value="largest">20 px</option></select></label>
+              <label class="form-field"><span data-text="fontFace"></span><select id="pref-face"><option value="vazir">Vazirmatn</option><option value="peyda">Peyda · Local</option><option value="yekan">Yekan Bakh · Local</option><option value="noto">Noto Sans</option><option value="system" data-text="systemFont"></option></select></label>
+              <label class="form-field"><span data-text="pollLabel"></span><select id="pref-poll"><option value="2400">2.4 s</option><option value="5000">5 s</option><option value="10000">10 s</option></select></label>
+            </div>
+            <div class="prefs-grid">
+              <label><input id="pref-flow" type="checkbox"><span data-text="flow"></span></label>
+              <label><input id="pref-recent" type="checkbox"><span data-text="recent"></span></label>
+              <label><input id="pref-resources" type="checkbox"><span data-text="resourcesLabel"></span></label>
+              <label><input id="pref-motion" type="checkbox"><span data-text="motionLabel"></span></label>
+            </div>
+            <button class="button ghost" type="button" id="reset-display" data-text="resetDisplay"></button>
+          </article>
+          <article class="card form-card settings-card access-hint"><h2 data-text="accountTitle"></h2><p data-text="accountHint"></p></article>
           <article class="card form-card settings-card">
             <div class="settings-heading"><span class="node-icon" aria-hidden="true">⌘</span><h2 data-text="changePassword">Change password</h2></div>
             <form id="password-settings">
               <label class="form-field"><span data-text="currentPassword">Current password</span><input name="currentPassword" type="password" dir="ltr" autocomplete="current-password" maxlength="256" required></label>
               <label class="form-field"><span data-text="newPassword">New password</span><input name="newPassword" type="password" dir="ltr" autocomplete="new-password" maxlength="256" required aria-describedby="password-rules"></label>
               <label class="form-field"><span data-text="confirmPassword">Confirm new password</span><input name="confirmation" type="password" dir="ltr" autocomplete="new-password" maxlength="256" required></label>
-              <p id="password-rules" class="muted" data-text="passwordRules">Use 5 to 128 characters. Other sessions will be signed out.</p>
+              <p id="password-rules" class="muted" data-text="passwordRules">Use 12 to 128 characters. Other sessions will be signed out.</p>
               <p id="password-message" role="status" aria-live="polite"></p>
               <button id="save-password" type="submit" class="button primary" data-text="savePassword">Save password</button>
             </form>
@@ -334,7 +388,7 @@
     <div class="modal-head"><h2 id="modal-title"></h2><button type="button" class="button ghost close" data-act="close" aria-label="Close">×</button></div>
     <div id="modal-body" class="modal-body"></div>
   </dialog>
-  <output class="toast" id="toast" hidden aria-live="polite"></output>
+  <section id="print-sheet" aria-hidden="true"></section><output class="toast" id="toast" hidden aria-live="polite"></output>
   <dialog id="balance-probe-edit" class="modal">
     <form id="balance-probe-edit-form" class="wizard-body wizard-stack">
       <h2 data-text="editProbe">Edit exit responder</h2>

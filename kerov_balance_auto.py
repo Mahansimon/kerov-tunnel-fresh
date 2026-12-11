@@ -1,6 +1,7 @@
 """Pair the servers and provision a Kerov balancing group."""
 from contextlib import contextmanager, ExitStack, suppress
 import hashlib
+from kerov_health import echo_stats, delay_cost, combine_runs
 import hmac
 import ipaddress
 import json
@@ -13,6 +14,7 @@ import secrets
 import shutil
 import socket
 import ssl
+import sys
 import struct
 import subprocess
 import threading
@@ -455,7 +457,7 @@ def measure(port, key, *, seconds=25, progress=None, on_error=None):
 
 
 @contextmanager
-def udp_trial_echo(port, key, *, allow_finish=False):
+def udp_trial_echo(port, key, *, allow_finish=False, sample=False):
     # The production health protocol never permits remote shutdown.
     stop = threading.Event()
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
@@ -463,10 +465,17 @@ def udp_trial_echo(port, key, *, allow_finish=False):
         sock.settimeout(0.15)
         responder = balance.DatagramProbe(key)
         responder.connection_made(sock)
+        from kerov_health import sample_response
+        received = set()
         def loop():
             while not stop.is_set():
                 try:
-                    data, peer = sock.recvfrom(128)
+                    data, peer = sock.recvfrom(1001 if sample else 128)
+                    if sample and data.startswith(b"KS1Q"):
+                        reply = sample_response(data,key,received)
+                        if reply:
+                            sock.sendto(reply,peer)
+                        continue
                     if allow_finish and hmac.compare_digest(data, hmac.digest(key, b"kerov/udp-test/done", "sha256")):
                         stop.set()
                     else:
@@ -500,7 +509,6 @@ def udp_echo_sample(sock, key, deadline):
 
 
 def udp_trial(port, key, timeout=8):
-    import statistics
     samples = []
     attempts = 0
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
@@ -521,8 +529,7 @@ def udp_trial(port, key, timeout=8):
             time.sleep(.04)
     if not samples:
         return None
-    return dict(rtt=statistics.median(samples), loss=100 * (1 - len(samples) / attempts),
-                jitter=statistics.pstdev(samples), authenticated=len(samples))
+    return dict(**echo_stats(samples, attempts-len(samples)), authenticated=len(samples))
 
 
 def cache_path(entry, peer, protocol):
@@ -547,6 +554,8 @@ def core_revision(engines):
 def cached_results(path, manifest):
     try:
         data = json.loads(path.read_text())
+        if not 0 <= time.time() - data.get("testedAt", 0) <= 3600:
+            return []
         recorded = data["manifest"]
         if recorded.get("version") == 8 and manifest["version"] == 9:
             recorded["version"] = 9
@@ -629,6 +638,8 @@ def trial_measure(conn, path, index, engine, carrier, direction, name, entry, pe
         return ("OK" if metrics["loss"] == 0 else "UNSTABLE"), metrics, "Authenticated UDP echo; median RTT and loss."
     if protocol == "both" and not metrics.get("udp"):
         return "NO ECHO", metrics, "TCP replied; UDP did not return an authenticated echo."
+    if protocol == "both" and metrics["udp"]["loss"] and kerov._bench_outcome(metrics) == "OK":
+        return "UNSTABLE", metrics, f"UDP echo loss {metrics['udp']['loss']:.1f}%."
     outcome = kerov._bench_outcome(metrics)
     if outcome == "UNSTABLE":
         phases = []
@@ -644,14 +655,15 @@ def trial_measure(conn, path, index, engine, carrier, direction, name, entry, pe
 
 
 def rank(row):
-    if row.get("udp") and not row["mbps"]:
-        return (1 - row["loss"] / 100) ** 3 / (1 + row["rtt"] / 50)
-    speed = min(row["mbps"], row["ul_mbps"])
-    score = (1 - row["loss"] / 100) ** 3 * (1 + math.log1p(speed)) / (1 + (row["rtt"] + row["jitter"]) / 50)
+    def quality(sample):
+        confidence = min(1, sample.get("replies", 12)/12)
+        return confidence * (1 - sample["loss"]/100)**3 / (1 + delay_cost(sample)/50)
     udp = row.get("udp")
-    if udp:
-        score *= (1 - udp["loss"] / 100) ** 3 / (1 + (udp["rtt"] + udp["jitter"]) / 50)
-    return score
+    if udp and not row["mbps"]:
+        return quality(udp)
+    speed = min(row["mbps"], row["ul_mbps"])
+    score = quality(row) * (1 + math.log1p(speed)) / (1 + row.get("spread", 0))
+    return score * quality(udp) if udp else score
 
 
 def remove_route(cfg):
@@ -747,8 +759,11 @@ def result_row(engine, carrier, direction, status, reason="", **metrics):
 def usable_row(row, protocol):
     if row["display_status"] not in ("OK", "UNSTABLE"):
         return False
-    tcp = row["mbps"] > 0 and row["ul_mbps"] > 0
-    udp = (row.get("udp") or {}).get("authenticated", 0) >= 3
+    if row.get("verificationFailed"):
+        return False
+    tcp = row["mbps"] > 0 and row["ul_mbps"] > 0 and row["loss"] <= 20 and row.get("replies",0) >= 8
+    sample = row.get("udp") or {}
+    udp = sample.get("authenticated", 0) >= 8 and type(sample.get("loss")) in (int,float) and 0 <= sample["loss"] <= 20
     udp_only = row["engine"] == "rakhsh" and row["transport"] in rakhsh.DATAGRAMS
     return (protocol == "udp" or tcp or protocol == "both" and udp_only) and (protocol == "tcp" or udp)
 
@@ -762,16 +777,16 @@ def choose_members(rows, protocol="tcp"):
     kerov._print_cli_options("BALANCING · SELECT PATHS", modes)
     mode = kerov.Prompt.ask("Select balancing members", choices=["auto","manual"], default="auto")
     if mode == "auto":
-        picked = replying[:AUTO_PATHS]
-        if protocol == "both" and not any(row["mbps"] > 0 for row in picked):
-            shared = next((row for row in replying if row["mbps"] > 0), None)
-            if shared is None:
-                raise ValueError("No path passed both TCP and UDP. Use the UDP-only group for Shabdiz.")
-            picked[-1] = shared
-        return picked
+        verified = [row for row in replying if row.get("rounds")==3]
+        if len(verified)<2 or protocol=="both" and not any(r["mbps"] for r in verified):
+            kerov.workflow_note("Automatic selection needs more verified paths.",
+                                ["Choose manually from the responding paths or cancel and retest."])
+        else:
+            return verified[:AUTO_PATHS]
+
     choices = [(index, f"{row['engine']} / {row['transport']} · {row['direction']}",
                 ("UDP · " if not row["mbps"] and row.get("udp") else f"↓ {row['mbps']:.1f} ↑ {row['ul_mbps']:.1f} Mbps · ") +
-                f"RTT {row['rtt']:.1f} ms · loss {row['loss']:.0f}%")
+                f"RTT {row['rtt']:.1f} ms · loss {row['loss']:.0f}% · ×{row.get('rounds',1)}")
                for index, row in enumerate(replying)]
     picked = kerov.choose_many("Select responding paths", choices, defaults=range(min(AUTO_PATHS,len(replying))),
                              minimum=2, maximum=min(balance.MAX_ROUTES,len(replying)))
@@ -936,7 +951,44 @@ def run_trial_matrix(conn, path, entry, peer, group, protocol, local, exit_engin
             if metrics:
                 scores["score"] = rank(metrics)
             rows.append(result_row(engine, carrier, direction, outcome, note.strip(), **scores))
-    rows.sort(key=lambda row: (usable_row(row, protocol), row.get("score", -1)), reverse=True)
+        finalists = sorted((i for i,r in enumerate(rows) if usable_row(r,protocol)),
+                           key=lambda i: rows[i]["score"], reverse=True)[:AUTO_PATHS]
+        if protocol == "both" and not any(rows[i]["mbps"] for i in finalists):
+            shared = max((i for i,r in enumerate(rows) if usable_row(r,protocol) and r["mbps"]),
+                         key=lambda i:rows[i]["score"], default=None)
+            if shared is not None:
+                finalists[-1] = shared
+        samples = {i:[rows[i]] for i in finalists}
+        for repeat in (2,3):
+            board.title = f"VERIFY BALANCING PATHS · ROUND {repeat}/3"
+            for i in finalists:
+                row = rows[i]
+                if row.get("verificationFailed"):
+                    continue
+                engine, carrier, direction = CASES[i]
+                port = row["carrierPort"] or TRIAL_PORTS.start
+                board.mark(i,"RETRY",carrierPort=port,round=repeat)
+                try:
+                    bind = free_port({*TRIAL_PORTS,7777}, guarded=True)
+                except (OSError,ValueError):
+                    status, metrics, note = "START FAIL", None, "No local trial port."
+                else:
+                    status, metrics, note = trial_measure(conn,path,i,engine,carrier,direction,
+                        f"kb-{group}-{i+1}",entry,peer,port,bind,secrets.token_hex(32),board,
+                        trial_protocol(engine,carrier,protocol),
+                        ipv6=ipv6 if carrier=="shabdiz-gre6" else None)
+                test = result_row(engine,carrier,direction,status,note,**(metrics or {}))
+                if not usable_row(test,protocol):
+                    row.update(verificationFailed=True, display_status="UNSTABLE", rounds=repeat-1,
+                               reason=f"Verification {repeat}/3 failed: {note or status}",score=-1)
+                else:
+                    samples[i].append(test)
+                    row = rows[i] = combine_runs(samples[i])
+                    row["score"] = rank(row)
+                    if row["loss"] or (row.get("udp") or {}).get("loss"):
+                        row.update(display_status="UNSTABLE",reason="Echo loss during verification.")
+                board.mark(i,row["display_status"],reason=row["reason"])
+    rows.sort(key=lambda row: (usable_row(row, protocol), row.get("rounds")==3, row.get("score", -1)), reverse=True)
     return rows
 
 
@@ -975,7 +1027,7 @@ def choose_group():
             exit_engines = {engine for engine in ENGINE_TRANSPORTS if engine in reported}
             if "rakhsh" in local and "rakhsh" in exit_engines:
                 info["entryIpv6"] = rakhsh.global_ipv6()
-            signature_data = dict(version=PROTOCOL_VERSION, protocol=protocol, local=core_revision(local), remote=info.get("revision"),
+            signature_data = dict(scoring=2, version=PROTOCOL_VERSION, protocol=protocol, local=core_revision(local), remote=info.get("revision"),
                                   cases=[list(case) for case in CASES],
                                   rakhshIpv6=[info.get("entryIpv6"), info.get("rakhshIpv6")],
                                   rakhshRaw=[rakhsh.raw_problem("icmp") if "rakhsh" in local else None, info.get("rakhshRawProblem")],
@@ -985,7 +1037,7 @@ def choose_group():
             have_cache = sum(usable_row(row, protocol) for row in cached) >= 2
             kerov.workflow_stage("testMeasure")
             reuse_results = have_cache and kerov.Prompt.ask(
-                "Route test source", choices=["saved", "retest"], default="saved") == "saved"
+                "Route test source", choices=["saved", "retest"], default="retest") == "saved"
             if reuse_results:
                 rows = cached
                 kerov.workflow_note("Using saved results for this server pair.", ["Each permanent route will be verified before activation."])
@@ -993,7 +1045,7 @@ def choose_group():
                 rows = run_trial_matrix(conn, path, entry, peer, group, protocol, local, exit_engines, info)
                 if sum(usable_row(row, protocol) for row in rows) >= 2:
                     results_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-                    balance.write_atomic(results_path, json.dumps(dict(manifest=signature_data, rows=rows)).encode())
+                    balance.write_atomic(results_path, json.dumps(dict(manifest=signature_data, rows=rows, testedAt=time.time())).encode())
             rows = [{**row, "eligible":usable_row(row, protocol)} for row in rows]
             kerov._render_bench_results(rows, title=f"LOAD BALANCING PATH RANKING · {protocol.upper()}")
             if "ctunnel" in local and "ctunnel" in exit_engines:
