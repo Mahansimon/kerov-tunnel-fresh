@@ -26,9 +26,30 @@ update_project() (
   bash -n "$project/setup-kerov.sh"
   bash -n "$project/udp2raw-bundle.sh"
   python3 -m py_compile "$project"/kerov*.py
+  test -s "$project/kerov_health.py"
 
+  python3 - "$project/kerov.py" /opt/kerov/kerov.py <<'PYVER'
+from pathlib import Path
+import re,sys
+def version(path):
+    match=re.search(r'^KEROV_VERSION = "v([0-9]+\.[0-9]+\.[0-9]+)"', Path(path).read_text(),re.M)
+    if not match:
+        sys.exit("Could not read release version. Update stopped.")
+    return tuple(map(int,match.group(1).split(".")))
+new,old=map(version,sys.argv[1:])
+print("Installed v%s → Candidate v%s" % tuple(".".join(map(str,v)) for v in (old,new)))
+if new<old:
+    sys.exit("Older release refused. Use the matching local recovery package if you intend to roll back.")
+PYVER
+  if [[ -f "$project/SHA256SUMS" ]]; then
+    (cd "$project" && sha256sum --check --strict --quiet SHA256SUMS)
+  fi
+  if [[ -t 0 ]]; then
+    read -r -p "Apply this release and restart active management services? [y/N] " confirm
+    [[ "$confirm" =~ ^[Yy]$ ]] || { echo "Cancelled before installation."; return 0; }
+  fi
   local -a paths=(
-    opt/kerov/{kerov.py,kerov_web.py,kerov_web_worker.py,kerov_web_form.py,kerov_balance.py,kerov_balance_auto.py,kerov_balance_gre.py,kerov_tailscale.py,kerov_rakhsh.py,setup-kerov.sh,web}
+    opt/kerov/{kerov.py,kerov_health.py,kerov_web.py,kerov_web_worker.py,kerov_web_form.py,kerov_balance.py,kerov_balance_auto.py,kerov_balance_gre.py,kerov_tailscale.py,kerov_rakhsh.py,setup-kerov.sh,web}
     usr/local/bin/{kerov,brokennode,DaggerLauncher,backhaul_premium,udp2raw,ctunnel,ctunnel-engine}
     usr/local/lib/{DaggerConnect-offline-v4.3.1,ctunnel/ctunnel-kernel,kerov/cores/ICMPTunnel,kerov/cores/rakhsh}
     opt/paqet-plus/paqet-plus root/backhaul-core/backhaul_premium

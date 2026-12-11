@@ -1,6 +1,7 @@
 """Provision the bundled native Rakhsh core as a Kerov Layer 4 tunnel."""
 import base64
 import fcntl
+import os
 import hmac
 import json
 import ipaddress
@@ -200,7 +201,7 @@ def deploy(cfg, side, link="", *, checked=True):
             raise ValueError("Rakhsh service and probe listeners use the same local port.")
         sockets.update(extra_sockets)
     binary = kerov.core_executable("rakhsh")
-    if not Path(binary).is_file():
+    if not Path(binary).is_file() or not os.access(binary, os.X_OK):
         raise FileNotFoundError("Rakhsh is missing. Install the bundled Linux amd64 core.")
     name = cfg["name"]
     service = f"kerov-rakhsh-{name}"
@@ -211,8 +212,12 @@ def deploy(cfg, side, link="", *, checked=True):
     path.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
     with (path.parent / ".deploy.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        if any(p.is_symlink() for p in (path, metadata, unit, companion_path, runtime)):
+            raise ValueError("Refusing a symbolic link in Rakhsh instance paths.")
         existing = metadata.is_file()
         if existing:
+            if not path.is_file():
+                raise ValueError("Missing existing Rakhsh config. Restore the backup first.")
             meta = json.loads(metadata.read_text())
             if companions or companion_path.exists():
                 raise ValueError("Edit the balancing group before replacing a managed Shabdiz probe.")
@@ -224,6 +229,8 @@ def deploy(cfg, side, link="", *, checked=True):
             raise ValueError("A partial Rakhsh instance with this name already exists.")
         kerov._check_added_listeners(sockets)
         previous = path.read_bytes() if existing else None
+        previous_meta = metadata.read_bytes() if existing else None
+        attempted = False
         from kerov_balance import write_atomic
         try:
             write_atomic(path, contents.encode())
@@ -240,25 +247,34 @@ def deploy(cfg, side, link="", *, checked=True):
                 module = Path(__file__).resolve()
                 args = f'/usr/bin/python3 "{module}" "{binary}" "{path}" "{companion_path}"'
             if existing:
-                kerov.run_cmd(["systemctl", "start", service], check=checked)
+                runtime.mkdir(mode=0o700,exist_ok=True)
+                attempted = True
+                kerov.run_cmd(["systemctl", "start", service], check=True)
             else:
+                attempted = True
                 kerov.write_systemd(service, f"Rakhsh ({role}/{name})", args,
                                     check=checked, exec_type=True,
-                                    service_lines=("UMask=0077", "NoNewPrivileges=yes", "IPAccounting=yes",
+                                    service_lines=(f"RuntimeDirectory={runtime.name}", "RuntimeDirectoryMode=0700", "UMask=0077", "NoNewPrivileges=yes", "IPAccounting=yes",
                                                    "ProtectSystem=full", "ProtectHome=yes", "PrivateTmp=yes"))
             kerov.save_meta(dict(name=name, engine="rakhsh", direction=cfg["direction"], transport=cfg["transport"],
                                  role=side, endpoint=endpoint, service=service, config=str(path),
                                  sync_link=link or kerov.encode_link("kerov", cfg)))
-        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, KeyboardInterrupt):
             if previous is None:
-                kerov.run_cmd(["systemctl", "disable", "--now", service])
+                if attempted:
+                    stopped = kerov.run_cmd(["systemctl", "disable", "--now", service])
+                    if stopped.returncode and not kerov.run_cmd(["systemctl","is-active","--quiet",service]).returncode:
+                        raise RuntimeError("Could not stop Rakhsh. Retained configuration for recovery.")
                 path.unlink(missing_ok=True)
                 companion_path.unlink(missing_ok=True)
                 metadata.unlink(missing_ok=True)
                 unit.unlink(missing_ok=True)
                 kerov.run_cmd(["systemctl", "daemon-reload"])
             else:
+                if attempted:
+                    kerov.run_cmd(["systemctl","stop",service],check=True)
                 write_atomic(path, previous)
+                write_atomic(metadata, previous_meta)
             raise
     return service
 
@@ -275,6 +291,8 @@ def supervise(binary, *files):
     signal.signal(signal.SIGINT, stop)
     try:
         for path in files:
+            if stopping:
+                break
             children.append(subprocess.Popen([binary, "run", "-c", path]))
         while not stopping:
             for child in children:

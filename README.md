@@ -1,6 +1,38 @@
-# Kerov Tunnel v2.4.7
+# Kerov Tunnel v4.0.0
 
 Multi-core tunnel manager & smart benchmark CLI for Ubuntu 22.04+ (amd64 / arm64).
+
+See [راهنمای فارسی و محدودیت‌ها](docs/Release-4.0.0-FA.md) for release notes and the upgrade procedure.
+
+Both hosts should use 4.0.0. The base ZIP includes the existing cores. Run
+`sudo bash make-offline-bundle.sh` on a matching online Ubuntu host to collect dependencies.
+A prepared bundle is specific to the Ubuntu release and architecture. Verify its SHA256 on transfer.
+The CLI and web panel can exchange protected `kerov-sealed://` tunnel links. Use a separate
+channel for the passphrase. Existing plain links and local configuration remain sensitive.
+For the CLI, install `python3-cryptography` for this feature. Menu 09 → 4 upgrades legacy
+password recovery files when read. Reset the password if recovery is unavailable.
+Run `python3 -m unittest discover -s tests -v` with Python 3.10+, rich, PyYAML, psutil,
+cryptography, OpenSSL and Node 20+ for the complete local suite.
+
+## What's new in 4.0.0
+
+Use Settings to limit named users to specific tunnels. The same permissions are
+enforced on the API and event feed. Existing unrestricted accounts keep their
+scope. In CLI 09 → 6 → 6 use a comma-separated list, * for all, or - for none.
+The scope follows the name if it is reused. Global server metrics remain visible.
+Use Statistics to inspect samples, change zoom or print a PDF report. Search
+logs with required keywords and -excluded terms. Core inventory uses SHA-256,
+with version labels only for identified binaries. Use CLI 07 for local repair.
+At choice prompts @ opens the arrow picker and ? displays help. Use +/- during
+Live Monitor. Backup inspection is available in 06 → 2 → 3.
+
+## Maintenance in 4.0.0
+
+Use `bash kerov-install.sh --check-offline` before offline installation. This check does not install packages.
+Use trusted archives only. Restore preflights up to 20,000 entries (32 MiB per file, 128 MiB total)
+and rolls files back on write or daemon reload failure. Service activation occurs afterwards.
+On Linux amd64, run `python3 tests/check_rakhsh.py` and `python3 tests/rakhsh_loopback.py` with
+PYTHONPATH set to the project directory to check the native configs and local TCP transfers.
 
 ## Tunnel Engines
 **Reverse (Iran = Server | Foreign = Client)**
@@ -22,8 +54,12 @@ The panel uses a charcoal and orange interface inspired by the
 [MIT-licensed NeoTunnel panel](https://github.com/neoauroraproject/neotunnel).
 Vazirmatn and Unbounded are bundled for offline use. The top bar switches the
 language, light or dark theme, and live monitoring. The overview shows measured
-interface traffic for the paths displayed. The Statistics page charts up to
-two minutes of samples collected while the panel is open.
+interface traffic for the paths displayed. The Statistics page offers live data, persisted minute averages over 24 hours
+and UTC reports for 7, 30 or 365 days. Daily means use recorded samples only.
+Open Arrange dashboard cards to drag items or use the move buttons.
+The CLI supports /search, A for arrow navigation and H for a saved color theme.
+Menu 09 → 6 → 5 creates or resets an operator with start, stop and restart access
+to the chosen tunnels. Existing read-only accounts retain their permissions.
 
 Create Tunnel opens a wizard over the current page. For an Iran-side
 configuration it separates destination, protocol, security and ports, then
@@ -202,8 +238,8 @@ update the CLI and install the bundled cores without downloading packages or
 restarting existing tunnels.
 
 ```bash
-unzip Kerov-Tunnel-v2.4.7.zip -d kerov-v2.4.7
-cd kerov-v2.4.7/kerov-tunnel
+unzip Kerov-Tunnel-v4.0.0.zip -d kerov-v4.0.0
+cd kerov-v4.0.0/kerov-tunnel
 sudo bash kerov-install.sh --offline
 sudo kerov
 ```
@@ -226,7 +262,7 @@ sudo python3 -m pip install --no-index --find-links ./kerov-wheels \
 sudo bash kerov-install.sh --offline
 ```
 
-The offline option skips OS package installation and network downloads. It
+The offline option installs bundled OS dependencies if offline-debs is present and skips network downloads. It
 installs C-Tunnel and the bundled BrokenNode, DaggerConnect, Backhaul Premium,
 paqet-plus and udp2raw binaries for their supported architectures. paqet-plus v1.0.0-alpha.41 is bundled
 for Linux amd64 and arm64, with per-binary SHA-256 checks during installation and
@@ -310,7 +346,7 @@ failover. Port mappings are served by the Iran endpoint in both directions.
 
 **Smart Benchmark → Iran Server → C-Tunnel Native** runs the native catalog
 on an existing two-server benchmark session. Full Mode appends the native
-suite after the 94 Kerov cases, and Custom Cores accepts `ctunnel`. The
+suite after the 96 Kerov cases, and Custom Cores accepts `ctunnel`. The
 native suite displays its own report and skips methods that lack the required
 path or host support. The upstream automatic suite does not test the IPv6
 underlay of `ip6gre`. Use **Benchmark Managed Tunnel** after creating the
@@ -323,10 +359,27 @@ benchmark. Menu choices are left-aligned in one column. The main menu displays
 a large KerovTunnel wordmark when there is room. Adjust font size in your local
 terminal or SSH client.
 
+## Measurement and scheduling in 4.0.0
+
+Update both ends. Use Retest for new groups. Smart Benchmark checks up to
+three finalists twice more. Auto balancing checks up to five on their original
+trial ports. Each extra TCP run transfers 3 MiB each way. Only paths passing
+three rounds qualify for automatic selection. Other passing paths can be
+chosen manually. Echo loss measures unanswered application probes. RTT is
+the median, jitter is mean absolute consecutive variation, and P95 is the
+worst interpolated 95th percentile among successful rounds. Repeated runs
+use median rates and penalize variation. Trials are short samples.
+
+Balanced mode adjusts weights for active flows and pending TCP dials.
+A failed UDP path can be replaced on the next datagram. Existing TCP sessions
+cannot migrate. Authenticated TCP probes sample 256 KiB each way per path
+every 180 seconds by default. Probes rotate in serial order while health checks
+continue independently. Speed reports use the median of up to three samples.
+
 ## Smart Benchmark display
 
 The terminal board shows the current case and recent results while the test
-runs. **Echo** counts successful replies out of five. **OK** means all echoes
+runs. **Echo** counts successful replies out of up to twelve. **OK** means all echoes
 and both transfers succeeded. **Unstable** flags missing echoes or an incomplete
 transfer.
 The results table includes direction, download, upload, RTT, jitter, echo loss and
@@ -334,7 +387,7 @@ grade, with a stacked layout for narrower terminals.
 
 ## Benchmark before creating a tunnel
 
-Update both servers to v2.3.14. Use **Smart Benchmark → Iran Server → Full Mode**
+Update both servers to v4.0.0. Use **Smart Benchmark → Iran Server → Full Mode**
 for the remaining engine matrix and the native C-Tunnel suite. On Foreign,
 use **Peer Agent** with the generated `kerov-test://` link. ICMP needs its core
 on both hosts and the sysctl described above. For an existing ICMP tunnel,
@@ -351,7 +404,7 @@ For BrokenNode IP-Spoofing, enable the optional cases in **Full Mode** or
 **Direct Only** and **Reverse Only** add their respective direction. Each
 selected carrier (`udp`, `tcp`, `icmp`, or `gre`) gets a separate test in
 each selected direction. Direct probes from Foreign and uses a temporary
-authenticated echo listener on Iran. For Direct, update both ends to v2.3.14.
+authenticated echo listener on Iran. For Direct, update both ends to v4.0.0.
 
 Dagger TUN matrix cases use the core's IPX configuration and dial the peer's
 private address through the temporary TUN interface. This covers TCP, UDP,
@@ -377,7 +430,7 @@ requirements above.
 
 ## Benchmark Kerov-UDP
 
-Update both servers to v2.3.14. The Kerov-UDP row in **Quick Mode**, **Full
+Update both servers to v4.0.0. The Kerov-UDP row in **Quick Mode**, **Full
 Mode**, **Direct Only**, and **Custom Cores** uses temporary kernel WireGuard
 interfaces over udp2raw FakeTCP. The benchmark exchanges temporary public
 keys and measures TCP echo, download and upload through the WireGuard link.
@@ -440,7 +493,7 @@ Offline (Iran server without GitHub access):
 # On the foreign server (creates ./kerov-tunnel-full-offline.zip in the current directory)
 curl -fsSL https://raw.githubusercontent.com/Mahansimon/kerov-tunnel-fresh/main/setup-kerov.sh | sudo bash -s -- --offline
 # Copy kerov-tunnel-full-offline.zip to the Iran server, then:
-unzip kerov-tunnel-full-offline.zip && cd kerov-tunnel && sudo bash kerov-install.sh
+unzip kerov-tunnel-full-offline.zip && cd kerov-tunnel && sudo bash kerov-install.sh --offline
 ```
 
 ## Usage
@@ -473,7 +526,7 @@ Run `sudo kerov`, select **09 Web Panel**, then **1 Install / Start Web Panel**.
 Choose the assigned server interface IP. If the server is behind NAT, enter its
 public IP as the browser address and forward TCP 7777 to the interface IP. The
 installer prints the exact `https://IP:7777` address, the username `admin`, a
-random one-time-displayed password and the SHA-256 fingerprint of the locally
+random administrator password and the SHA-256 fingerprint of the locally
 issued certificate. Verify the fingerprint before trusting the certificate or
 entering the password. The panel does not open the firewall automatically.
 
@@ -541,5 +594,5 @@ Press Ctrl+K or Command+K to search for a panel page or a managed tunnel.
 
 On the server, run `sudo kerov` and choose **09 Web Panel → 4 Show Web Panel
 Password** to retrieve a password set by this release. The recovery copy is
-available only to root and is excluded from Kerov backups. If you have lost a
+encrypted when python3-cryptography is available. Its decryption key is on the same server. Root can recover it. Both files are excluded from Kerov backups. Without cryptography, new recovery copies are disabled. If you have lost a
 password set before this release, choose **5 Reset Web Panel Password** once.

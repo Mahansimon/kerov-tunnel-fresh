@@ -1,5 +1,7 @@
 """HTTPS management panel for Kerov. The CLI installs and controls its systemd unit."""
 import argparse
+import base64
+from collections import deque
 import contextlib
 import fcntl
 import hashlib
@@ -28,6 +30,8 @@ from zlib import error as zlib_error
 import psutil
 
 import kerov
+from kerov_health import link_rates
+import logging
 
 ROOT = Path(__file__).resolve().parent
 STATE = kerov.KEROV_ETC / "web"
@@ -99,6 +103,17 @@ def hash_password(password, salt):
     return hashlib.scrypt(password.encode(), salt=salt, n=2**15, r=8, p=1, maxmem=64 * 1024 * 1024).hex()
 
 
+def recovery_cipher():
+    try:
+        from cryptography.fernet import Fernet
+    except ImportError:
+        raise ValueError("Install python3-cryptography for encrypted password recovery.") from None
+    key = PASSWORD_RECOVERY_DIR / ".key"
+    if not key.exists():
+        write_private(key, Fernet.generate_key().decode())
+    return Fernet(key.read_bytes())
+
+
 def save_panel_password(settings, password, *, previous=None):
     """Commit the hash after its matching root-only recovery copy is ready."""
     with (STATE / ".password.lock").open("a", encoding="utf-8") as lock:
@@ -110,14 +125,20 @@ def save_panel_password(settings, password, *, previous=None):
         PASSWORD_RECOVERY_DIR.mkdir(mode=0o700, exist_ok=True)
         PASSWORD_RECOVERY_DIR.chmod(0o700)
         recovery = PASSWORD_RECOVERY_DIR / settings["salt"]
-        write_private(recovery, password)
+        try:
+            sealed = "v1:" + recovery_cipher().encrypt(password.encode()).decode()
+        except ValueError as error:
+            logging.warning("Recovery disabled: %s", type(error).__name__)
+            sealed = None
+        if sealed:
+            write_private(recovery, sealed)
         try:
             write_private(PASSWORD_PATH, json.dumps(settings))
         except OSError:
             recovery.unlink(missing_ok=True)
             raise
         for stale in PASSWORD_RECOVERY_DIR.glob("[0-9a-f]*"):
-            if stale != recovery and re.fullmatch(r"[0-9a-f]{32}", stale.name):
+            if (not sealed or stale != recovery) and re.fullmatch(r"[0-9a-f]{32}", stale.name):
                 with contextlib.suppress(OSError):
                     stale.unlink(missing_ok=True)
 
@@ -133,7 +154,7 @@ def show_panel_password():
     if not PASSWORD_PATH.is_file():
         raise ValueError("Install the web panel first.")
     with (STATE / ".password.lock").open("a", encoding="utf-8") as lock:
-        fcntl.flock(lock, fcntl.LOCK_SH)
+        fcntl.flock(lock, fcntl.LOCK_EX)
         settings = json.loads(PASSWORD_PATH.read_text())
         salt = settings.get("salt", "")
         if not re.fullmatch(r"[0-9a-f]{32}", salt):
@@ -145,8 +166,17 @@ def show_panel_password():
                 "This password was created before password recovery was available. "
                 "Select 5 to reset it, or change it in the web settings if you still know it."))
             return
+        legacy = not password.startswith("v1:") or len(password) <= 128 and hmac.compare_digest(hash_password(password, bytes.fromhex(salt)), settings["hash"])
+        if not legacy:
+            try:
+                password = recovery_cipher().decrypt(password[3:].encode()).decode()
+            except Exception:
+                raise ValueError("Password recovery unavailable. Use Reset Password.") from None
         if not hmac.compare_digest(hash_password(password, bytes.fromhex(salt)), settings["hash"]):
             raise ValueError("The saved password cannot be verified. Select 5 to reset it.")
+        if legacy:
+            with contextlib.suppress(ValueError):
+                write_private(PASSWORD_RECOVERY_DIR / salt, "v1:" + recovery_cipher().encrypt(password.encode()).decode())
     print_panel_login(settings, password)
 
 
@@ -278,6 +308,145 @@ WantedBy=multi-user.target
     kerov.console.print("Verify the certificate fingerprint on first access. Permit TCP 7777 in your server firewall if required.")
 
 
+def access_policy():
+    try:
+        data = json.loads((STATE/"access.json").read_text())
+    except FileNotFoundError:
+        return {"revision":"initial","viewers":{},"otp":""}
+    if (not isinstance(data,dict) or not isinstance(data.get("viewers"),dict)
+            or not isinstance(data.get("revision"),str) or not isinstance(data.get("otp"),str)
+            or not re.fullmatch(r"(?:[A-Z2-7]{32})?",data["otp"])):
+        raise ValueError("Invalid panel access file.")
+    return data
+
+
+def otp_value(secret, counter):
+    raw = hmac.digest(base64.b32decode(secret),counter.to_bytes(8,"big"),"sha1")
+    offset = raw[-1]&15
+    return f"{(int.from_bytes(raw[offset:offset+4],'big')&0x7fffffff)%1000000:06}"
+
+
+def otp_step(secret, value, now):
+    if not isinstance(value,str) or not re.fullmatch("[0-9]{6}",value):
+        return None
+    step = int(now)//30
+    return next((i for i in (step,step-1,step+1) if i>=0 and hmac.compare_digest(otp_value(secret,i),value)),None)
+
+
+def account_scope(choice,names):
+    if choice=="*":
+        return "*"
+    if choice=="-":
+        return []
+    selected=sorted(set(part.strip() for part in choice.split(",")))
+    if any(not kerov.SAFE_NAME_RE.fullmatch(n) or n not in names for n in selected):
+        raise ValueError("Unknown tunnel. No permissions changed.")
+    return selected
+
+
+def scoped_response(identity,path,payload):
+    scope=identity.get("scope",[])
+    allowed=None if scope=="*" else set(scope) if isinstance(scope,list) else set()
+    def visible(row):
+        return allowed is None or row.get("name") in allowed
+    if path in ("/api/timeline","/api/notices"):
+        return dict(payload,events=[row for row in payload["events"] if visible(row)])
+    keys=("name","engine","transport","status","throughput","traffic")
+    metrics=dict(payload["metrics"])
+    if allowed is not None:
+        metrics.pop("host",None)
+    return dict(metrics=metrics,tunnels=[{k:r[k] for k in keys if k in r}
+                                          for r in payload["tunnels"] if visible(r)])
+
+
+def scope_settings(change=None):
+    policy=access_policy()
+    names=sorted({row["name"] for row in kerov.list_tunnels()})
+    if change is None:
+        return dict(revision=policy["revision"],names=names,users=[
+            dict(name=name,role=user.get("role","viewer"),scope=user.get("scope","*"))
+            for name,user in sorted(policy["viewers"].items())])
+    name=change.get("name")
+    requested=change.get("scope")
+    if not isinstance(name,str) or name not in policy["viewers"]:
+        raise ValueError("Unknown account.")
+    if requested!="*":
+        if not isinstance(requested,list) or any(not isinstance(t,str) or t not in names for t in requested):
+            raise ValueError("Review the tunnel list before saving.")
+        requested=sorted(set(requested))
+    with (STATE/".access.lock").open("a") as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        if policy["revision"]!=change.get("revision") or policy["revision"]!=access_policy()["revision"]:
+            raise APIError(409,"Account permissions changed. Reload settings.")
+        policy["viewers"][name]["scope"]=requested
+        policy["revision"]=secrets.token_hex(16)
+        write_private(STATE/"access.json",json.dumps(policy))
+    return {"ok":True}
+
+
+def access_menu():
+    if not PASSWORD_PATH.is_file():
+        raise ValueError("Set up the panel first.")
+    policy = access_policy()
+    revision = policy["revision"]
+    viewers = policy["viewers"]
+    kerov.console.print(kerov.Text("Accounts: "+(", ".join(n+" ("+viewers[n].get("role","viewer")+")" for n in sorted(viewers)) or "none")))
+    kerov.console.print("Administrator TOTP: "+("ON" if policy["otp"] else "OFF"))
+    kerov._print_cli_options("PANEL ACCESS", (
+        ("1","Add or reset viewer","Overview and statistics only"),
+        ("2","Remove account",""),("3","Set up admin TOTP","Authenticator app"),
+        ("4","Disable admin TOTP","Root recovery"),("5","Add or reset operator","Start, stop or restart permitted tunnels"),("6","Tunnel permissions","Restrict a viewer or operator by tunnel name"),("0","Back","")))
+    action=kerov.Prompt.ask("Action",choices=list("0123456"),default="0")
+    password = None
+    if action=="0":
+        return
+    if action in ("1","2","5","6"):
+        name=kerov.Prompt.ask("Account username").strip()
+        if not re.fullmatch("[a-z][a-z0-9_-]{2,31}",name) or name=="admin":
+            raise ValueError("Use 3–32 lowercase letters, numbers, dashes or underscores, starting with a letter. admin is reserved.")
+        if action=="6" and name not in viewers:
+            raise ValueError("Unknown account.")
+        if action in ("1","5","6"):
+            names=sorted({row["name"] for row in kerov.list_tunnels()})
+            current=viewers[name].get("scope","*") if name in viewers else []
+            kerov.console.print(kerov.Text("Available: "+(", ".join(names) or "none")))
+            choice=kerov.Prompt.ask("Allowed tunnels (comma-separated names, * all incl. future, - none)",
+                       default=current if current=="*" else ",".join(current) or "-").strip()
+            scope=account_scope(choice,names)
+            kerov.console.print(kerov.Text("Access for "+name+": "+("ALL" if scope=="*" else ", ".join(scope) or "NONE")))
+            if action=="6":
+                viewers[name]["scope"]=scope
+        if action in ("1","5"):
+            if name not in viewers and len(viewers)>=32:
+                raise ValueError("Remove an unused account first.")
+            password=secrets.token_urlsafe(20)
+            salt=secrets.token_bytes(16)
+            viewers[name]=dict(scope=scope,role="operator" if action=="5" else "viewer",salt=salt.hex(),hash=hash_password(password,salt))
+        elif action=="2" and viewers.pop(name,None) is None:
+            raise ValueError("Unknown account.")
+    elif action=="3":
+        secret=base64.b32encode(secrets.token_bytes(20)).decode()
+        kerov.console.print(kerov.Text("Add this private key in an authenticator (time based, SHA1, 6 digits, 30 seconds):"))
+        kerov.console.print(kerov.Text(secret))
+        code=kerov.Prompt.ask("Verify six-digit code").strip()
+        if otp_step(secret,code,time.time()) is None:
+            raise ValueError("Verification failed. Settings unchanged. Check both clocks.")
+        policy["otp"]=secret
+    else:
+        policy["otp"]=""
+    if not kerov.Confirm.ask("Save access changes and sign out all browser sessions?",default=False):
+        return
+    with (STATE/".access.lock").open("a") as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        if access_policy()["revision"]!=revision:
+            raise ValueError("Access settings changed. Retry.")
+        policy["revision"]=secrets.token_hex(16)
+        write_private(STATE/"access.json",json.dumps(policy))
+    if password:
+        kerov.console.print(kerov.Text("Account password (shown once): "+password))
+    kerov.console.print("Access changes saved.")
+
+
 def cli_menu():
     while _web_panel_action():
         pass
@@ -290,9 +459,10 @@ def _web_panel_action():
         ("3", "Remove Web Panel Service", ""),
         ("4", "Show Web Panel Password", "Root console only"),
         ("5", "Reset Web Panel Password", "Generate a new password"),
+        ("6", "Users & two-factor login", "Viewers, operators and administrator TOTP"),
         ("0", "Back", ""),
     ))
-    action = kerov.Prompt.ask("Select", choices=["0", "1", "2", "3", "4", "5"], default="0")
+    action = kerov.Prompt.ask("Select", choices=["0", "1", "2", "3", "4", "5","6"], default="0")
     try:
         if action == "1":
             setup()
@@ -306,6 +476,8 @@ def _web_panel_action():
             show_panel_password()
         elif action == "5" and kerov.Confirm.ask("Reset the password and sign out panel sessions?", default=False):
             reset_panel_password()
+        elif action == "6":
+            access_menu()
     except (RuntimeError, OSError, ValueError, subprocess.TimeoutExpired) as error:
         kerov.console.print(kerov.Text(f"Web panel: {kerov.operation_error(error)}", style=kerov.BAD_C))
     if action != "0":
@@ -324,10 +496,7 @@ def finite_json(value):
 
 
 def metadata_history():
-    try:
-        return finite_json(json.loads(kerov.BENCH_HISTORY.read_text()))[:15]
-    except (OSError, ValueError, TypeError):
-        return []
+    return finite_json(kerov.read_history())
 
 
 def peer_address(tunnel):
@@ -416,6 +585,106 @@ class Monitor:
         self.traffic = TrafficLedger(STATE / "tunnel-traffic.json")
         self.tunnel_traffic = kerov.TunnelTraffic()
         self.speed_eligibility = {}
+        self.events = deque(maxlen=80)
+        self.series = deque(maxlen=1440)
+        self.states = {}
+        self.minute_count = 0
+        self.minute_totals = [0.0]*4
+        self.daily = {}
+        self.saved_minute = None
+        self.archive_ok = True
+        self.archive = STATE / "statistics-v3.json"
+        self.restore_stats()
+
+    def restore_stats(self):
+        import math
+        try:
+            payload=json.loads(self.archive.read_text())
+            now=int(time.time())
+            def valid(row):
+                return all(isinstance(row[k],(float,int)) and math.isfinite(row[k]) and row[k]>=0
+                           for k in ("sample","rx","tx","cpu","ram"))
+            samples=[r for r in payload["samples"] if valid(r) and now-86400<r["sample"]<=now]
+            events=[r for r in payload["events"] if isinstance(r["name"],str) and
+                    isinstance(r["status"],str) and 0<=r["at"]<=now]
+            daily={r["sample"]:r for r in payload["daily"] if valid(r) and
+                   isinstance(r["count"],int) and r["count"]>0 and now-400*86400<r["sample"]<=now}
+            if samples:
+                count=int(payload["count"])
+                totals=payload["totals"]
+                if count<1 or len(totals)!=4 or not all(math.isfinite(x) for x in totals):
+                    raise ValueError()
+                self.minute_count,self.minute_totals=count,totals
+            self.daily=daily
+            self.series.extend(samples)
+            self.events.extend(events[:80])
+            if samples and samples[-1]["sample"]>=now-120:
+                for event in self.events:
+                    self.states.setdefault(event["name"],event["status"])
+        except FileNotFoundError:
+            pass
+        except (ValueError,KeyError,TypeError,OSError,OverflowError):
+            self.archive_ok=False
+            logging.warning("Could not restore statistics. Starting a new series.")
+
+    def save_stats(self,force=False):
+        with self.lock:
+            if not self.series:
+                return
+            minute=self.series[-1]["sample"]
+            if not force and minute==self.saved_minute:
+                return
+            payload=json.dumps(dict(samples=list(self.series),events=list(self.events),
+                count=self.minute_count,totals=self.minute_totals,daily=list(self.daily.values())),
+                separators=(",",":"),allow_nan=False)
+        try:
+            write_private(self.archive,payload)
+        except OSError:
+            logging.warning("Statistics archive unavailable")
+            self.archive_ok=False
+        else:
+            self.archive_ok=True
+        self.saved_minute=minute
+
+    def collect(self, metrics, rows):
+        at = int(metrics["sample"])
+        new = {row["name"]:row["status"] for row in rows}
+        for name,status in new.items():
+            previous=self.states.get(name)
+            if previous != status and (previous is not None or status=="failed"):
+                self.events.appendleft(dict(at=at,name=name,before=previous,status=status))
+        for name,previous in self.states.items():
+            if name not in new and previous!="removed":
+                self.events.appendleft(dict(at=at,name=name,before=previous,status="removed"))
+        self.states = new
+        minute=at//60*60
+        if self.series and minute < self.series[-1]["sample"]:
+            return
+        while self.series and self.series[0]["sample"]<=minute-86400:
+            self.series.popleft()
+        day=at//86400*86400
+        if day not in self.daily:
+            self.daily={d:r for d,r in self.daily.items() if d>day-400*86400}
+            self.daily[day]=dict(sample=day,count=0,rx=0.,tx=0.,cpu=0.,ram=0.)
+        bucket=self.daily[day]
+        bucket["count"]+=1
+        if not self.series or self.series[-1]["sample"] != minute:
+            self.series.append({"sample":minute})
+            self.minute_totals=[0.0]*4
+            self.minute_count=0
+        self.minute_count+=1
+        for i,key in enumerate(("rx","tx","cpu","ram")):
+            bucket[key]+=metrics[key]
+            self.minute_totals[i]+=metrics[key]
+            self.series[-1][key]=round(self.minute_totals[i]/self.minute_count,3)
+
+    def timeline(self):
+        with self.lock:
+            daily=[dict(sample=d,count=r["count"],**{k:round(r[k]/r["count"],4)
+                    for k in ("cpu","ram","rx","tx")}) for d,r in sorted(self.daily.items())]
+            return {"samples":[dict(row) for row in self.series],"events":list(self.events),
+                    "daily":daily,"persistent":self.archive_ok}
+
 
     def speed_available(self, tunnel):
         if tunnel["status"] != "active":
@@ -434,6 +703,7 @@ class Monitor:
     def run(self):
         previous = {}
         sampled = time.monotonic()
+        last_error = -60
         while not self.stop.wait(2):
             try:
                 now = time.monotonic()
@@ -441,7 +711,7 @@ class Monitor:
                 rates = {name: kerov.traffic_rate(previous.get(name), values, now - sampled)
                          for name, values in current.items() if name != "lo"}
                 previous, sampled = current, now
-                network = [value for name, value in rates.items() if value and not name.startswith("ct-")]
+                network = link_rates(rates)
                 rx = sum(value[0] for value in network)
                 tx = sum(value[1] for value in network)
                 memory, disk = psutil.virtual_memory(), psutil.disk_usage("/")
@@ -469,18 +739,23 @@ class Monitor:
                                traffic=self.traffic.track(row["name"], source, counters,
                                                           previously_seen, stamp))
                     tunnel_rows.append(row)
-                # Counting every interface can include both the encrypted and inner stream.
-                physical = [value for name, value in rates.items() if value and
-                            Path("/sys/class/net", name, "device").exists()]
-                if physical:
-                    metrics.update(rx=sum(value[0] for value in physical), tx=sum(value[1] for value in physical))
                 with self.lock:
+                    self.collect(metrics,tunnel_rows)
                     self.metrics, self.tunnels = metrics, tunnel_rows
+                self.save_stats()
                 self.traffic.save()
-            except (OSError, RuntimeError, TypeError, KeyError, ValueError):
+            except (OSError, RuntimeError, TypeError, KeyError, ValueError, AttributeError, subprocess.SubprocessError) as error:
+                if time.monotonic()-last_error >= 60:
+                    logging.warning("Panel sampling failed (%s)", type(error).__name__)
+                    last_error = time.monotonic()
                 continue
         with contextlib.suppress(OSError):
+            self.save_stats(force=True)
             self.traffic.save(flush=True)
+
+    def notices(self):
+        with self.lock:
+            return {"events":list(self.events)}
 
     def snapshot(self):
         with self.lock:
@@ -614,6 +889,9 @@ class Panel(ThreadingHTTPServer):
         self.lock = threading.Lock()
         self.operations = threading.Lock()
         self.sessions = {}
+        self.identities = {}
+        self.otp_used = -1
+        self.access_revision = None
         self.jobs = {}
         self.attempts = {}
         self.reconnections = threading.BoundedSemaphore(24)
@@ -640,7 +918,7 @@ class Panel(ThreadingHTTPServer):
         finally:
             self.reconnections.release()
 
-    def verify_password(self, address, password, message, status):
+    def verify_password(self, address, password, message, status, viewer=None):
         now = time.monotonic()
         with self.lock:
             self.attempts = {k: v for k, v in self.attempts.items() if now - v[0] < 60}
@@ -648,7 +926,7 @@ class Panel(ThreadingHTTPServer):
             if count >= 8 or (len(self.attempts) >= 1024 and address not in self.attempts):
                 raise APIError(429, "Too many attempts. Try again in a minute.")
             self.attempts[address] = (began, count + 1)
-            settings = self.settings
+            settings = self.settings if viewer is None else viewer
         if not isinstance(password, str) or len(password) > 128:
             raise APIError(status, message)
         digest = self.password_digest(password, bytes.fromhex(settings["salt"]))
@@ -665,26 +943,41 @@ class Panel(ThreadingHTTPServer):
             self.password_slots.release()
 
     def sign_in(self, address, payload):
-        password = payload.get("password") if payload.get("username") == "admin" else None
-        settings = self.verify_password(address, password, "Invalid username or password.", 401)
+        policy = access_policy()
+        username=payload.get("username")
+        viewer = policy["viewers"].get(username) if isinstance(username,str) else None
+        password = payload.get("password") if username=="admin" or viewer else None
+        error="Invalid credentials or authentication code."
+        settings = self.verify_password(address,password,error,401,viewer)
+        secret = policy["otp"] if username=="admin" else ""
+        step = otp_step(secret,payload.get("otp"),time.time()) if secret else None
         session = secrets.token_urlsafe(32)
         with self.lock:
-            if self.settings is not settings:
-                raise APIError(401, "Invalid username or password.")
+            if (viewer is None and self.settings is not settings) or policy["revision"]!=access_policy()["revision"]:
+                raise APIError(401,error)
+            if policy["revision"] != self.access_revision:
+                self.access_revision=policy["revision"]
+                self.otp_used=-1
+            if secret:
+                if step is None or step<=self.otp_used:
+                    raise APIError(401,error)
+                self.otp_used=step
             now = time.monotonic()
             self.attempts.pop(address, None)
             self.sessions = {k: v for k, v in self.sessions.items() if v > now}
             if len(self.sessions) >= 128:
                 self.sessions.pop(next(iter(self.sessions)))
             self.sessions[session] = now + SESSION_AGE
+            self.identities={key:v for key,v in self.identities.items() if key in self.sessions}
+            self.identities[session]=(username,policy["revision"])
         return session
 
     def change_password(self, address, session, payload):
         current = payload.get("currentPassword")
         new = payload.get("newPassword")
-        if (not isinstance(new, str) or not 5 <= len(new) <= 128 or not new.strip()
+        if (not isinstance(new, str) or not 12 <= len(new) <= 128 or not new.strip()
                 or any(ord(char) < 32 or 127 <= ord(char) < 160 for char in new)):
-            raise APIError(400, "Use a new password between 5 and 128 characters.")
+            raise APIError(400, "Use a new password between 12 and 128 characters.")
         if payload.get("confirmation") != new:
             raise APIError(400, "The new passwords do not match.")
         settings = self.verify_password(address, current, "The current password is incorrect.", 400)
@@ -701,6 +994,7 @@ class Panel(ThreadingHTTPServer):
             save_panel_password(updated, new, previous=settings)
             self.settings = updated
             self.sessions = {token: expires}
+            self.identities = {token:self.identities[session]}
             self.attempts.pop(address, None)
             for job in self.jobs.values():
                 if job.owner == session:
@@ -709,7 +1003,21 @@ class Panel(ThreadingHTTPServer):
 
     def authenticated(self, session):
         with self.lock:
-            return session in self.sessions and self.sessions[session] > time.monotonic()
+            return (session in self.sessions and self.sessions[session] > time.monotonic()
+                    and self.identities[session][1]==access_policy()["revision"])
+
+    def identity(self,session):
+        with self.lock:
+            user=self.identities.get(session,(None,None))[0]
+            if not user or self.sessions.get(session,0)<=time.monotonic():
+                raise APIError(401,"Sign in to continue.")
+            policy=access_policy()
+            if policy["revision"] != self.identities[session][1]:
+                raise APIError(401,"Sign in to continue.")
+            role="admin" if user=="admin" else "viewer"
+            if role=="viewer" and policy["viewers"].get(user,{}).get("role")=="operator":
+                role="operator"
+            return {"username":user,"role":role,"scope":policy["viewers"].get(user,{}).get("scope","*"),"viewer":user!="admin","version":kerov.KEROV_VERSION}
 
     def start_job(self, flow, owner, payload=None, settings=None, tunnel=None):
         with self.operations, self.lock:
@@ -782,7 +1090,7 @@ def tunnel_logs(tunnel):
         name = tunnel["native_name"]
         units = [f"ctunnel@{name}.service", f"ctunnel-engine@{name}.service"]
     args = [arg for unit in units for arg in ("-u", unit)]
-    return command("journalctl", *args, "-n", "80", "--no-pager", "-o", "short-iso")[-30000:]
+    return command("journalctl", *args, "-n", "500", "--no-pager", "-o", "short-iso")[-160000:]
 
 
 def tunnel_config(tunnel):
@@ -1064,13 +1372,15 @@ def apply_tunnel_config(tunnel, side, cfg):
     if engine == "ctunnel":
         return kerov.deploy_ctunnel(cfg, side, link, update=True)
     if engine in {"brokennode", "dagger", "backhaul", "paqet"}:
-        return getattr(kerov, f"deploy_{engine}")(cfg, side, link, checked=True)
+        return getattr(kerov, f"deploy_{engine}")(cfg, side, link, checked=True, replace_existing=True)
     if engine in kerov.ADDED_ENGINES:
         return kerov.deploy_added_engine(cfg, side, link)
     if engine == "kerov-udp":
-        return kerov.deploy_kerov_udp(cfg, side, link)
+        return kerov.deploy_kerov_udp(cfg, side, link, replace_existing=True)
     if engine == "gretap-ipsec":
-        return kerov.deploy_gretap_ipsec(cfg, side, link)
+        service = kerov.deploy_gretap_ipsec(cfg, side, link, replace_existing=True)
+        command("systemctl","start",service,timeout=60)
+        return service
     raise ValueError("Editing is unavailable for this tunnel engine.")
 
 
@@ -1240,10 +1550,23 @@ class Handler(BaseHTTPRequestHandler):
             session = self.session()
             if write and path == "/api/login":
                 token = self.server.sign_in(self.client_address[0], self.body())
-                self.reply(200, {"ok": True}, cookie=f"{SESSION_COOKIE}={token}; Secure; HttpOnly; SameSite=Strict; Path=/")
+                self.reply(200, {"ok": True, **self.server.identity(token)}, cookie=f"{SESSION_COOKIE}={token}; Secure; HttpOnly; SameSite=Strict; Path=/")
                 return
             if not self.server.authenticated(session):
                 raise APIError(401, "Sign in to continue.")
+            identity = self.server.identity(session)
+            if identity["viewer"]:
+                if not write and path in ("/api/snapshot","/api/timeline","/api/notices"):
+                    monitor=self.server.monitor
+                    payload={"/api/snapshot":monitor.snapshot,"/api/timeline":monitor.timeline,"/api/notices":monitor.notices}[path]()
+                    self.reply(200,scoped_response(identity,path,payload))
+                    return
+                match=re.fullmatch(r"/api/tunnel/([A-Za-z0-9_-]{1,32})/(start|stop|restart)",path)
+                scope=identity.get("scope",[])
+                operation=(write and identity["role"]=="operator" and match and
+                           (scope=="*" or isinstance(scope,list) and match[1] in scope))
+                if not (operation or (not write and path in ("/api/session","/api/timeline")) or (write and path=="/api/logout")):
+                    raise APIError(403,"This account cannot perform that operation.")
             if write and path == "/api/settings/password":
                 token = self.server.change_password(self.client_address[0], session, self.body())
                 self.reply(200, {"ok": True}, cookie=f"{SESSION_COOKIE}={token}; Secure; HttpOnly; SameSite=Strict; Path=/")
@@ -1251,6 +1574,7 @@ class Handler(BaseHTTPRequestHandler):
             if write and path == "/api/logout":
                 with self.server.lock:
                     self.server.sessions.pop(session, None)
+                    self.server.identities.pop(session,None)
                     for job in self.server.jobs.values():
                         if job.owner == session:
                             job.cancel()
@@ -1313,11 +1637,21 @@ class Handler(BaseHTTPRequestHandler):
             return kerov_balance.overview(include_catalog=path == "/api/balance")
         if not write and path == "/api/balance/logs":
             from kerov_balance import journal_arguments
-            return {"logs": command(*journal_arguments(), timeout=8)[-24000:]}
+            return {"logs": command(*journal_arguments(), timeout=8)[-160000:]}
         if not write and path == "/api/snapshot":
             return self.server.monitor.snapshot()
+        if not write and path == "/api/notices":
+            return self.server.monitor.notices()
+        if not write and path == "/api/timeline":
+            return self.server.monitor.timeline()
         if not write and path == "/api/history":
             return {"history": metadata_history()}
+        if path=="/api/scopes":
+            return scope_settings(data if write else None)
+        if not write and path == "/api/inventory":
+            return kerov.core_inventory()
+        if not write and path == "/api/watch-report":
+            return kerov.watch_summary()
         if not write and path == "/api/cores":
             result = {key: kerov._ctunnel_ready() if key == "ctunnel" else os.access(kerov.core_executable(key), os.X_OK)
                       for key in kerov.BINS}
@@ -1328,7 +1662,7 @@ class Handler(BaseHTTPRequestHandler):
                 job = next((job for job in self.server.jobs.values() if not job.finished and job.owner == session), None)
             return {"job": {"id": job.id, "flow": job.flow} if job else None}
         if not write and path == "/api/session":
-            return {"username": "admin"}
+            return self.server.identity(session)
         if not write and path == "/api/tunnel-form":
             from kerov_web_form import catalog
             return {"directions": catalog(), "serverIp": self.server.settings.get("shown", "")}

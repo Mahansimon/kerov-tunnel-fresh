@@ -256,6 +256,9 @@ def deploy(data):
     emit("deployed", name=name, status=status)
     if role == "iran":
         emit("link", title="AUTO-SYNC LINK READY", value=link, hint="")
+    if status == "activating" and engine == "gretap-ipsec":
+        emit("log", text="IPsec is starting. Pair the peer and confirm Active on both servers.")
+        return
     if status != "active":
         raise RuntimeError(f"{service} is {status or 'inactive'}. Inspect the service logs in Tunnel Management.")
 
