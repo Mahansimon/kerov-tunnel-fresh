@@ -1,8 +1,8 @@
-# Kerov Tunnel v5.0.1
+# Kerov Tunnel v5.0.2
 
 Multi-core tunnel manager & smart benchmark CLI for Ubuntu 22.04+ (amd64 / arm64).
 
-See [راهنمای نصب و امکانات Overal-Tun](docs/Release-5.0.1-FA.md) for the installation and pairing steps.
+See [راهنمای نصب و امکانات Overal-Tun](docs/Release-5.0.2-FA.md) for the installation and pairing steps.
 The original [4.0.0 release notes](docs/Release-4.0.0-FA.md) describe the earlier maintenance changes.
 
 Use the same Kerov release on both hosts. The base ZIP includes the existing cores and Overal-Tun FRP for Linux amd64 and arm64. Run
@@ -238,8 +238,8 @@ update the CLI and install the bundled cores without downloading packages or
 restarting existing tunnels.
 
 ```bash
-unzip Kerov-Tunnel-v5.0.1-Clean.zip -d kerov-v5.0.1
-cd kerov-v5.0.1/kerov-tunnel
+unzip Kerov-Tunnel-v5.0.2.zip -d kerov-v5.0.2
+cd kerov-v5.0.2/kerov-tunnel
 sudo bash kerov-install.sh --offline
 sudo kerov
 ```

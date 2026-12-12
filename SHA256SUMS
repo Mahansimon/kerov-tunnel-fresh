@@ -1,6 +1,6 @@
 71040543ef7fafd4efe25113167db9bed20d972df7500dd340f86e58c99fefa6  ./.gitattributes
 c885eca8c0106404f4bebcc9741b5aa3f862b4a2e6b0b60e434e5a5fb4146335  ./.gitignore
-f41810e3c8c02c022d79b31826e578bdccf38bf6899970a05f338d2b50336b69  ./README.md
+3a382d261520cf032eb11b98d501dc8bce27a0942cabfe3ee0bd1f7456a9001f  ./README.md
 63100d0c2e168f447c1478b08544dfb145c0c2a6bc84318ed2862c7e4131b25e  ./cores/DaggerConnect
 6931b4cefad948af639ad97984356ce04d4e61c4d2efdd9877eea455ef6514b1  ./cores/backhaul_premium
 183c8f379d8812de971c22119f225e4aa637329851eec9511e8ea99f7e824aa9  ./cores/brokennode-linux-amd64
@@ -47,9 +47,10 @@ e45a8ab86b9f79fd9e34a7a01b541b8e33981d362980abbb41e1ca1f4a776067  ./docs/Release
 3ca85b0d46a9c116da00ba507d938d764f784dfec9573a4528f9a7189be01d3e  ./docs/Release-4.0.0-FA.md
 18a12657df839088e36220267fee5ccf948f39dcfd1fbe6a2d768acc563aaad3  ./docs/Release-5.0.0-FA.md
 2fdb91686fac3892a541f16a8293536521fd9d2c6436de77ba530f34086207d0  ./docs/Release-5.0.1-FA.md
+18a97a87dc5d3a3bbfca74ffb1921592864cba38e60b13e319775e0882bed427  ./docs/Release-5.0.2-FA.md
 57a9cd0eea5e526bf891c083a19add061c1004199e08baa6e9dae85273c90a78  ./fonts/README.txt
-81900530a8296a0f0df8fd5d5ca43af995d822bab90fcd3d3d87f0fc3c6dab17  ./kerov-install.sh
-d02198f403569e29ac71cb5d8bff6447a5c19a9972946e885b7bb7a6e1d2935a  ./kerov.py
+c2affbc19711402932d2b4f559d51f80a2f7023c75d61314f43c0e7c45cac72e  ./kerov-install.sh
+54adeff251c371d02d27ed073a91bb82ccfbc02fa41b94c4e2773d0b5653897d  ./kerov.py
 54d1425b45c9fbe6e2811966b18899430e855ab42303cd486a7784e37ad671f6  ./kerov_balance.py
 bbe37cf726594dd5cd5fabc03012eb3fdff43b7f93213ce327ef42f69d2aac33  ./kerov_balance_auto.py
 cb8b7aa556c7b70765c37105a23d04f913644b50d79971fee2e5bfdd0b1d1691  ./kerov_balance_gre.py
@@ -65,7 +66,7 @@ cf72fb9e0a35483d95ddb9d440d2c74fcb66012799d98853808f69c656406546  ./kerov_overal
 7af989a4b00d9d22f2975008ee7624644a7853b94fe462f77ca87c4f14973c83  ./kerov_web_form.py
 78a1f00bfc4eceb77daf1265435dc22fcdfa7e5e9eb1d1f3c58dc6e4c2e9be3e  ./kerov_web_worker.py
 da2b07cd7e8f575ab2a72b2f7509112985ddc190447de3e16562da0360553f55  ./make-offline-bundle.sh
-5222600ecf95bd5afee272db6673d4dc931b0c4825de36d7c573cd630ef7ceae  ./setup-kerov.sh
+151bc862134ddbacc4db89436045ca3555c1e07c6f19be3b2c062958ac329917  ./setup-kerov.sh
 e26078401c9ced69135a7d50c6e4e66e7a20deae3cf00c0730b7aea9f74e3ecc  ./tests/check_rakhsh.py
 84289a9fad71f73998029b26a8eb2021afa0d7872968e19457580a4b183b862d  ./tests/rakhsh_loopback.py
 be4fb8f53ab3bd4f2705bd192e1057dbdf5f6241adc7a40edd0bb4355a9e2486  ./tests/test_250.py
@@ -87,7 +88,7 @@ f5a242cf68ad6ebd0603b3359a74c593ca080318a681035be5296ba2c6b04ae6  ./web/LICENSE-
 e6f4ce7b6c830d5a25a4f8ac777c267cd7d3c180bc2a7150ca57cbb9b280c4b7  ./web/LICENSE-vazirmatn.txt
 89c3c497f618fdaa0b2d1e98fef93582f28c71debd2c4a8cdf41f190ced2909d  ./web/NotoSans-Regular.ttf
 504d7407d86875acf7d04dfaa0fd7524d0b8797723bc4aa18022f29db25b0b6e  ./web/NotoSansArabic-Regular.ttf
-9687e41f21b663dc3ebf18b941ae1d53f581450f78a627df4f1a0a954583705f  ./web/app.js
+6e6b32b09c4e1905b4ad3ef74b7dae43f673a68a016a1c2a09cb2effabc50822  ./web/app.js
 192ae876c21d9258d096a526dad5bddf37f0daa69cfe943cae5f6be5a52adda2  ./web/bodoni-moda-latin-wght-normal.woff2
 09941fb1c169c38fd414536b37690057fc01b3117a5c63dd6571186540c8f370  ./web/cinzel-latin-wght-normal.woff2
 d80df8ff5aecd299a61549f9e29ab1ed0b9b05f4ea71d50fe978e07d5240b235  ./web/cormorant-garamond-latin-wght-normal.woff2

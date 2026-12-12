@@ -17,11 +17,6 @@ update_project() (
   local archive_hash item unit
   archive_hash=$(sha256sum "$workdir/kerov.tar.gz")
   archive_hash=${archive_hash%% *}
-  if [[ -f "$commit_file" && "$(cat "$commit_file")" == "$archive_hash" ]]; then
-    echo "Kerov is already up to date."
-    return
-  fi
-
   bash -n "$project/kerov-install.sh"
   bash -n "$project/setup-kerov.sh"
   bash -n "$project/udp2raw-bundle.sh"
@@ -44,10 +39,18 @@ PYVER
   if [[ -f "$project/SHA256SUMS" ]]; then
     (cd "$project" && sha256sum --check --strict --quiet SHA256SUMS)
   fi
+  if [[ -f "$commit_file" && "$(cat "$commit_file")" == "$archive_hash" ]]; then
+    if ! command -v nginx >/dev/null 2>&1 || ! command -v swanctl >/dev/null 2>&1; then
+      bash "$project/kerov-install.sh" --repair-dependencies
+    fi
+    echo "Kerov is already up to date."
+    return
+  fi
   if [[ -t 0 ]]; then
     read -r -p "Apply this release and restart active management services? [y/N] " confirm
     [[ "$confirm" =~ ^[Yy]$ ]] || { echo "Cancelled before installation."; return 0; }
   fi
+  bash "$project/kerov-install.sh" --repair-dependencies
   local -a paths=(
     opt/kerov/{kerov.py,kerov_health.py,kerov_web.py,kerov_web_worker.py,kerov_web_form.py,kerov_balance.py,kerov_balance_auto.py,kerov_balance_gre.py,kerov_tailscale.py,kerov_rakhsh.py,kerov_overal.py,kerov_overal_shield.py,kerov_overal_ops.py,kerov_overal_gateway.py,kerov_overal_ssh.py,setup-kerov.sh,web}
     usr/local/bin/{kerov,brokennode,DaggerLauncher,backhaul_premium,udp2raw,ctunnel,ctunnel-engine}
@@ -100,7 +103,7 @@ PYVER
   trap rollback EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
-  bash "$project/kerov-install.sh" --upgrade
+  bash "$project/kerov-install.sh" --upgrade --offline
   for unit in "${active_services[@]}"; do
     systemctl restart "$unit"
     systemctl is-active --quiet "$unit"

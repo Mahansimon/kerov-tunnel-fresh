@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-#  Kerov Tunnel v5.0.1 — All-in-One Installer (11 Engines • Offline-First • Ubuntu 22+)
+#  Kerov Tunnel v5.0.2 — All-in-One Installer (11 Engines • Offline-First • Ubuntu 22+)
 # ==============================================================================
 set -euo pipefail
 
@@ -25,27 +25,83 @@ KEROV_ETC="/etc/kerov"
 cli_only=false
 ctunnel_core_only=false
 offline=false
+strict_offline=false
+repair_dependencies=false
 check_only=false
 upgrade=false
 icmp_core=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --cli-only) cli_only=true ;;
-    --offline) offline=true ;;
+    --offline) offline=true; strict_offline=true ;;
     --check-offline) offline=true; check_only=true ;;
     --upgrade) upgrade=true; offline=true ;;
+    --repair-dependencies) repair_dependencies=true ;;
     --ctunnel-core-only) ctunnel_core_only=true ; offline=true ;;
     --icmp-core)
       [ "$#" -ge 2 ] || err "--icmp-core requires a path to the authorized Linux amd64 binary."
       icmp_core="$2"
       shift
       ;;
-    *) err "Usage: sudo bash kerov-install.sh [--cli-only | --offline | --check-offline | --upgrade | --ctunnel-core-only] [--icmp-core /path/to/ICMPTunnel-linux-amd64]" ;;
+    *) err "Usage: sudo bash kerov-install.sh [--cli-only | --offline | --check-offline | --upgrade | --repair-dependencies | --ctunnel-core-only] [--icmp-core /path/to/ICMPTunnel-linux-amd64]" ;;
   esac
   shift
 done
 if [ -n "$icmp_core" ] && [ ! -f "$icmp_core" ]; then
   err "ICMP core file not found: $icmp_core"
+fi
+
+# Kerov launches its own Nginx processes. Keep the distribution's default
+# listener inactive when installing Nginx for the first time.
+install_apt_packages() (
+  local masked=false state=""
+  if ! command -v nginx >/dev/null 2>&1 && [[ -d /run/systemd/system ]]; then
+    state=$(systemctl show --property=LoadState --value nginx.service 2>/dev/null) || true
+    if [[ "$state" == not-found ]]; then
+      systemctl mask --runtime nginx.service >/dev/null ||
+        err "Could not reserve the default Nginx listener during installation."
+      masked=true
+      trap 'systemctl unmask --runtime nginx.service >/dev/null' EXIT
+      trap 'exit 130' INT
+      trap 'exit 143' TERM
+    fi
+  fi
+  local status=0
+  DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get "$@" || status=$?
+  if [[ "$masked" == true ]] && command -v nginx >/dev/null 2>&1; then
+    systemctl disable nginx.service >/dev/null ||
+      err "Could not disable the newly installed default Nginx listener."
+  fi
+  return "$status"
+)
+
+install_feature_dependencies() {
+  local refresh="$1"
+  local -a missing=()
+  command -v swanctl >/dev/null 2>&1 || missing+=(strongswan-swanctl)
+  command -v nginx >/dev/null 2>&1 || missing+=(nginx)
+  if (( ${#missing[@]} )); then
+    command -v apt-get >/dev/null 2>&1 || err "APT is required to install: ${missing[*]}"
+    info "Installing Kerov system dependencies: ${missing[*]}"
+    if [[ "$refresh" == true ]]; then
+      apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 update -qq ||
+        warn "APT index refresh failed. Trying the cached package lists."
+    fi
+    install_apt_packages -o DPkg::Lock::Timeout=120 -o Acquire::Retries=1 \
+      -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 \
+      --no-remove --no-install-recommends install -y "${missing[@]}" ||
+      err "Could not install ${missing[*]} automatically. Review the APT error above."
+  fi
+  command -v swanctl >/dev/null 2>&1 || err "swanctl is still missing after dependency setup."
+  command -v nginx >/dev/null 2>&1 || err "nginx is still missing after dependency setup."
+  ok "Nginx and strongSwan swanctl are available."
+}
+
+if [[ "$repair_dependencies" == true ]]; then
+  [[ "$offline" == false && "$cli_only" == false ]] ||
+    err "--repair-dependencies requires online APT access."
+  install_feature_dependencies true
+  exit 0
 fi
 
 # Verify local release artifacts before changing services or installed binaries.
@@ -443,7 +499,7 @@ PYFONT
     done
   fi
   if [ "$upgrade" = false ]; then
-    ok "Kerov Tunnel v5.0.1 installed! Launch anytime with: sudo kerov"
+    ok "Kerov Tunnel v5.0.2 installed! Launch anytime with: sudo kerov"
   fi
 }
 
@@ -487,7 +543,7 @@ if [[ "$offline" == true && "$upgrade" == false ]]; then
   [[ -d "$SRC_DIR/offline-debs" ]] || warn "Base ZIP only. System packages must already be installed."
 fi
 if [ "$cli_only" = true ] || [ "$offline" = true ]; then
-  if [[ "$offline" == true && "$upgrade" == false && "$cli_only" == false && -d "$SRC_DIR/offline-debs" ]]; then
+  if [[ "$offline" == true && "$cli_only" == false && -d "$SRC_DIR/offline-debs" ]]; then
     (
       cd "$SRC_DIR/offline-debs"
       [[ "$(cat platform)" == "$ID-$VERSION_ID-$(dpkg --print-architecture)" ]] || err "Offline packages require matching OS release and architecture."
@@ -508,7 +564,7 @@ if [ "$cli_only" = true ] || [ "$offline" = true ]; then
       args=(-o Dir::Etc::sourcelist="$tmp/local.list" -o Dir::Etc::sourceparts=- -o Dir::State::lists="$tmp/lists" -o Acquire::Languages=none)
       apt-get "${args[@]}" update
       apt-get "${args[@]}" --simulate --no-remove --no-install-recommends install "${packages[@]}" >/dev/null || err "Offline dependency resolution failed."
-      DEBIAN_FRONTEND=noninteractive apt-get "${args[@]}" --no-remove --no-install-recommends install -y "${packages[@]}"
+      install_apt_packages "${args[@]}" --no-remove --no-install-recommends install -y "${packages[@]}"
     )
   fi
   if [[ "$check_only" == true && -d "$SRC_DIR/offline-debs" ]]; then
@@ -521,6 +577,9 @@ if [ "$cli_only" = true ] || [ "$offline" = true ]; then
   PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$KEROV_DIR" python3 -c 'import rich, yaml, psutil' 2>/dev/null ||
     err "Missing Python dependencies. Build the offline ZIP on a matching online server with make-offline-bundle.sh or install python3-rich python3-yaml python3-psutil."
   python3 -B -c 'import cryptography' 2>/dev/null || warn "Install python3-cryptography to enable encrypted CLI links and password recovery."
+  if [[ "$upgrade" == true && "$strict_offline" == false ]]; then
+    install_feature_dependencies true
+  fi
   for tool in openssl ss wg wg-quick iptables ipsec swanctl socat nginx; do
     command -v "$tool" >/dev/null || warn "Missing dependency: $tool. Related features may be unavailable."
   done
@@ -552,7 +611,7 @@ cat <<'EOF'
   ╦╔═╔═╗╦═╗╔═╗╦  ╦  ╔╦╗╦ ╦╔╗╔╔╗╔╔═╗╦
   ╠╩╗║╣ ╠╦╝║ ║╚╗╔╝   ║ ║ ║║║║║║║║╣ ║
   ╩ ╩╚═╝╩╚═╚═╝ ╚╝    ╩ ╚═╝╝╚╝╝╚╝╚═╝╩═╝
-      All-in-One Installer v5.0.1
+      All-in-One Installer v5.0.2
 EOF
 echo -e "${C_N}"
 
@@ -570,10 +629,7 @@ apt-get install -y -qq -o DPkg::Lock::Timeout=300 \
 apt-get install -y -qq -o DPkg::Lock::Timeout=300 \
   python3 python3-cryptography python3-pip curl wget jq tar gzip unzip ca-certificates openssl iproute2 \
   iputils-ping iptables libpcap-dev strongswan wireguard-tools socat nano
-if [ ! -f /etc/strongswan.d/charon/vici.conf ]; then
-  apt-get install -y -qq -o DPkg::Lock::Timeout=300 strongswan-swanctl >/dev/null 2>&1 ||
-    warn "StrongSwan VICI package unavailable. GRE/IPsec balancing may require enabling VICI manually."
-fi
+install_feature_dependencies false
 
 python3 -c "import rich, yaml, psutil" 2>/dev/null || \
   pip3 install --break-system-packages -q rich pyyaml psutil 2>/dev/null || \
