@@ -66,8 +66,8 @@ class Release(unittest.TestCase):
             self.assertEqual(k.list_tunnels()[0]["status"],"unknown")
 
     def test_matrix(self):
-        self.assertEqual(len(set(k.MATRIX_BENCH_CASES)),96)
-        self.assertEqual(len(set(auto.CASES)),107)
+        self.assertEqual(len(set(k.MATRIX_BENCH_CASES)),104)
+        self.assertEqual(len(set(auto.CASES)),115)
         self.assertIsInstance(subprocess.TimeoutExpired("cmd",1),k.BENCH_SETUP_ERRORS)
         for case in k.SYNCHRONIZED_BENCH_CASES+k.DAGGER_TUN_BENCH_CASES+k.ADDED_BENCH_CASES:
             k._temporary_bench_config(case,*IP,49200,49500,KEY,ipv6=V6)
@@ -117,7 +117,7 @@ class Release(unittest.TestCase):
                 for tr in engine["transports"]:
                     form.build(dict(direction=d,engine=engine["id"],transport=tr["id"]),True)
                     count+=1
-        self.assertEqual(count,138)
+        self.assertEqual(count,146)
 
     def test_cache(self):
         cache=self.p/"results"
