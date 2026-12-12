@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-#  Kerov Tunnel v4.0.0 — All-in-One Installer (10 Engines • Offline-First • Ubuntu 22+)
+#  Kerov Tunnel v5.0.1 — All-in-One Installer (11 Engines • Offline-First • Ubuntu 22+)
 # ==============================================================================
 set -euo pipefail
 
@@ -184,23 +184,41 @@ install_icmp_core() {
   ok "ICMP Tunnel core installed."
 }
 
-install_ctunnel_core() (
-  local arch work_dir asset line stage source target mode changed=false
+ctunnel_archive_member() {
+  local archive="$1" member="$2"
+  if command -v xz >/dev/null 2>&1; then
+    tar -xOJf "$archive" -- "$member"
+  elif command -v python3 >/dev/null 2>&1; then
+    python3 - "$archive" "$member" <<'PYCORE'
+import shutil
+import sys
+import tarfile
+
+with tarfile.open(sys.argv[1], "r:xz") as package:
+    member = package.getmember(sys.argv[2])
+    if not member.isfile() or member.size > 32 * 1024 * 1024:
+        sys.exit("Invalid C-Tunnel binary in archive.")
+    with package.extractfile(member) as stream:
+        shutil.copyfileobj(stream, sys.stdout.buffer)
+PYCORE
+  else
+    return 1
+  fi
+}
+
+stage_ctunnel_assets() {
+  local arch="$1" work_dir="$2" asset line
+  local packed="$CORES_DIR/ctunnel/ctunnel-linux-$1.tar.xz"
   local release="https://github.com/CIAUB/C-Tunnel/releases/download/v2.1.0"
-  case "$(uname -m)" in
-    x86_64|amd64) arch=amd64 ;;
-    aarch64|arm64) arch=arm64 ;;
-    armv7l|armv7|armv8l|armhf) arch=armv7 ;;
-    *) err "C-Tunnel has no Linux binary for $(uname -m)." ;;
-  esac
   local -a assets=("ctunnel-linux-$arch" "ctunnel-engine-linux-$arch" "ctunnel-kernel.sh"
     "ctunnel@.service" "ctunnel-engine@.service" "ctunnel-agent.service")
-  work_dir="$(mktemp -d)"
-  trap 'rm -rf -- "$work_dir"' EXIT
-  info "Verifying official C-Tunnel v2.1.0 assets..."
   for asset in SHA256SUMS "${assets[@]}"; do
     if [ -f "$CORES_DIR/ctunnel/$asset" ]; then
       cp -- "$CORES_DIR/ctunnel/$asset" "$work_dir/$asset"
+    elif [[ "$asset" == "ctunnel-linux-$arch" || "$asset" == "ctunnel-engine-linux-$arch" ]] &&
+         [ -f "$packed" ]; then
+      ctunnel_archive_member "$packed" "$asset" > "$work_dir/$asset" ||
+        err "Could not extract C-Tunnel $asset. Use the complete archive and install xz-utils or Python 3."
     elif [ "$offline" = true ]; then
       err "Missing bundled C-Tunnel asset: $asset. Extract the complete ZIP."
     elif ! command -v curl >/dev/null 2>&1 || ! curl -q -fsSL --proto '=https' --proto-redir '=https' \
@@ -218,6 +236,20 @@ install_ctunnel_core() (
       fi
     fi
   done
+}
+
+install_ctunnel_core() (
+  local arch work_dir stage source target mode changed=false
+  case "$(uname -m)" in
+    x86_64|amd64) arch=amd64 ;;
+    aarch64|arm64) arch=arm64 ;;
+    armv7l|armv7|armv8l|armhf) arch=armv7 ;;
+    *) err "C-Tunnel has no Linux binary for $(uname -m)." ;;
+  esac
+  work_dir="$(mktemp -d)"
+  trap 'rm -rf -- "$work_dir"' EXIT
+  info "Verifying official C-Tunnel v2.1.0 assets..."
+  stage_ctunnel_assets "$arch" "$work_dir"
   install -d -m 0755 /usr/local/lib/ctunnel
   install -d -m 0700 /etc/ctunnel /etc/ctunnel/tunnels
   while read -r source target mode; do
@@ -339,13 +371,44 @@ install_rakhsh_core() {
   ok "Rakhsh v0.2.0 core installed (Linux amd64)."
 }
 
+overal_archive() {
+  local asset digest
+  case "$1" in
+    amd64) digest=d0d2d71165c41c77787f1c9aafe0ae31d1b5fb677ad20071200067382976178d ;;
+    arm64) digest=dda815b56e6a49f12456a7127bf0177213a16bd6c8bbed680b3fcb206aba7b8c ;;
+    *) return 1 ;;
+  esac
+  asset="$CORES_DIR/overal/frp_0.63.0_linux_$1.tar.gz"
+  [ -f "$asset" ] || return 1
+  printf '%s  %s\n' "$digest" "$asset" | sha256sum --strict -c --status || return 1
+  printf '%s\n' "$asset"
+}
+
+install_overal_core() (
+  local arch archive stage release core
+  arch=$(kerov_udp2raw_arch) || err "No Overal-Tun release for this CPU."
+  archive=$(overal_archive "$arch") || err "Missing or invalid bundled Overal-Tun FRP archive ($arch)."
+  stage=$(mktemp -d)
+  trap 'rm -rf -- "$stage"' EXIT
+  release="frp_0.63.0_linux_$arch"
+  install -d -m 0755 /usr/local/lib/kerov/cores
+  for core in frps frpc; do
+    tar -xOzf "$archive" -- "$release/$core" > "$stage/$core" ||
+      err "Could not extract Overal-Tun $core."
+    install_release_file 0755 "$stage/$core" "/usr/local/lib/kerov/cores/overal-$core" ||
+      err "Could not install Overal-Tun $core."
+  done
+  ok "Overal-Tun FRP v0.63.0 installed from the bundle ($arch)."
+)
+
 install_cli() {
   install_rakhsh_core
+  install_overal_core
   install -d "$KEROV_DIR"
   install_release_file 0644 "$SRC_DIR/kerov_health.py" "$KEROV_DIR/kerov_health.py"
   install_release_file 0755 "$SRC_DIR/kerov.py" "$KEROV_DIR/kerov.py"
   local file
-  for file in kerov_web.py kerov_web_worker.py kerov_web_form.py kerov_balance.py kerov_balance_auto.py kerov_balance_gre.py kerov_tailscale.py kerov_rakhsh.py setup-kerov.sh; do
+  for file in kerov_web.py kerov_web_worker.py kerov_web_form.py kerov_balance.py kerov_balance_auto.py kerov_balance_gre.py kerov_tailscale.py kerov_rakhsh.py kerov_overal.py kerov_overal_shield.py kerov_overal_ops.py kerov_overal_gateway.py kerov_overal_ssh.py setup-kerov.sh; do
     install_release_file 0644 "$SRC_DIR/$file" "$KEROV_DIR/$file"
   done
   install -d -m 0755 "$KEROV_DIR/web"
@@ -380,7 +443,7 @@ PYFONT
     done
   fi
   if [ "$upgrade" = false ]; then
-    ok "Kerov Tunnel v4.0.0 installed! Launch anytime with: sudo kerov"
+    ok "Kerov Tunnel v5.0.1 installed! Launch anytime with: sudo kerov"
   fi
 }
 
@@ -398,7 +461,7 @@ if [[ "$offline" == true && "$upgrade" == false ]]; then
   else
     warn "No top-level checksum file. Checking individual assets."
   fi
-  for file in kerov.py kerov_{health,web,web_form,web_worker,rakhsh,balance,balance_auto,balance_gre,tailscale}.py setup-kerov.sh web/app.js; do
+  for file in kerov.py kerov_{health,web,web_form,web_worker,rakhsh,overal,overal_shield,overal_ops,overal_gateway,overal_ssh,balance,balance_auto,balance_gre,tailscale}.py setup-kerov.sh web/app.js; do
     [[ -s "$SRC_DIR/$file" ]] || err "Missing release file: $file"
   done
   if [[ "$arch" == amd64 ]]; then
@@ -413,10 +476,13 @@ if [[ "$offline" == true && "$upgrade" == false ]]; then
     warn "ARM64 bundle lacks native Rakhsh, Dagger, Backhaul and BrokenNode."
   fi
   (cd "$CORES_DIR" && sha256sum --check --status paqet-plus-SHA256SUMS) || err "Paqet release verification failed."
-  (cd "$CORES_DIR/ctunnel" && awk -v arch="$arch" '$2 ~ ("-" arch "$") || $2 ~ /[.](service|sh)$/ {print}' SHA256SUMS | sha256sum --check --status -) || err "C-Tunnel verification failed."
-  for file in "paqet-plus-linux-$arch" "ctunnel/ctunnel-linux-$arch" "ctunnel/ctunnel-engine-linux-$arch"; do
-    [[ -s "$CORES_DIR/$file" ]] || err "Missing $file"
-  done
+  (
+    stage=$(mktemp -d)
+    trap 'rm -rf -- "$stage"' EXIT
+    stage_ctunnel_assets "$arch" "$stage"
+  ) || err "C-Tunnel verification failed."
+  [[ -s "$CORES_DIR/paqet-plus-linux-$arch" ]] || err "Missing paqet-plus-linux-$arch"
+  overal_archive "$arch" >/dev/null || err "Missing or invalid bundled Overal-Tun FRP archive ($arch)."
   kerov_udp2raw_bundled "$CORES_DIR" "$arch" >/dev/null || warn "No compatible udp2raw in bundle."
   [[ -d "$SRC_DIR/offline-debs" ]] || warn "Base ZIP only. System packages must already be installed."
 fi
@@ -455,14 +521,14 @@ if [ "$cli_only" = true ] || [ "$offline" = true ]; then
   PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$KEROV_DIR" python3 -c 'import rich, yaml, psutil' 2>/dev/null ||
     err "Missing Python dependencies. Build the offline ZIP on a matching online server with make-offline-bundle.sh or install python3-rich python3-yaml python3-psutil."
   python3 -B -c 'import cryptography' 2>/dev/null || warn "Install python3-cryptography to enable encrypted CLI links and password recovery."
-  for tool in openssl ss wg wg-quick iptables ipsec swanctl socat; do
+  for tool in openssl ss wg wg-quick iptables ipsec swanctl socat nginx; do
     command -v "$tool" >/dev/null || warn "Missing dependency: $tool. Related features may be unavailable."
   done
   if [[ "$check_only" == true ]]; then
     ok "Required CLI dependencies checked. Review optional feature warnings. No changes made."
     exit 0
   fi
-  install -d -m 0700 "$KEROV_ETC" "$KEROV_ETC"/{brokennode,backhaul,paqet,dagger,gretap,udp,tls,meta,rakhsh}
+  install -d -m 0700 "$KEROV_ETC" "$KEROV_ETC"/{brokennode,backhaul,paqet,dagger,gretap,udp,tls,meta,rakhsh,overal}
   mkdir -p /etc/brokennode /etc/DaggerConnect /opt/paqet-plus /root/backhaul-core
   install_ctunnel_core
   install_brokennode_core
@@ -486,7 +552,7 @@ cat <<'EOF'
   ╦╔═╔═╗╦═╗╔═╗╦  ╦  ╔╦╗╦ ╦╔╗╔╔╗╔╔═╗╦
   ╠╩╗║╣ ╠╦╝║ ║╚╗╔╝   ║ ║ ║║║║║║║║╣ ║
   ╩ ╩╚═╝╩╚═╚═╝ ╚╝    ╩ ╚═╝╝╚╝╝╚╝╚═╝╩═╝
-      All-in-One Installer v4.0.0
+      All-in-One Installer v5.0.1
 EOF
 echo -e "${C_N}"
 

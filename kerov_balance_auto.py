@@ -26,6 +26,7 @@ import kerov
 import kerov_balance as balance
 import kerov_balance_gre as gre
 import kerov_rakhsh as rakhsh
+import kerov_overal as overal
 
 ENGINE_TRANSPORTS = {
     "dagger": tuple(name for name, _ in kerov.DAGGER_TRANSPORTS if name not in ("tun", "dc6")),
@@ -34,17 +35,18 @@ ENGINE_TRANSPORTS = {
     "paqet": tuple(transport for engine, transport, _ in kerov.BASE_BENCH_CASES if engine == "paqet"),
     "ctunnel": kerov.CTUNNEL_L4 + kerov.CTUNNEL_BALANCE_FRP,
     "rakhsh": tuple(dict(kerov.RAKHSH_TRANSPORTS)),
+    "overal": tuple(dict(overal.TRANSPORTS)),
     gre.ENGINE: (gre.TRANSPORT,),
 }
 CASE_DIRECTIONS = {"dagger":"reverse", "backhaul":"reverse", "brokennode":"reverse",
-                   "paqet":"direct", "ctunnel":"reverse", "rakhsh":"reverse", gre.ENGINE:"direct"}
+                   "paqet":"direct", "ctunnel":"reverse", "rakhsh":"reverse", "overal":"reverse", gre.ENGINE:"direct"}
 CASES = [(engine, transport, CASE_DIRECTIONS[engine])
          for engine, transports in ENGINE_TRANSPORTS.items() for transport in transports]
 CASES += [("ctunnel", transport, "direct") for transport in kerov.CTUNNEL_L4]
 CASES += [case for case in kerov.RAKHSH_BENCH_CASES if case[2] == "direct"]
 UNIT_PREFIXES = {"dagger":("dc", "json"), "backhaul":("bh", "toml"),
-                 "rakhsh":("rakhsh", "toml"), "brokennode":("bn", "json"), "paqet":("pq", "yaml"), "ctunnel":("ct", "env"), gre.ENGINE:("l2", "json")}
-PROTOCOL_VERSION = 11
+                 "rakhsh":("rakhsh", "toml"), "overal":("overal", "json"), "brokennode":("bn", "json"), "paqet":("pq", "yaml"), "ctunnel":("ct", "env"), gre.ENGINE:("l2", "json")}
+PROTOCOL_VERSION = 12
 MAX_CONTROL_BYTES = 131072
 AUTO_PATHS = 5
 PORT_LIMIT = 65535
@@ -184,7 +186,7 @@ def free_port(reserved, host=LOCAL, *, guarded=False):
     raise ValueError("Unable to allocate a unique internal port.")
 
 
-UDP_ENGINES = {"dagger", "brokennode", "paqet", "ctunnel", "rakhsh"}
+UDP_ENGINES = {"dagger", "brokennode", "paqet", "ctunnel", "rakhsh", "overal"}
 
 
 def supports_udp(engine, carrier):
@@ -245,6 +247,8 @@ def core_binary(engine):
 def core_problem(engine):
     if engine == gre.ENGINE:
         return gre.problem()
+    if engine == "overal" and (issue := overal.problem()):
+        return issue
     path = Path(core_binary(engine))
     machine = platform.machine().lower()
     try:
@@ -378,6 +382,10 @@ def deploy_gre_route(cfg, side):
 @contextmanager
 def temporary_route(cfg, side, path):
     engine, carrier = cfg["engine"], cfg["transport"]
+    if engine == "overal":
+        with overal.trial(cfg, side, path) as details:
+            yield details
+        return
     with tempfile.TemporaryDirectory(prefix="trial-", dir=path) as temp, ExitStack() as cleanup:
         directory = Path(temp)
         adapter = engine == gre.ENGINE or frp_case(cfg)
@@ -693,6 +701,8 @@ def install_routes(configs, side, pending):
         elif engine == "rakhsh":
             from kerov_rakhsh import deploy
             service = deploy(cfg, side)
+        elif engine == "overal":
+            service = overal.deploy(cfg, side)
         else:
             deploy = {"dagger":kerov.deploy_dagger, "backhaul":kerov.deploy_backhaul,
                       "brokennode":kerov.deploy_brokennode, "paqet":kerov.deploy_paqet}[engine]
@@ -898,7 +908,8 @@ def try_carriers(conn, path, index, engine, carrier, direction, name, entry, pee
     return "SKIPPED", None, last_note or f"No trial carrier port is available on {side} in 49200–49263.", None
 
 
-def run_trial_matrix(conn, path, entry, peer, group, protocol, local, exit_engines, info):
+def run_trial_matrix(conn, path, entry, peer, group, protocol, local, exit_engines, info, *, cases=None):
+    cases = CASES if cases is None else cases
     rows = []
     send(conn, action="trial-ports")
     reported_ports = expect(conn, "trial-ports").get("available")
@@ -908,8 +919,8 @@ def run_trial_matrix(conn, path, entry, peer, group, protocol, local, exit_engin
     entry_frp_problem = frp_problem() if "ctunnel" in local else ""
     exit_frp_problem = info.get("frpProblem", "The exit did not report FRP capabilities.")
     ipv6 = (info.get("entryIpv6"), info.get("rakhshIpv6"))
-    with kerov.BenchmarkBoard("LOAD BALANCING · TESTING ROUTES", CASES) as board:
-        for index, (engine, carrier, direction) in enumerate(CASES):
+    with kerov.BenchmarkBoard("LOAD BALANCING · TESTING ROUTES", cases) as board:
+        for index, (engine, carrier, direction) in enumerate(cases):
             name = f"kb-{group}-{index + 1}"
             if engine not in local or engine not in exit_engines:
                 details = []
@@ -965,7 +976,7 @@ def run_trial_matrix(conn, path, entry, peer, group, protocol, local, exit_engin
                 row = rows[i]
                 if row.get("verificationFailed"):
                     continue
-                engine, carrier, direction = CASES[i]
+                engine, carrier, direction = cases[i]
                 port = row["carrierPort"] or TRIAL_PORTS.start
                 board.mark(i,"RETRY",carrierPort=port,round=repeat)
                 try:
@@ -1013,6 +1024,8 @@ def choose_group():
     entry = str(ipaddress.IPv4Address(kerov.Prompt.ask("Entry server public IPv4", default=kerov.get_public_ip())))
     control_port = balance.port(kerov.IntPrompt.ask("Temporary pairing TCP port", default=49150))
     protocol = kerov.Prompt.ask("Public traffic protocol", choices=["tcp", "udp", "both"], default="tcp")
+    scope = kerov.Prompt.ask("Transports to analyze", choices=["all", "Overal-Tun"], default="all")
+    cases = overal.CASES if scope == "Overal-Tun" else CASES
     token = secrets.token_hex(32)
     group = secrets.token_hex(6)
     with tempfile.TemporaryDirectory(prefix="kerov-balance-") as directory:
@@ -1025,14 +1038,19 @@ def choose_group():
             if not isinstance(reported, list):
                 raise ValueError("Invalid exit core list.")
             exit_engines = {engine for engine in ENGINE_TRANSPORTS if engine in reported}
+            if scope == "Overal-Tun":
+                local &= {"overal"}
+                exit_engines &= {"overal"}
             if "rakhsh" in local and "rakhsh" in exit_engines:
                 info["entryIpv6"] = rakhsh.global_ipv6()
             signature_data = dict(scoring=2, version=PROTOCOL_VERSION, protocol=protocol, local=core_revision(local), remote=info.get("revision"),
-                                  cases=[list(case) for case in CASES],
+                                  cases=[list(case) for case in cases],
                                   rakhshIpv6=[info.get("entryIpv6"), info.get("rakhshIpv6")],
                                   rakhshRaw=[rakhsh.raw_problem("icmp") if "rakhsh" in local else None, info.get("rakhshRawProblem")],
                                   frp=[frp_problem() if "ctunnel" in local else None, info.get("frpProblem")])
             results_path = cache_path(entry, peer, protocol)
+            if scope == "Overal-Tun":
+                results_path = results_path.with_name("overal-" + results_path.name)
             cached = cached_results(results_path, signature_data)
             have_cache = sum(usable_row(row, protocol) for row in cached) >= 2
             kerov.workflow_stage("testMeasure")
@@ -1042,7 +1060,7 @@ def choose_group():
                 rows = cached
                 kerov.workflow_note("Using saved results for this server pair.", ["Each permanent route will be verified before activation."])
             else:
-                rows = run_trial_matrix(conn, path, entry, peer, group, protocol, local, exit_engines, info)
+                rows = run_trial_matrix(conn, path, entry, peer, group, protocol, local, exit_engines, info, cases=cases)
                 if sum(usable_row(row, protocol) for row in rows) >= 2:
                     results_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
                     balance.write_atomic(results_path, json.dumps(dict(manifest=signature_data, rows=rows, testedAt=time.time())).encode())

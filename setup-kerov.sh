@@ -49,9 +49,9 @@ PYVER
     [[ "$confirm" =~ ^[Yy]$ ]] || { echo "Cancelled before installation."; return 0; }
   fi
   local -a paths=(
-    opt/kerov/{kerov.py,kerov_health.py,kerov_web.py,kerov_web_worker.py,kerov_web_form.py,kerov_balance.py,kerov_balance_auto.py,kerov_balance_gre.py,kerov_tailscale.py,kerov_rakhsh.py,setup-kerov.sh,web}
+    opt/kerov/{kerov.py,kerov_health.py,kerov_web.py,kerov_web_worker.py,kerov_web_form.py,kerov_balance.py,kerov_balance_auto.py,kerov_balance_gre.py,kerov_tailscale.py,kerov_rakhsh.py,kerov_overal.py,kerov_overal_shield.py,kerov_overal_ops.py,kerov_overal_gateway.py,kerov_overal_ssh.py,setup-kerov.sh,web}
     usr/local/bin/{kerov,brokennode,DaggerLauncher,backhaul_premium,udp2raw,ctunnel,ctunnel-engine}
-    usr/local/lib/{DaggerConnect-offline-v4.3.1,ctunnel/ctunnel-kernel,kerov/cores/ICMPTunnel,kerov/cores/rakhsh}
+    usr/local/lib/{DaggerConnect-offline-v4.3.1,ctunnel/ctunnel-kernel,kerov/cores/ICMPTunnel,kerov/cores/rakhsh,kerov/cores/overal-frps,kerov/cores/overal-frpc}
     opt/paqet-plus/paqet-plus root/backhaul-core/backhaul_premium
     etc/systemd/system/{ctunnel@.service,ctunnel-engine@.service,ctunnel-agent.service}
   )

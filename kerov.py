@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Kerov Tunnel v4.0.0 — Multi-Core Tunnel Manager & Smart Benchmark CLI
+Kerov Tunnel v5.0.1 — Multi-Core Tunnel Manager & Smart Benchmark CLI
 Engines:
   [Reverse] BrokenNode (12 transports incl. ip-spoofing)
             DaggerConnect v4.3.1 (13 transports)
@@ -45,6 +45,7 @@ from pathlib import Path
 import psutil
 from kerov_health import echo_stats, combine_runs, device_name, bench_rank, WatchState, link_rates, udp_sample, udp_note
 import yaml
+from kerov_overal import CASES as OVERAL_CASES, TRANSPORTS as OVERAL_TRANSPORTS
 from kerov_rakhsh import CASES as RAKHSH_BENCH_CASES, TRANSPORTS as RAKHSH_TRANSPORTS
 from rich import box
 from rich.console import Console, Group
@@ -79,6 +80,8 @@ BINS = {
     "ctunnel": "/usr/local/bin/ctunnel",
     "ctunnel-engine": "/usr/local/bin/ctunnel-engine",
     "rakhsh": "/usr/local/lib/kerov/cores/rakhsh",
+    "overal": "/usr/local/lib/kerov/cores/overal-frps",
+    "overal-client": "/usr/local/lib/kerov/cores/overal-frpc",
 }
 
 BANNER = r"""
@@ -471,7 +474,7 @@ UI_MAX_W = 124
 def _compact():
     return console.width < 68 or os.environ.get("KEROV_COMPACT") == "1"
 
-KEROV_VERSION = "v4.0.0"
+KEROV_VERSION = "v5.0.1"
 if console.color_system in ("256", "truecolor"):
     ACCENT, DIVIDER = "#ff7861", "#785a50"
     CREAM, MUTED = "#f3eee7", "#b5ada4"
@@ -641,7 +644,9 @@ def render_header(*, main_menu=False):
     status.append(f"● {online}/{len(tunnels)} running", style=OK_C if online else MUTED)
     installed_cores += int(_ctunnel_ready()) + int(shutil.which("tailscale") is not None)
     installed_cores += int(os.access(BINS["rakhsh"], os.X_OK))
-    status.append(f"  ·  {installed_cores}/10 engines  ·  ", style=MUTED)
+    from kerov_overal import problem as overal_problem
+    installed_cores += int(not overal_problem())
+    status.append(f"  ·  {installed_cores}/11 engines  ·  ", style=MUTED)
     status.append("Watchdog " + ("ON" if wd_active else "OFF"), style=OK_C if wd_active else MUTED)
     status.append("  ·  ", style=MUTED)
     status.append("BBR " + ("ON" if bbr == "bbr" else "OFF"), style=OK_C if bbr == "bbr" else MUTED)
@@ -649,7 +654,7 @@ def render_header(*, main_menu=False):
     usage = Text(f"CPU {cpu_pct:.0f}%  ·  RAM {mem.percent:.0f}%  ·  ", style=MUTED)
     usage.append(f"↓ {rx_mbps:.1f}  ↑ {tx_mbps:.1f} Mbps", style=CREAM)
     if _compact():
-        console.print(Text(f"{online}/{len(tunnels)} up · {installed_cores}/10 cores",style=CREAM))
+        console.print(Text(f"{online}/{len(tunnels)} up · {installed_cores}/11 cores",style=CREAM))
         console.print(Text(f"Watchdog {'ON' if wd_active else 'OFF'} · BBR {'ON' if bbr=='bbr' else 'OFF'}",style=MUTED))
         console.print(Text(f"CPU {cpu_pct:.0f}% · RAM {mem.percent:.0f}%",style=CREAM))
         console.print(Text(f"↓ {rx_mbps:.1f}  ↑ {tx_mbps:.1f} Mbps",style=ACCENT))
@@ -1925,6 +1930,9 @@ def create_tunnel_menu():
                 elif eng == "rakhsh":
                     from kerov_rakhsh import deploy
                     svc = deploy(cfg, "foreign", clean_link)
+                elif eng == "overal":
+                    from kerov_overal import deploy
+                    svc = deploy(cfg, "foreign", clean_link)
                 elif eng in ADDED_ENGINES:
                     svc = deploy_added_engine(cfg, "foreign", clean_link)
                 else:
@@ -1998,14 +2006,14 @@ def allocate_local_tunnel_ports(cfg, *, remap=False, reserved_ports=()):
 
     engine, transport = cfg["engine"], cfg["transport"]
     mappings = balance.tunnel_forwards(
-        {"engine":engine, "role":"iran" if engine in ("ctunnel", "rakhsh") else
+        {"engine":engine, "role":"iran" if engine in ("ctunnel", "rakhsh", "overal") else
          "server" if cfg["direction"] == "reverse" else "client"}, cfg)
     if not mappings and engine not in ("dagger", "backhaul", "brokennode", "ctunnel"):
         return []
     carrier_key = "ct_port" if engine == "ctunnel" else "tunnel_port"
     carrier = cfg.get(carrier_key)
     slots = []
-    if cfg["direction"] == "reverse" and carrier and transport != "spoof":
+    if cfg["direction"] == "reverse" and carrier and transport != "spoof" and not cfg.get("overal_shared"):
         # Some cores use both protocols internally. Check the actual ports
         # conservatively rather than taking down an existing listener.
         slots.append((cfg, carrier_key, ("tcp", "udp"), "carrier"))
@@ -2075,13 +2083,62 @@ def iran_sync_link(cfg):
             "Prepare this tunnel for the running load-balancing group?", default=False):
         prepare_balancing_member(cfg)
         return encode_link("kerov", cfg)
-    scalable = cfg["engine"] in ("brokennode", "dagger", "backhaul", "ctunnel", "paqet", "rakhsh")
+    scalable = cfg["engine"] in ("brokennode", "dagger", "backhaul", "ctunnel", "paqet", "rakhsh", "overal")
     if scalable:
         remap = Confirm.ask("Assign a free internal port if a local port is already in use?", default=False)
         for kind, old, new in allocate_local_tunnel_ports(cfg, remap=remap):
             console.print(Text(f"{kind} port {old} → {new}. The sync link uses the assigned port.", style=ACCENT))
     return encode_link("kerov", cfg)
 
+
+
+def wizard_overal(name, iran_ip, *, transport=None, foreign_ip=""):
+    from kerov_overal import AUTH, CIPHERS, PROFILES, RAW, SHIELD, SHIELD_CARRIERS, defaults
+    transport = transport or _select_transport("Overal-Tun transport", [key for key, _ in OVERAL_TRANSPORTS], "tls")
+    cfg = defaults(dict(name=name, engine="overal", direction="reverse", transport=transport,
+                        iran_ip=iran_ip, foreign_ip=foreign_ip, psk=secrets.token_hex(32)))
+    cfg["tunnel_port"] = IntPrompt.ask("Tunnel port between servers", default=7443)
+    cfg["overal_mode"] = Prompt.ask("Overal-Tun speed profile", choices=list(PROFILES), default="advanced")
+    cfg["overal_mux"] = Confirm.ask("Enable TCP multiplexing?", default=transport not in ("tls", "wss"))
+    if transport in ("tls", "wss"):
+        cfg["overal_failover"] = Confirm.ask("Switch between TLS and WSS after repeated failures?", default=False)
+    if transport not in RAW:
+        cfg["overal_domain"] = Prompt.ask("Let's Encrypt hostname (optional)", default="").strip()
+        if cfg["overal_domain"]:
+            cfg["overal_acme"] = Prompt.ask("Certificate setup", choices=["manual", "standalone", "webroot"], default="manual")
+            if cfg["overal_acme"] != "manual":
+                cfg["overal_acme_email"] = Prompt.ask("Let's Encrypt email", default="").strip()
+            if transport == "stealth":
+                cfg["overal_shared"] = Confirm.ask("Share this Stealth HTTPS port by hostname?", default=False)
+    if transport == "stealth":
+        cfg["overal_decoy"] = Prompt.ask("HTTPS cover website (optional)", default="").strip()
+    if transport in RAW:
+        cfg["overal_cipher"] = Prompt.ask("Raw cipher", choices=list(CIPHERS), default="none")
+        cfg["overal_auth"] = Prompt.ask("Raw authentication", choices=list(AUTH), default="crc32")
+    if transport in SHIELD_CARRIERS:
+        preset = Prompt.ask("NFQUEUE preset", choices=["manual", "mobile", "fixed"], default="manual")
+        modes = {"manual":("off",4,True), "mobile":("combo",4,True), "fixed":("frag",6,False)}
+        default_mode, ttl, badsum = modes[preset]
+        mode = Prompt.ask("NFQUEUE shield mode", choices=list(SHIELD), default=default_mode)
+        cfg["overal_shield"] = mode
+        if mode != "off":
+            cfg["overal_shield_sni"] = Prompt.ask("NFQUEUE hostname", default="www.aparat.com")
+            cfg["overal_shield_ttl"] = IntPrompt.ask("NFQUEUE fake packet TTL", default=ttl)
+            cfg["overal_shield_badsum"] = Confirm.ask("Set a bad checksum on the fake packet?", default=badsum)
+    ssh_host = Prompt.ask("Foreign SSH IPv4 address (optional)", default="").strip()
+    if ssh_host:
+        from kerov_overal import ssh_target
+        target = ssh_target(ssh_host, IntPrompt.ask("Foreign SSH port", default=22))
+        if target[0] == iran_ip:
+            raise ValueError("The SSH target must be the Foreign server.")
+        cfg["foreign_ip"] = target[0]
+        cfg["_overal_ssh_target"] = target
+        cfg["_overal_ssh_bundle"] = Prompt.ask("Local release ZIP for Foreign installation (optional)", default="").strip()
+    cfg["overal_ip_lock"] = Prompt.ask("IP Lock peers (IPv4 list, auto, or blank)", default="").strip()
+    if transport == "raw-icmp" and cfg["overal_ip_lock"]:
+        cfg["overal_icmp_global_lock"] = Confirm.ask("Apply IP Lock to all incoming ICMP echo on Iran?", default=False)
+    cfg["ports"] = ask_port_mappings(limit=50)
+    return cfg
 
 
 def wizard_rakhsh(name, iran_ip, foreign_ip, direction, *, transport=None, inspect_only=False):
@@ -2122,9 +2179,10 @@ def _iran_engine_flow(dir_choice: str, name: str, iran_ip: str):
             ("3", "Backhaul Premium", "10 transports · AnyTLS & IPX"),
             ("4", "C-Tunnel", "Native Reverse transports"),
             ("5", "Rakhsh", "TCP/UDP forwarding and TCP Resume"),
+            ("6", "Overal-Tun", "8 Reverse transports · FRP 0.63.0"),
             ("0", "Back to Main Menu", ""),
         ))
-        eng_c = Prompt.ask("Select Engine", choices=["0", "1", "2", "3", "4", "5"], default="1")
+        eng_c = Prompt.ask("Select Engine", choices=["0", "1", "2", "3", "4", "5", "6"], default="1")
         if eng_c == "0":
             return None
         if eng_c == "1":
@@ -2145,6 +2203,20 @@ def _iran_engine_flow(dir_choice: str, name: str, iran_ip: str):
             if not preview_config(cfg,"iran"):
                 return None
             svc = deploy_backhaul(cfg, "iran", sync_link)
+        elif eng_c == "6":
+            from kerov_overal import deploy, pair_ssh
+            cfg = wizard_overal(name, iran_ip)
+            target = cfg.pop("_overal_ssh_target", None)
+            bundle = cfg.pop("_overal_ssh_bundle", "")
+            sync_link = iran_sync_link(cfg)
+            if not preview_config(cfg, "iran"):
+                return None
+            svc = deploy(cfg, "iran", sync_link)
+            if target:
+                try:
+                    console.print(Text(pair_ssh(cfg, target, bundle), style=OK_C))
+                except (ValueError, OSError, RuntimeError, subprocess.SubprocessError) as error:
+                    console.print(Text(f"Foreign setup failed. The Iran service is ready for manual pairing. {operation_error(error)}", style=WARN_C))
         elif eng_c == "5":
             from kerov_rakhsh import deploy
             cfg = wizard_rakhsh(name, iran_ip, "", "reverse")
@@ -2672,10 +2744,19 @@ def manage_tunnels_menu(query=""):
                 ("6", "Show Sync Link", "Copy the current configuration for the peer"),
                 ("7", "Delete Tunnel", "Remove this instance on this server"),
                 ("8", "Apply Updated Sync Link", "Update this instance from its peer"),
+                *((("9", "Overal-Tun Port Usage", "Today's traffic and open connections"),)
+                  if t["engine"] == "overal" and t["role"] == "iran" else ()),
+                *((("10", "Overal-Tun Studio", "Inspect or manage the protected transport"),)
+                  if t["engine"] == "overal" else ()),
                 ("0", "Back to Tunnel List", ""),
                 ("m", "Main Menu", ""),
             ))
-            act = Prompt.ask("Action", choices=["0", "1", "2", "3", "4", "5", "6", "7", "8", "m"], default="0")
+            choices = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "m"]
+            if t["engine"] == "overal" and t["role"] == "iran":
+                choices.append("9")
+            if t["engine"] == "overal":
+                choices.append("10")
+            act = Prompt.ask("Action", choices=choices, default="0")
             if act == "0":
                 break
             elif act == "m":
@@ -2746,6 +2827,23 @@ def manage_tunnels_menu(query=""):
                     )
                 else:
                     console.print(Text("This legacy tunnel has no saved sync link.", style=WARN_C))
+                pause()
+            elif act == "10":
+                from kerov_overal_ops import cli_studio
+                cli_studio(t)
+                t = next((row for row in list_tunnels() if row["name"] == t["name"]), t)
+            elif act == "9":
+                from kerov_overal_ops import report
+                period = Prompt.ask("Usage period", choices=["today", "7days", "14days", "all"], default="today")
+                table = Table("Port", "Protocol", "Received (bytes)", "Sent (bytes)", "Unique TCP IPs")
+                for row in report(t["name"]):
+                    if row["period"] == period:
+                        table.add_row(str(row["port"]), row["protocol"].upper(), f'{row["received"]:,}',
+                                      f'{row["sent"]:,}', str(row["uniqueIPs"]) if row["protocol"] == "tcp" else "—")
+                if table.row_count:
+                    console.print(table)
+                else:
+                    console.print("No counters available. Check the service and its peer.")
                 pause()
             elif act == "7":
                 if Confirm.ask(f"Permanently delete tunnel '{t['name']}'?", default=False):
@@ -3516,6 +3614,21 @@ def _quick_deploy_winner(best: dict, iran_ip: str, foreign_ip: str, spoof_opts=N
     name = Prompt.ask("Tunnel Instance Name", default=f"win-{eng[:2]}{secrets.randbelow(90)+10}").strip()
     name = "".join(c for c in name if c.isalnum() or c in "-_") or "winner"
     _protect_instance_name(name)
+    if eng == "overal":
+        from kerov_overal import deploy, pair_ssh
+        cfg = wizard_overal(name, iran_ip, transport=tr)
+        target = cfg.pop("_overal_ssh_target", None)
+        bundle = cfg.pop("_overal_ssh_bundle", "")
+        link = iran_sync_link(cfg)
+        service = deploy(cfg, "iran", link)
+        console.print(Text(f"Started {service}", style=OK_C))
+        if target:
+            try:
+                console.print(Text(pair_ssh(cfg, target, bundle), style=OK_C))
+            except (ValueError, OSError, RuntimeError, subprocess.SubprocessError) as error:
+                console.print(Text(f"Foreign setup failed. Use the sync link to pair manually. {operation_error(error)}", style=WARN_C))
+        print_copyable_link("WINNER AUTO-SYNC LINK READY", link, "Apply this link on Foreign via Create Tunnel.")
+        return
     if eng == "rakhsh":
         from kerov_rakhsh import deploy
         addresses = best.get("ipv6") or (iran_ip,foreign_ip)
@@ -3670,7 +3783,7 @@ def _managed_speed_case(tunnel, cfg):
     from kerov_balance_auto import CASES
     case = (cfg.get("engine"), cfg.get("kcp_mode", cfg.get("transport")) if cfg.get("engine") == "paqet"
             else cfg.get("transport"), cfg.get("direction"))
-    entry_role = {"ctunnel":"iran", "rakhsh":"iran", "paqet":"client"}.get(tunnel["engine"], "server")
+    entry_role = {"ctunnel":"iran", "rakhsh":"iran", "overal":"iran", "paqet":"client"}.get(tunnel["engine"], "server")
     return case if (case in CASES and tunnel["role"] == entry_role
                     and tunnel["engine"] != "gretap-ipsec" and cfg.get("iran_ip")) else None
 
@@ -3858,7 +3971,7 @@ def _serve_timed_echo(server, key, deadline):
                   else "[yellow]Peer echo session expired.[/]")
 
 
-ADDED_BENCH_CASES = [("icmp", "icmp", "direct"), *RAKHSH_BENCH_CASES]
+ADDED_BENCH_CASES = [("icmp", "icmp", "direct"), *RAKHSH_BENCH_CASES, *OVERAL_CASES]
 
 MATRIX_BENCH_CASES = BASE_BENCH_CASES + ADDED_BENCH_CASES
 SYNCHRONIZED_BENCH_CASES = [
@@ -3888,6 +4001,9 @@ def _temporary_bench_config(case, iran_ip, foreign_ip, tport, fport, secret, *, 
             cfg["iran_ip"], cfg["foreign_ip"] = (rakhsh.peer_ip((ipv6 or (None,None))[i], transport) for i in (0,1))
         protocol = "udp" if transport in rakhsh.DATAGRAMS else "tcp"
         cfg.update(psk=digest.hex(), balance_local=True, ports=[{"bind":fport, "target":fport, "proto":protocol}])
+    elif engine == "overal":
+        cfg.update(psk=digest.hex(), balance_local=True, overal_mode="medium",
+                   ports=[{"bind":fport, "target":fport, "proto":"tcp"}])
     elif engine in ("brokennode", "backhaul", "paqet"):
         cfg["ports"] = [{"bind": fport, "target": fport, "proto": "tcp"}]
         cfg["token"] = digest.hex()[:32]
@@ -3981,6 +4097,13 @@ def _temporary_bench_endpoint(cfg, side, probe_side, fport, key, tmpdir):
     if cfg["engine"] == "kerov-udp":
         with _kerov_udp_bench_endpoint(cfg, side, fport, key, tmpdir) as detail:
             yield detail
+        return
+    if cfg["engine"] == "overal":
+        from kerov_overal import trial
+        with ExitStack() as stack:
+            if side != probe_side:
+                stack.enter_context(_bench_echo_listener("127.0.0.1", fport, key))
+            yield stack.enter_context(trial(cfg, side, tmpdir))
         return
     if cfg["engine"] in ("dagger", "backhaul", "brokennode", "paqet", "rakhsh"):
         with _process_bench_endpoint(cfg, side, fport, key, tmpdir) as log_path:
@@ -4437,6 +4560,10 @@ def _run_added_bench(conn, case, iran_ip, foreign_ip, tport, fport, secret, tmpd
         return None, "SKIPPED", "IPv6 GRE needs global IPv6 on both servers."
     if case[0] == "rakhsh" and (problem := rakhsh.raw_problem(case[1])):
         return None, "SKIPPED", problem
+    if case[0] == "overal":
+        from kerov_overal import problem as overal_problem
+        if issue := overal_problem(case[1]):
+            return None, "SKIPPED", f"Iran: {issue}"
     cfg, probe_side, key = _temporary_bench_config(case, iran_ip, foreign_ip, tport, fport, secret, ipv6=ipv6)
     peer_options = {}
     wireguard = cfg["engine"] == "kerov-udp"
@@ -4859,7 +4986,7 @@ def _measure_managed_tunnel(tunnel, measurement):
                 "engine": tunnel["engine"], "transport": transport, "direction": tunnel["direction"],
                 "display_status": _bench_outcome(metrics), **metrics, "reason":issue,
             }], title="MANAGED TUNNEL RESULT")
-            iran = (tunnel["role"] == "iran" if tunnel["engine"] in ("ctunnel","rakhsh","tailscale")
+            iran = (tunnel["role"] == "iran" if tunnel["engine"] in ("ctunnel","rakhsh","tailscale","overal")
                     else (tunnel["role"] == "server") == (cfg["direction"] == "reverse"))
             peer = cfg.get("foreign_ip" if iran else "iran_ip")
             _save_bench_history({
@@ -5162,6 +5289,8 @@ def benchmark_menu():
                 or any(case in SYNCHRONIZED_BENCH_CASES for case in bench_cases)):
             test_payload["temporary_matrix"] = True
             test_payload["synchronized_cases"] = True
+        if "overal" in selected_engines:
+            test_payload["overal_matrix"] = True
         if "rakhsh" in selected_engines:
             test_payload["rakhsh_matrix"] = True
         if "kerov-udp" in selected_engines:
@@ -5257,6 +5386,13 @@ def benchmark_menu():
                 pause()
                 return
             auth_expected += " RK1"
+        if test_payload.get("overal_matrix"):
+            if hmac.compare_digest(auth_line, auth_expected):
+                console.print("[red]Update Foreign to Kerov 5.0.0 or later for Overal-Tun tests.[/]")
+                conn.close()
+                pause()
+                return
+            auth_expected += " OT1"
         if not hmac.compare_digest(auth_line, auth_expected):
             console.print(f"[red]✗ Rejected unauthenticated connection from {addr[0]}.[/]")
             conn.close()
@@ -5461,6 +5597,8 @@ def benchmark_menu():
                     auth_line += " KW1"
                 if cfg.get("rakhsh_matrix"):
                     auth_line += " RK1"
+                if cfg.get("overal_matrix"):
+                    auth_line += " OT1"
                 s.sendall((auth_line + "\n").encode())
                 if cfg.get("rakhsh_matrix"):
                     from kerov_rakhsh import global_ipv6
@@ -5486,6 +5624,8 @@ def benchmark_menu():
                                 ipv6=msg.get("ipv6")
                             )
                             ready = {"ready": True}
+                            if config["engine"] == "overal" and not cfg.get("overal_matrix"):
+                                raise ValueError("This benchmark link does not support Overal-Tun.")
                             if config["engine"] == "kerov-udp":
                                 if not cfg.get("kerov_udp_matrix"):
                                     raise ValueError("This benchmark link does not support WireGuard key exchange.")
@@ -6468,6 +6608,8 @@ RELEASE_CORES = {'backhaul': {'6931b4cefad948af639ad97984356ce04d4e61c4d2efdd987
  'icmp': {'4cb34a6d0faf9292d1dc21b01fbeb1e1b176d2d4c728422934b7a1944d772c77': '1.1.0'},
  'paqet': {'67b913ef1d29deef7e65c6e0cf3f71fc706872effe62f2e2f21c66aae04d0d9f': '1.0.0-alpha.41',
            'b6e15a616ae1ef2df2e74272d626ac7ae5255d587db630db49c114edcd06f622': '1.0.0-alpha.41'},
+ 'overal': {'53c2731f6b36e5c538229ccf476391b89b80e522a84c59ca98c85f90de055564': '0.63.0', '6c7d2572ec6725f37d527493cd8b42b927ad5cf89d395be71580dd49a92a89c5': '0.63.0'},
+ 'overal-client': {'a4f2eb458864b74f63e95a395a5dcb150c799524bc652a0edcdf48f411549d9d': '0.63.0', 'e7d2ddf1d6075b513a1a3a0053244cda134b983117d5ee5725be6599fdd8271f': '0.63.0'},
  'rakhsh': {'87b8ae0b27222d950fd2b9f38abf62d53b7d2d539a3d58fbc856e9ca8e5308e0': '0.2.0'},
  'udp2raw': {'903b0ee4516ce19935454ab5371c99aa3efbbae7a59d8252afac8f3ee35fe9c6': ''}}
 
@@ -6565,10 +6707,13 @@ def server_core_status():
         ("C-Tunnel", "Direct / Reverse", BINS["ctunnel"]),
         ("Tailscale", "Tailnet TCP / UDP", shutil.which("tailscale") or "/usr/bin/tailscale"),
         ("Rakhsh", "Direct / Reverse", BINS["rakhsh"]),
+        ("Overal-Tun", "Reverse · FRP 0.63.0", BINS["overal"]),
     ])
     for label, d, path in rows:
         ok_bin = _ctunnel_ready() if path == BINS["ctunnel"] else Path(path).is_file() and os.access(path, os.X_OK)
         status = "[bold green]✔ INSTALLED[/]" if ok_bin else "[bold red]✗ MISSING[/]"
+        if path == BINS["overal"] and not os.access(BINS["overal-client"], os.X_OK):
+            status = "[bold red]✗ CLIENT CORE MISSING[/]"
         if path == BINS["icmp"] and not ok_bin:
             status = "[yellow]CORE FILE REQUIRED[/]"
         if path == BINS["udp2raw"] and ok_bin and not os.access(BINS["wg"], os.X_OK):
@@ -6630,6 +6775,11 @@ def _cleanup_tunnel(t: dict):
                     runtime.rmdir()
                 except OSError:
                     pass
+    if eng == "overal":
+        from kerov_overal_ops import store_path
+        database = store_path(name)
+        for file in (database, database.with_suffix(".display.json"), Path(str(database) + "-journal")):
+            file.unlink(missing_ok=True)
     if eng in ("backhaul", "dagger") and SAFE_NAME_RE.fullmatch(name):
         for prefix in (("bh-",) if eng=="backhaul" else ("dc-", "dc-origin-")):
             for suffix in ("key","crt"):
@@ -6696,7 +6846,7 @@ def removal_plan(tunnels):
     """Refuse ambiguous ownership before stopping anything."""
     expected = {"kerov-watchdog","kerov-web","kerov-balance","kerov-balance-probe"}
     prefixes = {"brokennode":"bn","backhaul":"bh","dagger":"dc","paqet":"pq",
-                "rakhsh":"rakhsh","tailscale":"tailscale","kerov-udp":"udp","leech":"leech","qs":"qs",
+                "rakhsh":"rakhsh","overal":"overal","tailscale":"tailscale","kerov-udp":"udp","leech":"leech","qs":"qs",
                 "gretap-ipsec":"l2","ctunnel":"ct","icmp":"icmp"}
     for tunnel in tunnels:
         name, engine, service = tunnel["name"], tunnel["engine"], tunnel["service"]
@@ -6722,7 +6872,7 @@ def removal_plan(tunnels):
             raise ValueError("Check unit ownership: "+unit.name)
         if unit.stem in expected:
             continue
-        if not re.fullmatch(r"kerov-(?:bn|bh|dc|pq|l2|ct|udp|icmp|rakhsh|tailscale|leech|qs)-[A-Za-z0-9_-]+",unit.stem):
+        if not re.fullmatch(r"kerov-(?:bn|bh|dc|pq|l2|ct|udp|icmp|rakhsh|overal|tailscale|leech|qs)-[A-Za-z0-9_-]+",unit.stem):
             raise ValueError("Unrecognized unit, retained: "+unit.name)
         if not any(line.startswith("Description=Kerov Tunnel - ") for line in unit.read_text().splitlines()):
             raise ValueError("Unverified unit, retained: "+unit.name)
@@ -6814,6 +6964,11 @@ def uninstall_kerov():
     if any(META_DIR.glob("*.json")) or any(SYSTEMD_DIR.glob("kerov-*.service")):
         raise RuntimeError("New or remaining services detected. Keeping project files.")
     cleanup_runtime()
+    gateway = Path("/run/kerov-overal-gateway")
+    if not run_cmd(["systemctl", "is-active", "--quiet", "kerov-overal-gateway.service"]).returncode:
+        run_cmd(["systemctl", "stop", "kerov-overal-gateway.service"], check=True, timeout=20)
+    if gateway.is_dir() and not gateway.is_symlink():
+        shutil.rmtree(gateway)
     if Confirm.ask("Also remove bundled core binaries?", default=True):
         passkey = Path("/etc/brokennode/passkey")
         if passkey.is_file() and Confirm.ask("Delete the shared BrokenNode passkey? Only if no other installation uses it", default=False):
@@ -6830,7 +6985,7 @@ def uninstall_kerov():
                     Path(file).unlink(missing_ok=True)
                 run_cmd(["systemctl","daemon-reload"],check=True)
         for b in ("/usr/local/lib/kerov/cores/ICMPTunnel", "/usr/local/bin/brokennode", "/usr/local/bin/DaggerLauncher", "/usr/local/bin/backhaul_premium",
-                  "/usr/local/bin/udp2raw", "/root/backhaul-core/backhaul_premium", BINS["rakhsh"]):
+                  "/usr/local/bin/udp2raw", "/root/backhaul-core/backhaul_premium", BINS["rakhsh"], BINS["overal"], BINS["overal-client"]):
             Path(b).unlink(missing_ok=True)
         Path("/opt/paqet-plus/paqet-plus").unlink(missing_ok=True)
         runtime = Path("/usr/local/lib/DaggerConnect-offline-v4.3.1")
@@ -7379,6 +7534,14 @@ def main():
         sys.exit(1)
     if sys.argv[1:] == ["--compact"]:
         os.environ["KEROV_COMPACT"] = "1"
+    if sys.argv[1:] == ["--overal-apply"]:
+        from kerov_overal import receive_ssh
+        try:
+            receive_ssh()
+        except (ValueError, KeyError, OSError, RuntimeError, subprocess.SubprocessError) as error:
+            print(operation_error(error), file=sys.stderr)
+            sys.exit(1)
+        return
     if sys.argv[1:] == ["--watchdog"]:
         run_watchdog_daemon()
         return

@@ -1,10 +1,11 @@
-# Kerov Tunnel v4.0.0
+# Kerov Tunnel v5.0.1
 
 Multi-core tunnel manager & smart benchmark CLI for Ubuntu 22.04+ (amd64 / arm64).
 
-See [راهنمای فارسی و محدودیت‌ها](docs/Release-4.0.0-FA.md) for release notes and the upgrade procedure.
+See [راهنمای نصب و امکانات Overal-Tun](docs/Release-5.0.1-FA.md) for the installation and pairing steps.
+The original [4.0.0 release notes](docs/Release-4.0.0-FA.md) describe the earlier maintenance changes.
 
-Both hosts should use 4.0.0. The base ZIP includes the existing cores. Run
+Use the same Kerov release on both hosts. The base ZIP includes the existing cores and Overal-Tun FRP for Linux amd64 and arm64. Run
 `sudo bash make-offline-bundle.sh` on a matching online Ubuntu host to collect dependencies.
 A prepared bundle is specific to the Ubuntu release and architecture. Verify its SHA256 on transfer.
 The CLI and web panel can exchange protected `kerov-sealed://` tunnel links. Use a separate
@@ -36,6 +37,7 @@ PYTHONPATH set to the project directory to check the native configs and local TC
 
 ## Tunnel Engines
 **Reverse (Iran = Server | Foreign = Client)**
+- Overal-Tun v6.0 transports via FRP v0.63.0 — TLS, WSS, QUIC, KCP, Stealth Pro+, FakeTCP, Raw ICMP and Raw UDP. Available in CLI, web, Smart Benchmark and Load Balancing.
 - BrokenNode — 12 transports + presets + IP-Spoofing
 - DaggerConnect v4.3.1 offline — 13 transports + Cloudflare CDN + IPX TUN + DC6
 - Backhaul Premium — tcp, tcpmux, xtcpmux, ws, wss, wsmux, wssmux, xwsmux, anytls, tun/ipx
@@ -206,8 +208,6 @@ Restart resets runtime state and interrupts active connections. On exit,
 automatic groups created with this build also restart their registered
 members. Older or manual exit groups restart only the responder.
 
-[Persian release report](docs/Kerov-v2.3.30-Release-Report-FA.md) · [Persian test report](docs/Kerov-v2.3.30-QA-FA.md)
-
 ### Speed Test
 
 Start on the server with the local forward or private interface. Open **Speed Test** in the web panel or **12 → Speed Test** in the CLI. Pick a running tunnel. Timed speed tests for TCP group members use the installed route and its authenticated exit probe. Other tests use a peer link. If shown, choose **Isolated** for a temporary TCP test on the same carrier type or **Existing** to measure through a configured TCP forward to an unused exit port. An isolated test uses its own carrier and defaults for that carrier. Existing mode measures the configured path and requires an unused destination port for the responder.
@@ -238,8 +238,8 @@ update the CLI and install the bundled cores without downloading packages or
 restarting existing tunnels.
 
 ```bash
-unzip Kerov-Tunnel-v4.0.0.zip -d kerov-v4.0.0
-cd kerov-v4.0.0/kerov-tunnel
+unzip Kerov-Tunnel-v5.0.1-Clean.zip -d kerov-v5.0.1
+cd kerov-v5.0.1/kerov-tunnel
 sudo bash kerov-install.sh --offline
 sudo kerov
 ```
@@ -314,12 +314,12 @@ Test traffic through the Iran SOCKS5 endpoint, port 1010 by default.
 ## C-Tunnel
 
 `cores/ctunnel/` contains the unmodified official C-Tunnel v2.1.0 CLI and engine
-binaries for Linux amd64, arm64 and armv7, the kernel helper, the systemd files,
+binaries for Linux amd64, arm64 and armv7 in per-architecture XZ archives, plus the kernel helper, the systemd files,
 the upstream installer, and the corresponding source archive. Kerov verifies
 the official SHA-256 manifest and the assets it installs. On a server with
 systemd, install only the C-Tunnel core directly from the ZIP by running
 `sudo bash kerov-install.sh --ctunnel-core-only` from the extracted project
-directory. This option also works without Kerov's Python dependencies. Install
+directory. The installer extracts these binaries with xz-utils or Python 3's standard library. Install
 `iproute2` and `iptables` for native methods and forwarding that require them.
 
 The native panel and watchdog files are included for standalone use. Kerov's

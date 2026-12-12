@@ -26,6 +26,9 @@ ARCH=$(kerov_udp2raw_arch) || err "Unsupported arch: $(uname -m)"
 (cd "$CORES_DIR/rakhsh" && sha256sum -c rakhsh-x86_64-unknown-linux-musl.sha256) ||
   err "The Linux amd64 Rakhsh bundle is missing or invalid."
 
+(cd "$CORES_DIR/overal" && sha256sum --check --strict SHA256SUMS) ||
+  err "The Overal-Tun FRP bundle is missing or invalid."
+
 STAGE=$(mktemp -d)
 trap 'rm -rf -- "$STAGE"' EXIT
 mkdir -p "$STAGE/kerov-tunnel"
@@ -60,7 +63,7 @@ if [[ "${KEROV_INCLUDE_DEBS:-1}" == 1 ]]; then
     mkdir -p "$STAGE/kerov-tunnel/offline-debs"
     cd "$STAGE/kerov-tunnel/offline-debs"
     printf '%s\n' "$ID-$VERSION_ID-$(dpkg --print-architecture)" > platform
-    packages=(python3 python3-rich python3-psutil python3-yaml python3-cryptography iproute2 openssl ca-certificates iputils-ping iptables libpcap-dev strongswan strongswan-swanctl wireguard-tools socat tar gzip curl wget jq unzip procps kmod strongswan-pki)
+    packages=(python3 python3-rich python3-psutil python3-yaml python3-cryptography iproute2 openssl ca-certificates iputils-ping iptables libpcap-dev strongswan strongswan-swanctl wireguard-tools socat tar gzip curl wget jq unzip procps kmod strongswan-pki nginx certbot openssh-client)
     echo "${packages[*]}" > packages.txt
     apt-get update -qq
     mkdir -p partial

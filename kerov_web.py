@@ -63,7 +63,7 @@ OPTIONAL_FONT_FILES = {
 }
 
 FLOWS = {"balance-auto", "balance-join", "create", "coordinator", "peer", "managed", "speed-peer", "watchdog", "mtu", "tune", "backup", "restore"}
-COMMANDS = {"start", "stop", "restart", "delete", "logs", "link", "ping", "config", "ports", "edit"}
+COMMANDS = {"start", "stop", "restart", "delete", "logs", "link", "ping", "config", "ports", "edit", "overal-usage", "overal-studio"}
 SESSION_AGE = 8 * 3600
 SESSION_COOKIE = "__Host-kerov_session"
 
@@ -1165,7 +1165,7 @@ def editable_forwards(tunnel):
     owner = {r["name"] for r in balance.settings("entry").get("routes", [])}
     if kerov.is_balance_route(tunnel) or cfg.get("group_member") or tunnel["name"] in owner:
         raise ValueError("Edit the public port on the Load Balancing page for a group member.")
-    if tunnel["engine"] not in {"ctunnel", "brokennode", "backhaul", "dagger", "paqet", "tailscale", "rakhsh"}:
+    if tunnel["engine"] not in {"ctunnel", "brokennode", "backhaul", "dagger", "paqet", "tailscale", "rakhsh", "overal"}:
         raise ValueError("Public port editing is unavailable for this engine.")
     if not balance.local_forward_side(tunnel, cfg):
         raise ValueError("Open the tunnel on the entry server to edit its public port.")
@@ -1232,7 +1232,7 @@ def edit_tunnel_port(tunnel, data):
     if any(p["bind"] == new and protocols.intersection(balance.mapping_protocols(p)) for p in mappings):
         raise ValueError("A forward in this tunnel already uses the new port.")
     kerov._check_added_listeners([(proto, new) for proto in protocols])
-    if tunnel["engine"] in ("tailscale", "rakhsh"):
+    if tunnel["engine"] in ("tailscale", "rakhsh", "overal"):
         next_mappings = [{**p, "bind":new} if p["bind"] == old else p for p in mappings]
         result = edit_tunnel_configuration(tunnel, {"configuration":{**cfg, "ports":next_mappings}})
         return {"ports":next_mappings, "changed":result.get("changed", False)}
@@ -1288,6 +1288,9 @@ def tunnel_edit_original(tunnel):
         raise ValueError("Use Edit group and members for a managed balancing route.")
     from kerov_web_worker import safe_link
     cfg = safe_link(tunnel.get("sync_link", ""), "kerov")
+    if tunnel["engine"] == "overal":
+        from kerov_overal import defaults
+        cfg = defaults(cfg)
     if cfg.get("group_member"):
         raise ValueError("This tunnel uses group-specific forwarding. Edit it through Load Balancing.")
     if cfg["name"] != tunnel["name"] or cfg["engine"] != tunnel["engine"]:
@@ -1366,6 +1369,9 @@ def apply_tunnel_config(tunnel, side, cfg):
         service = deploy(cfg, update=True)
         command("systemctl", "start", service, timeout=25)
         return service
+    if engine == "overal":
+        from kerov_overal import deploy
+        return deploy(cfg, side, link, update=True)
     if engine == "rakhsh":
         from kerov_rakhsh import deploy
         return deploy(cfg, side, link)
@@ -1434,6 +1440,22 @@ def tunnel_action(name, action, data, server):
     if action not in COMMANDS:
         raise APIError(404, "Unknown tunnel action.")
     tunnel = safe_tunnel(name)
+    if action == "overal-usage":
+        from kerov_overal import usage
+        from kerov_overal_ops import report
+        live = usage(tunnel)
+        return {"rows":live, "history":report(tunnel["name"])}
+    if action == "overal-studio":
+        if tunnel["engine"] != "overal":
+            raise ValueError("This operation is available for Overal-Tun.")
+        from kerov_overal_ops import studio, studio_action
+        if not data:
+            return studio(tunnel)
+        with server.operations:
+            with server.lock:
+                if any(not job.finished for job in server.jobs.values()):
+                    raise APIError(409, "Finish or cancel the active workflow first.")
+            return {**studio_action(tunnel, data), **studio(safe_tunnel(name))}
     if action == "logs":
         return {"text": tunnel_logs(tunnel)}
     if action == "link":
@@ -1655,6 +1677,8 @@ class Handler(BaseHTTPRequestHandler):
         if not write and path == "/api/cores":
             result = {key: kerov._ctunnel_ready() if key == "ctunnel" else os.access(kerov.core_executable(key), os.X_OK)
                       for key in kerov.BINS}
+            from kerov_overal import problem as overal_problem
+            result["overal"] = not overal_problem()
             result["tailscale"] = shutil.which("tailscale") is not None
             return result
         if not write and path == "/api/jobs/active":
