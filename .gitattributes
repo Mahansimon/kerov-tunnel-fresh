@@ -4,3 +4,4 @@
 cores/** binary
 *.tar.gz binary
 *.zip binary
+*.tar.xz binary
