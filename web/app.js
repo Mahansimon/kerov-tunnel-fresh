@@ -395,6 +395,7 @@ async function api(path, data) {
   const revision = state.authRevision;
   const budget = path === "/api/tailscale" && data?.action === "setup" ? 290000 :
     path === "/api/tailscale" && data?.action === "forward" ? 65000 :
+    path.endsWith("/overal-studio") && data?.mode === "certificate" ? 210000 :
     path === "/api/balance" && ["restart","rebind","edit"].includes(data?.action) ? 130000 :
     (path.endsWith("/ports") && data?.newPort || path.endsWith("/edit") && (data?.configuration || data?.link)) ? 180000 : path.startsWith("/api/balance") || path.startsWith("/api/tunnel/") ? 65000 : 15000;
   const options = {cache:"no-store",signal:AbortSignal.timeout(budget)};
@@ -563,7 +564,7 @@ function showPanel(identity) {
   $("panel").classList.toggle("viewer",state.viewer);
   $("access-banner").hidden=!state.viewer;
   $("scope-panel").hidden=state.viewer;
-  document.querySelector(".brand small").textContent=identity.version||"v4.0.0";
+  document.querySelector(".brand small").textContent=identity.version||"v5.0.1";
   state.live=true;
   updateStatus();
   $("panel").hidden = false;
@@ -1239,7 +1240,12 @@ function renderTunnelModal() {
   if (!tunnel) { navigate("tunnels"); return; }
   const tabs = tunnel.engine === "manual-ip" ? ["health"] : ["health","logs","config","link"];
   if (tunnel.engine !== "manual-ip") tabs.splice(1,0,"edit");
-  if (["ctunnel","backhaul","brokennode","dagger","paqet","rakhsh"].includes(tunnel.engine)) tabs.splice(2,0,"ports");
+  if (["ctunnel","backhaul","brokennode","dagger","paqet","rakhsh","overal"].includes(tunnel.engine) &&
+      (tunnel.engine !== "overal" || tunnel.role === "iran")) tabs.splice(2,0,"ports");
+  if (tunnel.engine === "overal") {
+    tabs.splice(2,0,"overal-studio");
+    if (tunnel.role === "iran") tabs.splice(4,0,"overal-usage");
+  }
   const root = $("tunnel-detail");
   root.replaceChildren(make("article",{className:"card tunnel-expanded"},
     make("header",{className:"tunnel-expanded-head"},make("h2",{},ltr(tunnel.name)),
@@ -1308,7 +1314,12 @@ function outputBlock(text, id) {
 function editableTunnelFields(record, editor, view) {
   const labels = {transport:"transport",iran_ip:"endpointIr",foreign_ip:"endpointForeign",tunnel_port:"editCarrierPort",
     ct_port:"editCarrierPort",carrier_port:"editCarrierPort",wg_port:"editWireGuardPort",socks_port:"editSocksPort",
-    api_port:"editApiPort",mtu:"editMTU",ct_mtu:"editMTU",token:"editSecret",psk:"editSecret",key:"editSecret"};
+    api_port:"editApiPort",mtu:"editMTU",ct_mtu:"editMTU",token:"editSecret",psk:"editSecret",key:"editSecret",
+    overal_domain:"overalDomain",overal_shared:"overalShared",overal_acme:"overalACME",
+    overal_acme_email:"overalEmail",overal_mode:"overalProfile",overal_mux:"overalMux",overal_failover:"overalFailover",
+    overal_ip_lock:"overalIPLock",overal_icmp_global_lock:"overalICMPLock",overal_decoy:"overalDecoy",
+    overal_shield:"overalShieldMode",overal_shield_sni:"overalShieldHost",overal_shield_ttl:"overalShieldTTL",
+    overal_shield_badsum:"overalShieldChecksum",overal_cipher:"overalRawCipher",overal_auth:"overalRawAuth"};
   let cfg;
   try { cfg = JSON.parse(editor.value); }
   catch { cfg = record.configuration; }
@@ -1328,7 +1339,19 @@ function editableTunnelFields(record, editor, view) {
       input = make("select",{dir:"ltr",onchange:event => set(field,event.target.value)},
         record.transports.map(option => make("option",{value:option},option)));
       input.value = value;
+    } else if (typeof value === "boolean") {
+      input = make("input",{type:"checkbox",onchange:event => set(field,event.target.checked)});
+      input.checked = value;
     } else {
+      const selectOptions = {overal_mode:["medium","turbo","advanced"],overal_acme:["manual","standalone","webroot"],
+        overal_shield:["off","combo","fake","frag"],overal_cipher:["none","xor","aes128cbc"],
+        overal_auth:["crc32","md5","hmac_sha1","none"]}[field];
+      if (selectOptions) {
+        input = make("select",{dir:"ltr",onchange:event => set(field,event.target.value)},
+          selectOptions.map(option => make("option",{value:option},option)));
+        input.value = value;
+        return controlField(t(label),input);
+      }
       const secret = ["token","psk","key"].includes(field);
       input = make("input",{value,dir:"ltr",type:secret ? "password" : typeof value === "number" ? "number" : "text",
         min:typeof value === "number" ? 0 : null,autocomplete:"off",
@@ -1443,6 +1466,60 @@ function renderTunnelDetails() {
         }},controlField(t("editInboundPort") + " · " + targets,input),
         make("button",{type:"submit",className:"button primary",disabled:view.busy ? "" : null},t("saveInboundPort")));
       }).filter(Boolean) : view.errors ? null : message(t("loading"))));
+  } else if (view.tab === "overal-usage") {
+    const periods = [["today","trafficToday"],["7days","overalLast7"],["14days","overalLast14"],["all","trafficTotal"]];
+    const period = view.overalPeriod || "today";
+    const history = value?.history?.filter(row => row.period === period) || [];
+    children.push(formCard(t("overal-usage"),
+      wizardField(t("overalPeriod"),periods.map(([id,label]) => [id,t(label)]),period,"overal-period",
+        selected => {view.overalPeriod = selected; renderTunnelDetails();}),
+      button(t("logRefresh"),{disabled:view.busy ? "" : null,onclick:() => tunnelRequest("overal-usage")}),
+      history.length ? table([t("entryPort"),t("protocol"),t("rx"),t("tx"),t("overalUnique")],
+        history.map(row => [ltr(row.port),row.protocol.toUpperCase(),volume(row.received),volume(row.sent),
+          row.protocol === "tcp" ? ltr(row.uniqueIPs) : "—"])) : message(t(value ? "overalNoUsage" : "loading")),
+      value?.rows?.length ? table([t("entryPort"),t("protocol"),t("overalConnections")],
+        value.rows.map(row => [ltr(row.port),row.protocol.toUpperCase(),ltr(row.connections)])) : null));
+  } else if (view.tab === "overal-studio") {
+    if (value) {
+      const controls = [[null,"logRefresh"],["verify","overalVerify"],["tune","overalTune"]];
+      if (value.role === "iran") {
+        if (value.certificateHost && value.acmeMode !== "manual") controls.push(["certificate","overalRenew"]);
+        controls.push(["auto-lock","overalAutoLock"],["unlock","overalUnlock"]);
+      }
+      if (value.role === "foreign" && value.shieldMode !== "off") controls.push(["probe","overalProbe"]);
+      if (["faketcp","raw-icmp","raw-udp"].includes(value.transport)) controls.push(["rekey","overalRekey"]);
+      children.push(formCard(t("overal-studio"),
+        make("div",{className:"log-toolbar"},controls.map(([mode,label]) => button(t(label),{disabled:view.busy ? "" : null,onclick:() => {
+          if (["tune","rekey","certificate","auto-lock","unlock"].includes(mode) && !window.confirm(t(label) + "?")) return;
+          tunnelRequest("overal-studio",mode ? {mode} : {});
+        }}))),
+        make("dl",{className:"detail-list"},[
+          ["transport",value.watchdog?.carrier || value.transport],["overalIPLock",value.ipLock || "—"],
+          ["overalProfile",value.profile],["overalShieldMode",value.shieldMode],
+          ["overalDomain",value.certificateHost || "—"]].map(([label,detail]) =>
+            make("div",{},make("dt",{},t(label)),make("dd",{},ltr(detail))))),
+        value.shield || value.watchdog || value.diagnostics || value.probe ? outputBlock(JSON.stringify(
+          {shield:value.shield,watchdog:value.watchdog,diagnostics:value.diagnostics,probe:value.probe},null,2)) : null,
+        value.message ? make("p",{},tr(value.message)) : null,
+        value.link ? copyLink(value.link,"link") : null));
+      const display = value.display;
+      const enabled = make("input",{type:"checkbox"});
+      enabled.checked = display.enabled;
+      const input = (key,max) => make("input",{type:"number",required:"",step:"0.1",min:"0",max,value:display[key],dir:"ltr"});
+      const multiplier = input("multiplier",20), floor = input("floor",10000), ping = input("pingMultiplier",20);
+      const simulated = rateValue => Number.isFinite(rateValue) ? Math.max(display.floor,rateValue * display.multiplier) : null;
+      const rtt = view.views.ping?.latency;
+      children.push(formCard(t("overalSimulation"), make("form",{className:"workflow-prompt",onsubmit:event => {
+        event.preventDefault();
+        tunnelRequest("overal-studio",{mode:"display",enabled:enabled.checked,multiplier:multiplier.valueAsNumber,
+          floor:floor.valueAsNumber,pingMultiplier:ping.valueAsNumber});
+      }},controlField(t("overalSimulation"),enabled),controlField(t("overalMultiplier"),multiplier),
+      controlField(t("overalFloor"),floor),controlField(t("overalPingMultiplier"),ping),
+      make("button",{type:"submit",className:"button primary",disabled:view.busy ? "" : null},t("saveConfig"))),
+      display.enabled ? outputBlock(t("overalSimulation") + " · ↓ " + metricRate(simulated(tunnel.throughput?.[0])) +
+        " · ↑ " + metricRate(simulated(tunnel.throughput?.[1])) + " · RTT " +
+        (Number.isFinite(rtt) ? (rtt * display.pingMultiplier).toFixed(1) + " ms" : "—")) : null));
+    } else if (!view.errors) children.push(message(t("loading")));
   } else if (view.tab === "config") {
     const editor = value?.editable ? make("textarea",{dir:"ltr",rows:16,spellcheck:"false",value:value.text,"aria-label":t("config")}) : null;
     children.push(formCard(t("configView"),value ? make("p",{className:"muted"},t(value.editable ? "configNumeric" : "configCLI")) : null,
@@ -2205,6 +2282,33 @@ Object.assign(translations, {
   activeWorkBlocksCreate:["A benchmark or another operation is still running on this server.","بنچمارک یا عملیات دیگری هنوز روی سرور فعال است."],
   trafficToday:["Today","امروز"], trafficMonth:["This month","این ماه"], trafficTotal:["Observed total","کل ثبت‌شده"],
   noPeerReply:["No reply","بدون پاسخ"],
+  "overal-usage":["Overal-Tun port usage","مصرف پورت‌های Overal-Tun"],
+  "overal-studio":["Overal-Tun Studio","استودیوی Overal-Tun"],
+  overalPeriod:["Usage period","دورهٔ مصرف"],overalLast7:["Last 7 days","۷ روز گذشته"],
+  overalLast14:["Last 14 days","۱۴ روز گذشته"],overalUnique:["Unique TCP IPs","IPهای یکتای TCP"],
+  overalDomain:["Certificate hostname","نام دامنهٔ گواهی"],overalShared:["Shared HTTPS port","پورت مشترک HTTPS"],
+  overalACME:["Certificate setup","روش دریافت گواهی"],overalEmail:["Let's Encrypt email","ایمیل Let’s Encrypt"],
+  overalProfile:["Speed profile","پروفایل سرعت"],overalMux:["TCP multiplexing","مالتی‌پلکس TCP"],
+  overalFailover:["TLS/WSS watchdog","واچ‌داگ TLS/WSS"],overalIPLock:["IP Lock","قفل IP"],
+  overalICMPLock:["Host-wide ICMP echo lock","قفل درخواست Echo در کل سرور"],
+  overalDecoy:["Cover website","وب‌سایت پوششی"],overalShieldMode:["NFQUEUE mode","حالت NFQUEUE"],
+  overalShieldHost:["NFQUEUE hostname","دامنهٔ NFQUEUE"],overalShieldTTL:["NFQUEUE TTL","TTL سپر NFQUEUE"],
+  overalShieldChecksum:["Fake packet bad checksum","چک‌سام نامعتبر بستهٔ نمایشی"],
+  overalRawCipher:["Raw cipher","رمز Raw"],overalRawAuth:["Raw authentication","احراز هویت Raw"],
+  overalVerify:["Diagnostics","عیب‌یابی"],overalTune:["Apply server network profile","اعمال پروفایل شبکه روی سرور"],
+  overalAutoLock:["Auto IP Lock","قفل خودکار IP"],overalUnlock:["Disable IP Lock","غیرفعال‌کردن قفل IP"],
+  overalRenew:["Issue or renew certificate","صدور یا تمدید گواهی"],overalProbe:["Probe NFQUEUE","تست زندهٔ NFQUEUE"],
+  overalRekey:["Rotate raw key","تعویض کلید Raw"],overalSimulation:["Simulated display","نمایش شبیه‌سازی‌شده"],
+  overalMultiplier:["Speed multiplier","ضریب سرعت"],overalFloor:["Minimum speed in Mbps","کف سرعت برحسب Mbps"],
+  overalPingMultiplier:["Ping multiplier","ضریب پینگ"],"Transports to analyze":["Transports to analyze","ترنسپورت‌های مورد آزمون"],
+  overalReceived:["Received today","دریافت امروز"],overalSent:["Sent today","ارسال امروز"],
+  overalConnections:["Open connections","اتصال‌های باز"],overalNoUsage:["No port counters available","هنوز آماری برای پورت‌ها ثبت نشده است"],
+  "Overal-Tun speed profile":["Overal-Tun speed profile","پروفایل سرعت Overal-Tun"],
+  "Enable TCP multiplexing?":["Enable TCP multiplexing?","فعال‌سازی TCP Mux"],
+  "HTTPS cover website (optional)":["HTTPS cover website (optional)","وب‌سایت پوششی HTTPS (اختیاری)"],
+  "Allowed peer IPv4 addresses (optional, comma-separated)":["Allowed peer IPv4 addresses (optional, comma-separated)","IPv4 همتاهای مجاز (اختیاری، جداشده با کاما)"],
+  "Foreign SSH IPv4 address (optional)":["Foreign SSH IPv4 address (optional)","آدرس IPv4 سرور خارج برای SSH (اختیاری)"],
+  "Foreign SSH port":["Foreign SSH port","پورت SSH سرور خارج"],
   tunnelDetail:["Tunnel management","مدیریت تونل"], tunnelDetailDesc:["Live health, diagnostics and service controls.","وضعیت زنده، عیب‌یابی و کنترل سرویس."],
   roleSection:["Server role","نقش این سرور"], iranRole:["Iran server","سرور ایران"], foreignRole:["Foreign server","سرور خارج"], iranDesc:["Create a tunnel and generate the peer link","ساخت تونل و تولید لینک همگام‌سازی"],
   foreignDesc:["Apply a sync link from the Iran server","وارد کردن لینک همگام‌سازی سرور ایران"],
@@ -2505,7 +2609,7 @@ function portSection(settings) {
       wizardField(t("protocol"),settings.protocols.map(proto => [proto,proto.toUpperCase()]),row.proto,"port-protocol-" + index,
         protocol => {row.proto = protocol;}),
       button(glyph("close"),{"aria-label":t("removeMapping"),onclick:() => {rows.splice(index,1); renderSettings();}}))),
-    ["brokennode","dagger","backhaul","ctunnel","paqet","rakhsh"].includes(state.create.draft.engine) ?
+    ["brokennode","dagger","backhaul","ctunnel","paqet","rakhsh","overal"].includes(state.create.draft.engine) ?
       make("label",{className:"choice"},make("input",{type:"checkbox",checked:state.create.draft.remapPorts ? "" : null,
         onchange:event => {state.create.draft.remapPorts = event.target.checked;}}),t("remapLocalPorts")) : null,
     button("+ " + t("addMapping"),{disabled:rows.length >= (settings.limit ?? 50) ? "" : null,onclick:() => {
@@ -2677,7 +2781,7 @@ Object.assign(translations, {
   balReason_ready:["Authenticated probe","تست معتبر تا مقصد"],
   "balance-auto":["Test and create a new group","آزمون و ساخت گروه تازه"],
   "balance-join":["Join from the exit server","پیوستن از سرور خارج"],
-  "balance-autoDesc":["Tests supported forwarding modes across DaggerConnect, Backhaul, BrokenNode, paqet-plus, C-Tunnel, Rakhsh and GRE/IPsec. The five highest-scoring healthy paths (or up to eight chosen manually) share one public TCP and/or UDP port.","حالت‌های فوروارد سازگار در DaggerConnect، Backhaul، BrokenNode، paqet-plus، C-Tunnel، رخش و GRE/IPsec تست می‌شوند. تا پنج مسیر برتر خودکار انتخاب می‌شوند یا مسیرها را دستی انتخاب کن."],
+  "balance-autoDesc":["Tests the supported forwarding modes, including Overal-Tun. The five highest-scoring healthy paths (or up to eight chosen manually) share one public TCP and/or UDP port.","حالت‌های فوروارد سازگار از جمله Overal-Tun تست می‌شوند. تا پنج مسیر برتر خودکار انتخاب می‌شوند یا مسیرها را دستی انتخاب کن."],
   "balance-joinDesc":["On the exit server open Load Balancing → Join automatic group and paste this private link.","روی سرور خارج وارد توزیع بار ← پیوستن به گروه خودکار شوید و این لینک خصوصی را بچسبانید."],
   balanceAutoStart:["Start on entry server","شروع روی سرور ورودی"], balanceJoinStart:["Join on exit server","پیوستن روی سرور خارج"],
   balanceInstall:["Install on both servers","ساخت روی هر دو سرور"], balanceVerify:["Verify paths","بررسی تونل‌های ساخته‌شده"],
