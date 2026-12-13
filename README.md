@@ -15,6 +15,20 @@ password recovery files when read. Reset the password if recovery is unavailable
 Run `python3 -m unittest discover -s tests -v` with Python 3.10+, rich, PyYAML, psutil,
 cryptography, OpenSSL and Node 20+ for the complete local suite.
 
+## Install
+Online:
+```bash
+curl -fsSL https://raw.githubusercontent.com/Mahansimon/kerov-tunnel-fresh/main/setup-kerov.sh | sudo bash
+```
+
+Offline (Iran server without GitHub access):
+```bash
+# On the foreign server (creates ./kerov-tunnel-full-offline.zip in the current directory)
+curl -fsSL https://raw.githubusercontent.com/Mahansimon/kerov-tunnel-fresh/main/setup-kerov.sh | sudo bash -s -- --offline
+# Copy kerov-tunnel-full-offline.zip to the Iran server, then:
+unzip kerov-tunnel-full-offline.zip && cd kerov-tunnel && sudo bash kerov-install.sh --offline
+```
+
 ## What's new in 4.0.0
 
 Use Settings to limit named users to specific tunnels. The same permissions are
@@ -52,8 +66,7 @@ PYTHONPATH set to the project directory to check the native configs and local TC
 
 ## Web panel appearance
 
-The panel uses a charcoal and orange interface inspired by the
-[MIT-licensed NeoTunnel panel](https://github.com/neoauroraproject/neotunnel).
+The panel uses a charcoal and orange interface inspired by the Kerov.
 Vazirmatn and Unbounded are bundled for offline use. The top bar switches the
 language, light or dark theme, and live monitoring. The overview shows measured
 interface traffic for the paths displayed. The Statistics page offers live data, persisted minute averages over 24 hours
@@ -481,20 +494,6 @@ Ping the peer's private address to check traffic across the tunnel.
 After upgrading from an earlier release, select a **Retired Private IP** entry
 in **Manage Tunnels** and confirm removal. Repeat on each host that has an
 instance. The upgrade itself leaves installed instances in place.
-
-## Install
-Online:
-```bash
-curl -fsSL https://raw.githubusercontent.com/Mahansimon/kerov-tunnel-fresh/main/setup-kerov.sh | sudo bash
-```
-
-Offline (Iran server without GitHub access):
-```bash
-# On the foreign server (creates ./kerov-tunnel-full-offline.zip in the current directory)
-curl -fsSL https://raw.githubusercontent.com/Mahansimon/kerov-tunnel-fresh/main/setup-kerov.sh | sudo bash -s -- --offline
-# Copy kerov-tunnel-full-offline.zip to the Iran server, then:
-unzip kerov-tunnel-full-offline.zip && cd kerov-tunnel && sudo bash kerov-install.sh --offline
-```
 
 ## Usage
 ```bash
