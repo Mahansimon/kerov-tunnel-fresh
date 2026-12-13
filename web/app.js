@@ -564,7 +564,7 @@ function showPanel(identity) {
   $("panel").classList.toggle("viewer",state.viewer);
   $("access-banner").hidden=!state.viewer;
   $("scope-panel").hidden=state.viewer;
-  document.querySelector(".brand small").textContent=identity.version||"v5.0.2";
+  document.querySelector(".brand small").textContent=identity.version||"v5.0.3";
   state.live=true;
   updateStatus();
   $("panel").hidden = false;
@@ -957,7 +957,7 @@ function renderTunnels(always = false) {
 
 function renderActions() {
   const specs = [
-    ["benchmark-actions",[["coordinator","◴"],["peer","⇥"],["speed","◉"]]],
+    ["benchmark-actions",[["coordinator","◴"],["peer","⇥"],["overal-smart","✓"],["speed","◉"]]],
     ["tool-actions",[["tailscale","⇄"],["watchdog","⌁"],["mtu","↔"],["tune","⌘"],["backup","↓"],["restore","↑"]]]
   ];
   for (const [target, cards] of specs) {
@@ -1661,7 +1661,7 @@ function copyLink(value,label) {
   }}));
 }
 
-function benchFlow(flow) { return flow === "coordinator" || flow === "peer"; }
+function benchFlow(flow) { return flow === "coordinator" || flow === "peer" || flow === "overal-smart"; }
 
 function balanceFlow(flow) { return flow === "balance-auto" || flow === "balance-join"; }
 
@@ -2282,6 +2282,12 @@ Object.assign(translations, {
   activeWorkBlocksCreate:["A benchmark or another operation is still running on this server.","بنچمارک یا عملیات دیگری هنوز روی سرور فعال است."],
   trafficToday:["Today","امروز"], trafficMonth:["This month","این ماه"], trafficTotal:["Observed total","کل ثبت‌شده"],
   noPeerReply:["No reply","بدون پاسخ"],
+  "overal-smart":["Overal-Tun Smart Tunnel","تانل هوشمند Overal-Tun"],
+  "overal-smartDesc":["Run the Overal-Tun advisor and build its recommended tunnel.","تحلیل مسیر با الگوریتم Overal-Tun و ساخت تونل پیشنهادی"],
+  "Smart Tunnel server role":["Smart Tunnel server role","نقش سرور در تانل هوشمند"],
+  "Smart Tunnel goal":["Smart Tunnel goal","هدف تانل هوشمند"],
+  "Domain directed to Iran (optional)":["Domain directed to Iran (optional)","دامنهٔ متصل به ایران (اختیاری)"],
+  "Create the recommended Overal-Tun tunnel?":["Create the recommended Overal-Tun tunnel?","تونل پیشنهادی Overal-Tun ساخته شود؟"],
   "overal-usage":["Overal-Tun port usage","مصرف پورت‌های Overal-Tun"],
   "overal-studio":["Overal-Tun Studio","استودیوی Overal-Tun"],
   overalPeriod:["Usage period","دورهٔ مصرف"],overalLast7:["Last 7 days","۷ روز گذشته"],
