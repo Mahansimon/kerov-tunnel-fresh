@@ -398,9 +398,11 @@ def main(flow, measurement=None, tunnel=None):
 
     builtins.input = workflow_input
     from kerov_balance_auto import choose_group, join_group
+    from kerov_overal_smart import smart_menu
 
     actions = {
         "balance-auto": choose_group,
+        "overal-smart": smart_menu,
         "balance-join": join_group,
         "create": kerov.create_tunnel_menu,
         "coordinator": kerov.benchmark_menu,

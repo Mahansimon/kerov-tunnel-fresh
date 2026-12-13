@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Kerov Tunnel v5.0.2 — Multi-Core Tunnel Manager & Smart Benchmark CLI
+Kerov Tunnel v5.0.3 — Multi-Core Tunnel Manager & Smart Benchmark CLI
 Engines:
   [Reverse] BrokenNode (12 transports incl. ip-spoofing)
             DaggerConnect v4.3.1 (13 transports)
@@ -474,7 +474,7 @@ UI_MAX_W = 124
 def _compact():
     return console.width < 68 or os.environ.get("KEROV_COMPACT") == "1"
 
-KEROV_VERSION = "v5.0.2"
+KEROV_VERSION = "v5.0.3"
 if console.color_system in ("256", "truecolor"):
     ACCENT, DIVIDER = "#ff7861", "#785a50"
     CREAM, MUTED = "#f3eee7", "#b5ada4"
@@ -1855,14 +1855,24 @@ def create_tunnel_menu():
         ("1", "Iran Server", "Create a tunnel and generate a sync link"),
         ("2", "Foreign Server", "Apply a kerov:// link"),
         ("3", "Tailscale", "Connect to a Tailnet or create a TCP/UDP forward"),
+        ("4", "Overal-Tun Smart Tunnel", "Run the upstream advisor and apply its recommended transport"),
         ("0", "Back", ""),
     ))
-    side_choice = Prompt.ask("Server role", choices=["0", "1", "2", "3"], default="0")
+    side_choice = Prompt.ask("Server role", choices=["0", "1", "2", "3", "4"], default="0")
     if side_choice == "0":
         return
     if side_choice == "3":
         from kerov_tailscale import cli_menu
         cli_menu()
+        return
+
+    if side_choice == "4":
+        from kerov_overal_smart import smart_menu
+        try:
+            smart_menu()
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+            console.print(Text(operation_error(error), style=BAD_C))
+        pause()
         return
 
     if side_choice == "2":
@@ -2092,18 +2102,19 @@ def iran_sync_link(cfg):
 
 
 
-def wizard_overal(name, iran_ip, *, transport=None, foreign_ip=""):
+def wizard_overal(name, iran_ip, *, transport=None, foreign_ip="", recommendation=None):
     from kerov_overal import AUTH, CIPHERS, PROFILES, RAW, SHIELD, SHIELD_CARRIERS, defaults
+    recommendation = recommendation or {}
     transport = transport or _select_transport("Overal-Tun transport", [key for key, _ in OVERAL_TRANSPORTS], "tls")
     cfg = defaults(dict(name=name, engine="overal", direction="reverse", transport=transport,
                         iran_ip=iran_ip, foreign_ip=foreign_ip, psk=secrets.token_hex(32)))
-    cfg["tunnel_port"] = IntPrompt.ask("Tunnel port between servers", default=7443)
-    cfg["overal_mode"] = Prompt.ask("Overal-Tun speed profile", choices=list(PROFILES), default="advanced")
+    cfg["tunnel_port"] = IntPrompt.ask("Tunnel port between servers", default=recommendation.get("port") or 7443)
+    cfg["overal_mode"] = Prompt.ask("Overal-Tun speed profile", choices=list(PROFILES), default=recommendation.get("mode", "advanced"))
     cfg["overal_mux"] = Confirm.ask("Enable TCP multiplexing?", default=transport not in ("tls", "wss"))
     if transport in ("tls", "wss"):
         cfg["overal_failover"] = Confirm.ask("Switch between TLS and WSS after repeated failures?", default=False)
     if transport not in RAW:
-        cfg["overal_domain"] = Prompt.ask("Let's Encrypt hostname (optional)", default="").strip()
+        cfg["overal_domain"] = Prompt.ask("Let's Encrypt hostname (optional)", default=recommendation.get("domain", "")).strip()
         if cfg["overal_domain"]:
             cfg["overal_acme"] = Prompt.ask("Certificate setup", choices=["manual", "standalone", "webroot"], default="manual")
             if cfg["overal_acme"] != "manual":
@@ -2113,8 +2124,8 @@ def wizard_overal(name, iran_ip, *, transport=None, foreign_ip=""):
     if transport == "stealth":
         cfg["overal_decoy"] = Prompt.ask("HTTPS cover website (optional)", default="").strip()
     if transport in RAW:
-        cfg["overal_cipher"] = Prompt.ask("Raw cipher", choices=list(CIPHERS), default="none")
-        cfg["overal_auth"] = Prompt.ask("Raw authentication", choices=list(AUTH), default="crc32")
+        cfg["overal_cipher"] = Prompt.ask("Raw cipher", choices=list(CIPHERS), default=recommendation.get("cipher", "none"))
+        cfg["overal_auth"] = Prompt.ask("Raw authentication", choices=list(AUTH), default=recommendation.get("auth", "crc32"))
     if transport in SHIELD_CARRIERS:
         preset = Prompt.ask("NFQUEUE preset", choices=["manual", "mobile", "fixed"], default="manual")
         modes = {"manual":("off",4,True), "mobile":("combo",4,True), "fixed":("frag",6,False)}

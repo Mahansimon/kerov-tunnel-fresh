@@ -62,7 +62,7 @@ OPTIONAL_FONT_FILES = {
     "TrajanPro-Bold.woff2": ("Trajan Pro", 700),
 }
 
-FLOWS = {"balance-auto", "balance-join", "create", "coordinator", "peer", "managed", "speed-peer", "watchdog", "mtu", "tune", "backup", "restore"}
+FLOWS = {"overal-smart", "balance-auto", "balance-join", "create", "coordinator", "peer", "managed", "speed-peer", "watchdog", "mtu", "tune", "backup", "restore"}
 COMMANDS = {"start", "stop", "restart", "delete", "logs", "link", "ping", "config", "ports", "edit", "overal-usage", "overal-studio"}
 SESSION_AGE = 8 * 3600
 SESSION_COOKIE = "__Host-kerov_session"

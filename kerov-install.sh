@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-#  Kerov Tunnel v5.0.2 — All-in-One Installer (11 Engines • Offline-First • Ubuntu 22+)
+#  Kerov Tunnel v5.0.3 — All-in-One Installer (11 Engines • Offline-First • Ubuntu 22+)
 # ==============================================================================
 set -euo pipefail
 
@@ -464,7 +464,7 @@ install_cli() {
   install_release_file 0644 "$SRC_DIR/kerov_health.py" "$KEROV_DIR/kerov_health.py"
   install_release_file 0755 "$SRC_DIR/kerov.py" "$KEROV_DIR/kerov.py"
   local file
-  for file in kerov_web.py kerov_web_worker.py kerov_web_form.py kerov_balance.py kerov_balance_auto.py kerov_balance_gre.py kerov_tailscale.py kerov_rakhsh.py kerov_overal.py kerov_overal_shield.py kerov_overal_ops.py kerov_overal_gateway.py kerov_overal_ssh.py setup-kerov.sh; do
+  for file in kerov_web.py kerov_web_worker.py kerov_web_form.py kerov_balance.py kerov_balance_auto.py kerov_balance_gre.py kerov_tailscale.py kerov_rakhsh.py kerov_overal.py kerov_overal_shield.py kerov_overal_ops.py kerov_overal_gateway.py kerov_overal_ssh.py kerov_overal_smart.py setup-kerov.sh; do
     install_release_file 0644 "$SRC_DIR/$file" "$KEROV_DIR/$file"
   done
   install -d -m 0755 "$KEROV_DIR/web"
@@ -499,7 +499,7 @@ PYFONT
     done
   fi
   if [ "$upgrade" = false ]; then
-    ok "Kerov Tunnel v5.0.2 installed! Launch anytime with: sudo kerov"
+    ok "Kerov Tunnel v5.0.3 installed! Launch anytime with: sudo kerov"
   fi
 }
 
@@ -517,7 +517,7 @@ if [[ "$offline" == true && "$upgrade" == false ]]; then
   else
     warn "No top-level checksum file. Checking individual assets."
   fi
-  for file in kerov.py kerov_{health,web,web_form,web_worker,rakhsh,overal,overal_shield,overal_ops,overal_gateway,overal_ssh,balance,balance_auto,balance_gre,tailscale}.py setup-kerov.sh web/app.js; do
+  for file in kerov.py kerov_{health,web,web_form,web_worker,rakhsh,overal,overal_shield,overal_ops,overal_gateway,overal_ssh,overal_smart,balance,balance_auto,balance_gre,tailscale}.py setup-kerov.sh web/app.js; do
     [[ -s "$SRC_DIR/$file" ]] || err "Missing release file: $file"
   done
   if [[ "$arch" == amd64 ]]; then
@@ -611,7 +611,7 @@ cat <<'EOF'
   ╦╔═╔═╗╦═╗╔═╗╦  ╦  ╔╦╗╦ ╦╔╗╔╔╗╔╔═╗╦
   ╠╩╗║╣ ╠╦╝║ ║╚╗╔╝   ║ ║ ║║║║║║║║╣ ║
   ╩ ╩╚═╝╩╚═╚═╝ ╚╝    ╩ ╚═╝╝╚╝╝╚╝╚═╝╩═╝
-      All-in-One Installer v5.0.2
+      All-in-One Installer v5.0.3
 EOF
 echo -e "${C_N}"
 
