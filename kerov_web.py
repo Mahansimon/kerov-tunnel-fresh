@@ -1623,6 +1623,12 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(500, {"error": kerov.operation_error(error)})
 
     def api(self, path, query, session, data, write):
+        if path == "/api/direct-multitunnel":
+            import kerov_direct
+            if write:
+                with self.server.operations:
+                    return kerov_direct.action(data)
+            return kerov_direct.status()
         if path == "/api/tailscale":
             import kerov_tailscale as tailscale
             if not write:

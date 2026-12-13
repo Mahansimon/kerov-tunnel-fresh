@@ -1,8 +1,8 @@
-# Kerov Tunnel v5.0.3
+# Kerov Tunnel v6.0.0
 
 Multi-core tunnel manager & smart benchmark CLI for Ubuntu 22.04+ (amd64 / arm64).
 
-See [راهنمای نصب و امکانات Overal-Tun](docs/Release-5.0.3-FA.md) for the installation and pairing steps.
+[Direct-MultiTunnel setup and offline installation](docs/Release-6.0.0-FA.md) · [Overal-Tun setup and pairing](docs/Release-5.0.3-FA.md)
 The original [4.0.0 release notes](docs/Release-4.0.0-FA.md) describe the earlier maintenance changes.
 
 Use the same Kerov release on both hosts. The base ZIP includes the existing cores and Overal-Tun FRP for Linux amd64 and arm64. Run
@@ -14,20 +14,6 @@ For the CLI, install `python3-cryptography` for this feature. Menu 09 → 4 upgr
 password recovery files when read. Reset the password if recovery is unavailable.
 Run `python3 -m unittest discover -s tests -v` with Python 3.10+, rich, PyYAML, psutil,
 cryptography, OpenSSL and Node 20+ for the complete local suite.
-
-## Install
-Online:
-```bash
-curl -fsSL https://raw.githubusercontent.com/Mahansimon/kerov-tunnel-fresh/main/setup-kerov.sh | sudo bash
-```
-
-Offline (Iran server without GitHub access):
-```bash
-# On the foreign server (creates ./kerov-tunnel-full-offline.zip in the current directory)
-curl -fsSL https://raw.githubusercontent.com/Mahansimon/kerov-tunnel-fresh/main/setup-kerov.sh | sudo bash -s -- --offline
-# Copy kerov-tunnel-full-offline.zip to the Iran server, then:
-unzip kerov-tunnel-full-offline.zip && cd kerov-tunnel && sudo bash kerov-install.sh --offline
-```
 
 ## What's new in 4.0.0
 
@@ -66,7 +52,8 @@ PYTHONPATH set to the project directory to check the native configs and local TC
 
 ## Web panel appearance
 
-The panel uses a charcoal and orange interface inspired by the Kerov.
+The panel uses a charcoal and orange interface inspired by the
+[MIT-licensed NeoTunnel panel](https://github.com/neoauroraproject/neotunnel).
 Vazirmatn and Unbounded are bundled for offline use. The top bar switches the
 language, light or dark theme, and live monitoring. The overview shows measured
 interface traffic for the paths displayed. The Statistics page offers live data, persisted minute averages over 24 hours
@@ -251,8 +238,8 @@ update the CLI and install the bundled cores without downloading packages or
 restarting existing tunnels.
 
 ```bash
-unzip Kerov-Tunnel-v5.0.3.zip -d kerov-v5.0.3
-cd kerov-v5.0.3/kerov-tunnel
+unzip Kerov-Tunnel-v6.0.0.zip -d kerov-v6.0.0
+cd kerov-v6.0.0/kerov-tunnel
 sudo bash kerov-install.sh --offline
 sudo kerov
 ```
@@ -494,6 +481,20 @@ Ping the peer's private address to check traffic across the tunnel.
 After upgrading from an earlier release, select a **Retired Private IP** entry
 in **Manage Tunnels** and confirm removal. Repeat on each host that has an
 instance. The upgrade itself leaves installed instances in place.
+
+## Install
+Online:
+```bash
+curl -fsSL https://raw.githubusercontent.com/Mahansimon/kerov-tunnel-fresh/main/setup-kerov.sh | sudo bash
+```
+
+Offline (Iran server without GitHub access):
+```bash
+# On the foreign server (creates ./kerov-tunnel-full-offline.zip in the current directory)
+curl -fsSL https://raw.githubusercontent.com/Mahansimon/kerov-tunnel-fresh/main/setup-kerov.sh | sudo bash -s -- --offline
+# Copy kerov-tunnel-full-offline.zip to the Iran server, then:
+unzip kerov-tunnel-full-offline.zip && cd kerov-tunnel && sudo bash kerov-install.sh --offline
+```
 
 ## Usage
 ```bash

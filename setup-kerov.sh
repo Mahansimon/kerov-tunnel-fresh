@@ -52,7 +52,7 @@ PYVER
   fi
   bash "$project/kerov-install.sh" --repair-dependencies
   local -a paths=(
-    opt/kerov/{kerov.py,kerov_health.py,kerov_web.py,kerov_web_worker.py,kerov_web_form.py,kerov_balance.py,kerov_balance_auto.py,kerov_balance_gre.py,kerov_tailscale.py,kerov_rakhsh.py,kerov_overal.py,kerov_overal_shield.py,kerov_overal_ops.py,kerov_overal_gateway.py,kerov_overal_ssh.py,kerov_overal_smart.py,setup-kerov.sh,web}
+    opt/kerov/{kerov.py,kerov_health.py,kerov_web.py,kerov_web_worker.py,kerov_web_form.py,kerov_balance.py,kerov_balance_auto.py,kerov_balance_gre.py,kerov_tailscale.py,kerov_rakhsh.py,kerov_overal.py,kerov_overal_shield.py,kerov_overal_ops.py,kerov_overal_gateway.py,kerov_overal_ssh.py,kerov_overal_smart.py,kerov_direct.py,setup-kerov.sh,web,direct-assets}
     usr/local/bin/{kerov,brokennode,DaggerLauncher,backhaul_premium,udp2raw,ctunnel,ctunnel-engine}
     usr/local/lib/{DaggerConnect-offline-v4.3.1,ctunnel/ctunnel-kernel,kerov/cores/ICMPTunnel,kerov/cores/rakhsh,kerov/cores/overal-frps,kerov/cores/overal-frpc}
     opt/paqet-plus/paqet-plus root/backhaul-core/backhaul_premium

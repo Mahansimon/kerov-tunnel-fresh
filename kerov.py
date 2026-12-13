@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Kerov Tunnel v5.0.3 — Multi-Core Tunnel Manager & Smart Benchmark CLI
+Kerov Tunnel v6.0.0 — Multi-Core Tunnel Manager & Smart Benchmark CLI
 Engines:
   [Reverse] BrokenNode (12 transports incl. ip-spoofing)
             DaggerConnect v4.3.1 (13 transports)
@@ -474,7 +474,7 @@ UI_MAX_W = 124
 def _compact():
     return console.width < 68 or os.environ.get("KEROV_COMPACT") == "1"
 
-KEROV_VERSION = "v5.0.3"
+KEROV_VERSION = "v6.0.0"
 if console.color_system in ("256", "truecolor"):
     ACCENT, DIVIDER = "#ff7861", "#785a50"
     CREAM, MUTED = "#f3eee7", "#b5ada4"
@@ -6592,9 +6592,10 @@ def network_toolkit_menu():
             ("2", "Backup / Restore Tunnels", "Export or import configs and services"),
             ("3", "Kernel & Firewall Optimizer", "Apply BBR and TCP Fast Open, open tunnel ports"),
             ("4", "Tailscale", "Install, connect and manage Tailnet forwards"),
+            ("5", "Direct-MultiTunnel", "Manage multi-location proxies on this server"),
             ("0", "Back to Main Menu", ""),
         ))
-        ch = Prompt.ask("Select", choices=["0", "1", "2", "3", "4"], default="0")
+        ch = Prompt.ask("Select", choices=["0", "1", "2", "3", "4", "5"], default="0")
         if ch == "0":
             return
         elif ch == "1":
@@ -6605,6 +6606,9 @@ def network_toolkit_menu():
             _firewall_kernel_opt()
         elif ch == "4":
             from kerov_tailscale import cli_menu
+            cli_menu()
+        elif ch == "5":
+            from kerov_direct import cli_menu
             cli_menu()
 
 RELEASE_CORES = {'backhaul': {'6931b4cefad948af639ad97984356ce04d4e61c4d2efdd9877eea455ef6514b1': ''},
@@ -6932,7 +6936,7 @@ def uninstall_kerov():
     console.print(Text(f"{len(preview)} tunnels · {len(list(SYSTEMD_DIR.glob('kerov-*.service')))} Kerov units · {len(list((KEROV_ETC/'web/backups').glob('*.tar.gz')))} internal backups"))
     for row in preview:
         console.print(Text(row.get("name","?")+" · "+row.get("status","unknown")))
-    console.print(Text("Removal targets: /etc/kerov, /opt/kerov, /usr/local/bin/kerov and managed units. Shared packages are preserved."))
+    console.print(Text("Removal includes Direct-MultiTunnel, the system Tor and GeoIP packages, and Tor data."))
     if Prompt.ask("Type [bold red]uninstall[/] to confirm", default="") != "uninstall":
         console.print("[yellow]Cancelled.[/]")
         pause()
@@ -6951,6 +6955,8 @@ def uninstall_kerov():
         console.print(Text("Leftover Kerov units: "+", ".join(p.name for p in orphaned)))
         if not Confirm.ask("Stop and remove these leftover units too?",default=False):
             return
+    from kerov_direct import uninstall as uninstall_direct
+    uninstall_direct()
     web_unit = SYSTEMD_DIR/"kerov-web.service"
     if web_unit.exists():
         run_cmd(["systemctl","disable","--now","kerov-web"],check=True,timeout=60)
@@ -7026,7 +7032,7 @@ def uninstall_kerov():
             shutil.rmtree(directory)
     if any(p.exists() for p in (KEROV_ETC,Path("/opt/kerov"),Path("/usr/local/bin/kerov"),Path("/etc/sysctl.d/99-kerov.conf"))):
         raise RuntimeError("Incomplete removal. Check remaining installation paths.")
-    console.print("[bold green]✔ Kerov Tunnel removed. Shared OS packages and external installations are retained.[/]")
+    console.print("[bold green]✔ Kerov Tunnel removed. System Tor and GeoIP purged.[/]")
     sys.exit(0)
 
 
