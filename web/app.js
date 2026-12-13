@@ -393,7 +393,8 @@ function toast(text, danger = false) {
 
 async function api(path, data) {
   const revision = state.authRevision;
-  const budget = path === "/api/tailscale" && data?.action === "setup" ? 290000 :
+  const budget = path === "/api/direct-multitunnel" ? 270000 :
+    path === "/api/tailscale" && data?.action === "setup" ? 290000 :
     path === "/api/tailscale" && data?.action === "forward" ? 65000 :
     path.endsWith("/overal-studio") && data?.mode === "certificate" ? 210000 :
     path === "/api/balance" && ["restart","rebind","edit"].includes(data?.action) ? 130000 :
@@ -531,6 +532,7 @@ function showLogin() {
   $("benchmark-workflow").replaceChildren();
   $("balance-workflow").replaceChildren();
   $("tailscale-card").hidden = true;
+  $("direct-card").hidden = true;
   $("ts-form").reset();
   $("ts-form").hidden = true;
   $("ts-status").replaceChildren();
@@ -564,7 +566,7 @@ function showPanel(identity) {
   $("panel").classList.toggle("viewer",state.viewer);
   $("access-banner").hidden=!state.viewer;
   $("scope-panel").hidden=state.viewer;
-  document.querySelector(".brand small").textContent=identity.version||"v5.0.3";
+  document.querySelector(".brand small").textContent=identity.version||"v6.0.0";
   state.live=true;
   updateStatus();
   $("panel").hidden = false;
@@ -958,14 +960,105 @@ function renderTunnels(always = false) {
 function renderActions() {
   const specs = [
     ["benchmark-actions",[["coordinator","◴"],["peer","⇥"],["overal-smart","✓"],["speed","◉"]]],
-    ["tool-actions",[["tailscale","⇄"],["watchdog","⌁"],["mtu","↔"],["tune","⌘"],["backup","↓"],["restore","↑"]]]
+    ["tool-actions",[["direct-multi","⇄"],["tailscale","⇄"],["watchdog","⌁"],["mtu","↔"],["tune","⌘"],["backup","↓"],["restore","↑"]]]
   ];
   for (const [target, cards] of specs) {
     $(target).replaceChildren(...cards.map(([key,icon]) => make("article",{className:"card tool-card"},
       make("span",{className:"node-icon","aria-hidden":"true"},glyph(key)), make("h2",{},t(key)),make("p",{},t(key + "Desc")),
-      button(t("toolOpen"),{onclick:() => key === "speed" ? navigate("speed") : key === "tailscale" ? openTailscale() : openFlow(key)}))));
+      button(t("toolOpen"),{onclick:() => key === "speed" ? navigate("speed") : key === "tailscale" ? openTailscale() : key === "direct-multi" ? openDirect() : openFlow(key)}))));
   }
 }
+
+async function openDirect() {
+  await navigate("tools");
+  $("direct-card").hidden = false;
+  $("direct-card").scrollIntoView({block:"nearest"});
+  await directRequest();
+}
+
+async function directRequest(data) {
+  const card = $("direct-card"), view = $("direct-view");
+  if (card.getAttribute("aria-busy") === "true") return;
+  const revision = state.authRevision;
+  card.setAttribute("aria-busy","true");
+  const controls = card.querySelectorAll("button, select, input");
+  controls.forEach(control => { control.disabled = true; });
+  try {
+    const result = await api("/api/direct-multitunnel",data);
+    if (revision !== state.authRevision) return;
+    if (data?.action === "logs") {
+      $("direct-logs").textContent = result.logs || "—";
+      return;
+    }
+    renderDirect(result);
+    if (data) toast(t("success"));
+  } catch (error) {
+    if (revision === state.authRevision) {
+      toast(tr(error.message),true);
+      if (!data) view.replaceChildren(message(tr(error.message)));
+    }
+  } finally {
+    card.removeAttribute("aria-busy");
+    controls.forEach(control => { control.disabled = false; });
+  }
+}
+
+function renderDirect(result) {
+  const mode = make("select",{dir:"ltr"},result.modes.map(row =>
+    make("option",{value:row.id},row.label + (row.installed ? " ✓" : ""))));
+  const offline = make("input",{type:"checkbox"});
+  const install = make("form",{className:"workflow-prompt",onsubmit:event=>{
+    event.preventDefault();
+    directRequest({action:"install",mode:mode.value,offline:offline.checked});
+  }},mode,make("label",{className:"check-label"},offline,t("directOffline")),
+  make("button",{type:"submit",className:"button primary"},t("directInstall")));
+  const engine = make("select",{dir:"ltr"},Object.keys(result.locations).map(value=>make("option",{value},value)));
+  const locations = make("div",{className:"log-toolbar"});
+  const http = make("input",{type:"checkbox"});
+  const httpLabel = make("label",{className:"check-label"},http,t("directHTTP"));
+  function showLocations() {
+    const regions = result.locations[engine.value] || [];
+    const boxes = regions.map(country => {
+      const box = make("input",{type:"checkbox",name:"direct-country",value:country});
+      return [box,make("label",{className:"check-label",dir:"ltr"},box,country)];
+    });
+    const all = make("input",{type:"checkbox",onchange:event=>{
+      for (const [input] of boxes) input.checked=event.target.checked;
+    }});
+    httpLabel.hidden = engine.value !== "psiphon";
+    locations.replaceChildren(make("label",{className:"check-label"},all,t("directAll")),
+      ...boxes.map(([,label])=>label));
+  }
+  engine.addEventListener("change",showLocations);
+  showLocations();
+  const add = Object.keys(result.locations).length ? make("form",{
+    className:"workflow-prompt",onsubmit:event=>{
+      event.preventDefault();
+      const countries=[...locations.querySelectorAll("input[name=\"direct-country\"]:checked")].map(input=>input.value);
+      if(countries.length) directRequest({action:"add",engine:engine.value,countries,http:engine.value==="psiphon" && http.checked});
+    }},engine,locations,httpLabel,make("button",{type:"submit",className:"button primary"},t("directAdd")),
+    button(t("cancel"),{onclick:()=>{ http.checked=false; showLocations(); }})) : null;
+  const rows = result.entries.map(row=>[
+    ltr(row.engine),ltr(row.country),
+    ltr("127.0.0.1:"+row.socks+(row.http ? " · HTTP 127.0.0.1:"+row.http : "")),
+    serviceStatus(row.status || "unknown"),
+    make("div",{className:"inline-actions"},...[["start","start"],["stop","stop"],["logs","logs"],["remove","delete"]].map(([action,label])=>
+      button(t(label),{onclick:()=>{
+        if(action!=="remove" || window.confirm(t("directRemoveConfirm"))) directRequest({action,engine:row.engine,country:row.country});
+      }}))),
+  ]);
+  const group = rows.length ? make("div",{className:"inline-actions"},
+    button(t("directStartAll"),{onclick:()=>directRequest({action:"start_all"})}),
+    button(t("directStopAll"),{onclick:()=>directRequest({action:"stop_all"})})) : null;
+  $("direct-view").replaceChildren(install,add,group,rows.length ? table([t("engine"),t("name"),t("endpoint"),t("status"),t("actions")],rows) :
+    make("p",{className:"muted"},t("directNoRows")),
+    make("pre",{id:"direct-logs",className:"tech-output",dir:"ltr"}),
+    button(t("directUninstall"),{onclick:()=>{
+      if(window.confirm(t("directUninstallConfirm"))) directRequest({action:"uninstall",confirm:"uninstall"});
+    }},"danger"));
+}
+
+$("direct-refresh").addEventListener("click",()=>directRequest());
 
 async function openTailscale() {
   await navigate("tools");
@@ -2288,6 +2381,19 @@ Object.assign(translations, {
   "Smart Tunnel goal":["Smart Tunnel goal","هدف تانل هوشمند"],
   "Domain directed to Iran (optional)":["Domain directed to Iran (optional)","دامنهٔ متصل به ایران (اختیاری)"],
   "Create the recommended Overal-Tun tunnel?":["Create the recommended Overal-Tun tunnel?","تونل پیشنهادی Overal-Tun ساخته شود؟"],
+  "direct-multi":["Direct-MultiTunnel","Direct-MultiTunnel"],
+  "direct-multiDesc":["Install and manage local proxies by location.","نصب و مدیریت پراکسی محلی برای چند کشور"],
+  directHint:["Proxies listen on this server at 127.0.0.1. Select a multi-location profile to start.",
+              "پراکسی‌ها روی 127.0.0.1 همین سرور گوش می‌کنند. ابتدا یک حالت چندلوکیشنی نصب کنید."],
+  directInstall:["Install profile","نصب حالت"],directOffline:["Use bundled dependencies only","نصب فقط از بسته‌های آفلاین"],
+  directStartAll:["Start all added locations","شروع همهٔ لوکیشن‌های اضافه‌شده"],directStopAll:["Stop all added locations","توقف همهٔ لوکیشن‌های اضافه‌شده"],
+  directAdd:["Start selected locations","راه‌اندازی لوکیشن‌های انتخاب‌شده"],directAll:["Select all locations","انتخاب همهٔ لوکیشن‌ها"],
+  directHTTP:["Also enable HTTP for Psiphon","فعال‌سازی HTTP برای سایفون"],
+  directNoRows:["No active configuration. Add a location below.","هنوز لوکیشنی تنظیم نشده است."],
+  directUninstall:["Uninstall Direct-MultiTunnel","حذف کامل Direct-MultiTunnel"],
+  directUninstallConfirm:["Remove Direct-MultiTunnel and purge the system Tor and GeoIP packages and Tor data?","Direct-MultiTunnel، بسته‌های سیستمی Tor و GeoIP و داده‌های Tor پاک شوند؟"],
+  directRemoveConfirm:["Delete this location and its local data?","این لوکیشن و داده‌هایش پاک شوند؟"],
+  directBusy:["Applying changes…","در حال اعمال تغییرات…"],
   "overal-usage":["Overal-Tun port usage","مصرف پورت‌های Overal-Tun"],
   "overal-studio":["Overal-Tun Studio","استودیوی Overal-Tun"],
   overalPeriod:["Usage period","دورهٔ مصرف"],overalLast7:["Last 7 days","۷ روز گذشته"],

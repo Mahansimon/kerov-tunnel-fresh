@@ -185,6 +185,14 @@
         <section id="tools" class="page" hidden>
           <article class="card report-panel" id="watch-card"><div class="card-heading"><h2 data-text="watchdog"></h2><button id="watch-refresh" class="button ghost" data-text="logRefresh"></button></div><div id="watch-report"></div></article>
           <div class="tool-grid" id="tool-actions"></div>
+          <section id="direct-card" class="card form-card" hidden>
+            <div class="card-heading">
+              <h2>Direct-MultiTunnel</h2>
+              <button type="button" class="button ghost" id="direct-refresh" data-text="logRefresh">Refresh</button>
+            </div>
+            <p class="muted" data-text="directHint"></p>
+            <div id="direct-view" aria-live="polite"></div>
+          </section>
           <section id="tailscale-card" class="card" hidden>
             <div class="card-heading">
               <h2>Tailscale</h2>
