@@ -20,10 +20,14 @@ kerov_offline_apt() (
     touch "$temp/status"
     options+=(-o "Dir::State::status=$temp/status")
   fi
-  apt-get "${options[@]}" update -qq || exit 1
+  printf '[Offline APT] Reading the package index from the local bundle.\n'
+  apt-get "${options[@]}" update || exit 1
+  printf '[Offline APT] Checking that all dependencies can be resolved locally.\n'
   apt-get "${options[@]}" --simulate --no-remove --no-install-recommends install "$@" >/dev/null || exit 1
   if [[ "$mode" == install ]]; then
-    install_apt_packages "${options[@]}" --no-remove --no-install-recommends install -y "$@"
+    printf '[Offline APT] Installing from the local bundle: %s\n' "$*"
+    printf '[Offline APT] APT can wait up to 120 seconds for the dpkg lock.\n'
+    install_apt_packages "${options[@]}" -o DPkg::Lock::Timeout=120 --no-remove --no-install-recommends install -y "$@"
   elif [[ "$mode" == build ]]; then
     apt-get "${options[@]}" --download-only --no-remove --no-install-recommends install -y "$@" >/dev/null
   fi

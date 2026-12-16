@@ -48,6 +48,7 @@ if new<old:
     sys.exit("Older release refused. Use the matching local recovery package if you intend to roll back.")
 PYVER
   if [[ -f "$project/SHA256SUMS" ]]; then
+    echo "Verifying update file checksums..."
     (cd "$project" && sha256sum --check --strict --quiet SHA256SUMS)
   fi
   if [[ -f "$commit_file" && "$(cat "$commit_file")" == "$archive_hash" ]]; then
@@ -142,10 +143,12 @@ main() {
   trap 'if [[ ! -e "$workdir/keep-backup" ]]; then rm -rf -- "$workdir"; fi' EXIT
   out_dir="$(pwd -P)"
 
-  curl -q -fsSL --proto '=https' --proto-redir '=https' --retry 2 --connect-timeout 15 --max-time 180 \
+  echo "Downloading Kerov from $REPO ($BRANCH)..."
+  curl -q --fail --show-error --location --progress-bar --proto '=https' --proto-redir '=https' --retry 2 --connect-timeout 15 --max-time 180 \
     "https://github.com/$REPO/archive/refs/heads/$BRANCH.tar.gz" \
     -o "$workdir/kerov.tar.gz"
 
+  echo "Extracting the Kerov archive..."
   mkdir "$workdir/project"
   tar -xzf "$workdir/kerov.tar.gz" -C "$workdir/project" --strip-components=1
 

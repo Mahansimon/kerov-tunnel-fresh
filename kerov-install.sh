@@ -51,6 +51,19 @@ if [ -n "$icmp_core" ] && [ ! -f "$icmp_core" ]; then
   err "ICMP core file not found: $icmp_core"
 fi
 
+run_dependency_step() {
+  local description="$1" started="$SECONDS" status=0
+  shift
+  info "$description"
+  "$@" || status=$?
+  if (( status == 0 )); then
+    ok "$description completed in $((SECONDS - started))s."
+  else
+    warn "$description failed after $((SECONDS - started))s (exit $status)."
+  fi
+  return "$status"
+}
+
 # Kerov launches its own Nginx processes. Keep the distribution's default
 # listener inactive when installing Nginx for the first time.
 install_apt_packages() (
@@ -84,13 +97,18 @@ install_feature_dependencies() {
     command -v apt-get >/dev/null 2>&1 || err "APT is required to install: ${missing[*]}"
     info "Installing Kerov system dependencies: ${missing[*]}"
     if [[ "$refresh" == true ]]; then
-      apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 update -qq ||
+      run_dependency_step "Refreshing APT package lists from configured repositories" \
+        apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 update ||
         warn "APT index refresh failed. Trying the cached package lists."
     fi
-    install_apt_packages -o DPkg::Lock::Timeout=120 -o Acquire::Retries=1 \
+    info "APT can wait up to 120 seconds for another package operation to release the dpkg lock."
+    run_dependency_step "Downloading and installing: ${missing[*]}" \
+      install_apt_packages -o DPkg::Lock::Timeout=120 -o Acquire::Retries=1 \
       -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 \
       --no-remove --no-install-recommends install -y "${missing[@]}" ||
       err "Could not install ${missing[*]} automatically. Review the APT error above."
+  else
+    info "Dependency check: nginx and swanctl are already installed."
   fi
   command -v swanctl >/dev/null 2>&1 || err "swanctl is still missing after dependency setup."
   command -v nginx >/dev/null 2>&1 || err "nginx is still missing after dependency setup."
@@ -639,23 +657,36 @@ echo -e "${C_N}"
 
 info "Installing system dependencies..."
 export DEBIAN_FRONTEND=noninteractive
+info "Preparing noninteractive firewall settings for APT."
 echo "iptables-persistent iptables-persistent/autosave_v4 boolean true" | debconf-set-selections 2>/dev/null || true
 echo "iptables-persistent iptables-persistent/autosave_v6 boolean true" | debconf-set-selections 2>/dev/null || true
 
-apt-get update -qq
-apt-get install -y -qq -o DPkg::Lock::Timeout=300 \
-  python3 python3-cryptography python3-pip python3-rich python3-yaml python3-psutil \
-  curl wget jq tar gzip unzip ca-certificates openssl iproute2 iputils-ping \
-  iptables iptables-persistent libpcap-dev libpcap0.8 \
-  strongswan strongswan-pki wireguard-tools socat nano >/dev/null 2>&1 || \
-apt-get install -y -qq -o DPkg::Lock::Timeout=300 \
-  python3 python3-cryptography python3-pip curl wget jq tar gzip unzip ca-certificates openssl iproute2 \
-  iputils-ping iptables libpcap-dev strongswan wireguard-tools socat nano
+run_dependency_step "Refreshing APT package lists from configured repositories" apt-get update ||
+  err "APT could not refresh package lists. Review the repository errors above."
+
+base_packages=(python3 python3-cryptography python3-pip curl wget jq tar gzip unzip ca-certificates openssl
+  iproute2 iputils-ping iptables libpcap-dev strongswan wireguard-tools socat nano)
+extra_packages=(python3-rich python3-yaml python3-psutil iptables-persistent libpcap0.8 strongswan-pki)
+info "APT can wait up to 300 seconds for another package operation to release the dpkg lock."
+info "Requested packages: ${base_packages[*]} ${extra_packages[*]}"
+if ! run_dependency_step "Downloading and installing system packages" \
+  apt-get -o DPkg::Lock::Timeout=300 install -y "${base_packages[@]}" "${extra_packages[@]}"; then
+  warn "Retrying with the base packages: ${base_packages[*]}"
+  run_dependency_step "Downloading and installing base packages" \
+    apt-get -o DPkg::Lock::Timeout=300 install -y "${base_packages[@]}" ||
+    err "APT could not install the base packages. Review the package errors above."
+fi
 install_feature_dependencies false
 
-python3 -c "import rich, yaml, psutil" 2>/dev/null || \
-  pip3 install --break-system-packages -q rich pyyaml psutil 2>/dev/null || \
-  pip3 install -q rich pyyaml psutil
+info "Checking Python dependencies: rich, yaml, psutil."
+if ! python3 -c "import rich, yaml, psutil" >/dev/null 2>&1; then
+  run_dependency_step "Installing Python modules: rich, pyyaml, psutil" \
+    pip3 install --break-system-packages rich pyyaml psutil ||
+    run_dependency_step "Retrying Python modules with the compatibility command" \
+      pip3 install rich pyyaml psutil ||
+    err "Python dependencies could not be installed. Review the pip errors above."
+fi
+ok "Python dependencies are available."
 
 mkdir -p "$KEROV_DIR" "$KEROV_ETC"/{brokennode,backhaul,paqet,dagger,gretap,udp,tls,meta} /etc/brokennode /etc/DaggerConnect /opt/paqet-plus /root/backhaul-core
 ok "System packages & directories ready."
