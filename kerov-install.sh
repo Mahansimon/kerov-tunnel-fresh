@@ -543,11 +543,20 @@ if [[ "$offline" == true && "$upgrade" == false ]]; then
     warn "ARM64 bundle lacks native Rakhsh, Dagger, Backhaul and BrokenNode."
   fi
   (cd "$CORES_DIR" && sha256sum --check --status paqet-plus-SHA256SUMS) || err "Paqet release verification failed."
-  (
-    stage=$(mktemp -d)
-    trap 'rm -rf -- "$stage"' EXIT
-    stage_ctunnel_assets "$arch" "$stage"
-  ) || err "C-Tunnel verification failed."
+  if [[ -d "$SRC_DIR/offline-debs" ]] && ! command -v xz >/dev/null 2>&1 &&
+     ! python3 -B -c 'import lzma' >/dev/null 2>&1; then
+    archive="./cores/ctunnel/ctunnel-linux-$arch.tar.xz"
+    [[ -s "$SRC_DIR/$archive" && -s "$SRC_DIR/SHA256SUMS" ]] &&
+      awk -v path="$archive" '$2 == path { found = 1 } END { exit !found }' "$SRC_DIR/SHA256SUMS" ||
+      err "Missing checksum or bundled C-Tunnel archive for $arch."
+    info "C-Tunnel archive checksum verified. Its members are checked after installing offline dependencies."
+  else
+    (
+      stage=$(mktemp -d)
+      trap 'rm -rf -- "$stage"' EXIT
+      stage_ctunnel_assets "$arch" "$stage"
+    ) || err "C-Tunnel verification failed."
+  fi
   [[ -s "$CORES_DIR/paqet-plus-linux-$arch" ]] || err "Missing paqet-plus-linux-$arch"
   overal_archive "$arch" >/dev/null || err "Missing or invalid bundled Overal-Tun FRP archive ($arch)."
   (
@@ -561,7 +570,11 @@ if [ "$cli_only" = true ] || [ "$offline" = true ]; then
   if [[ "$offline" == true && "$cli_only" == false && -d "$SRC_DIR/offline-debs" ]]; then
     (
       cd "$SRC_DIR/offline-debs"
-      [[ "$(cat platform)" == "$ID-$VERSION_ID-$(dpkg --print-architecture)" ]] || err "Offline packages require matching OS release and architecture."
+      target_arch=$(dpkg --print-architecture)
+      host_platform="$ID-$VERSION_ID-$target_arch"
+      bundle_platform=$(cat platform) || err "Offline package platform file is missing."
+      [[ "$bundle_platform" == "$host_platform" ]] ||
+        err "Offline package platform mismatch. Bundle: $bundle_platform. Server: $host_platform. Rebuild for this server's Ubuntu version and architecture."
       sha256sum --strict -c --status SHA256SUMS || err "Damaged offline dependency bundle."
       [[ "$(find . -maxdepth 1 -name '*.deb' | wc -l)" == "$(grep -c '\.deb$' SHA256SUMS)" ]] || err "Unexpected offline package."
       read -ra packages < packages.txt
@@ -569,21 +582,15 @@ if [ "$cli_only" = true ] || [ "$offline" = true ]; then
       for package in "${packages[@]}"; do
         [[ "$package" =~ ^[a-z0-9][a-z0-9.+-]*$ ]] || err "Invalid package name."
       done
-      [[ "$check_only" == false ]] || exit 0
-      tmp=$(mktemp -d)
-      trap 'rm -rf -- "$tmp"' EXIT
-      # Only expose this release's local index. Keep system sources and lists unchanged.
-      ln -s "$PWD" "$tmp/repo"
-      mkdir -p "$tmp/lists/partial"
-      echo "deb [trusted=yes] file:$tmp/repo ./" > "$tmp/local.list"
-      args=(-o Dir::Etc::sourcelist="$tmp/local.list" -o Dir::Etc::sourceparts=- -o Dir::State::lists="$tmp/lists" -o Acquire::Languages=none)
-      apt-get "${args[@]}" update
-      apt-get "${args[@]}" --simulate --no-remove --no-install-recommends install "${packages[@]}" >/dev/null || err "Offline dependency resolution failed."
-      install_apt_packages "${args[@]}" --no-remove --no-install-recommends install -y "${packages[@]}"
+      source "$SRC_DIR/offline-apt.sh"
+      apt_mode=install
+      [[ "$check_only" == false ]] || apt_mode=check
+      kerov_offline_apt "$PWD" "$apt_mode" "$target_arch" "${packages[@]}" ||
+        err "Offline dependency $apt_mode failed for $host_platform. See the APT error above."
     )
   fi
   if [[ "$check_only" == true && -d "$SRC_DIR/offline-debs" ]]; then
-    ok "Offline archives and platform checked. APT resolution runs during installation."
+    ok "Offline archives, platform and local APT dependency resolution checked. No changes made."
     exit 0
   fi
   for dependency in python3 ip systemctl; do

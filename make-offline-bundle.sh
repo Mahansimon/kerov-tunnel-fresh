@@ -15,12 +15,40 @@ err()  { echo -e "${C_R}  [✗]${C_N} $*" >&2; exit 1; }
 SRC_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 CORES_DIR="$SRC_DIR/cores"
 source "$SRC_DIR/udp2raw-bundle.sh"
+source "$SRC_DIR/offline-apt.sh"
+. /etc/os-release
+host_arch=$(dpkg --print-architecture)
+target_os="$VERSION_ID"
+target_arch="$host_arch"
+while (( $# )); do
+  case "$1" in
+    --target-os) (( $# >= 2 )) || err "Pass an Ubuntu version after --target-os."; target_os="$2"; shift ;;
+    --target-arch) (( $# >= 2 )) || err "Pass amd64 or arm64 after --target-arch."; target_arch="$2"; shift ;;
+    *) err "Unknown bundle argument: $1" ;;
+  esac
+  shift
+done
+case "$target_arch" in amd64|arm64) ;; *) err "Unsupported target architecture: $target_arch" ;; esac
+target_id="$ID"
+ubuntu_archive=false
+if [[ "$ID" == ubuntu || "$target_os" != "$VERSION_ID" ]]; then
+  case "$target_os" in
+    22.04) suite=jammy ;;
+    24.04) suite=noble ;;
+    26.04) suite=resolute ;;
+    *) err "Ubuntu target must be 22.04, 24.04 or 26.04." ;;
+  esac
+  target_id=ubuntu
+  ubuntu_archive=true
+elif [[ "$target_arch" != "$host_arch" ]]; then
+  err "Cross-architecture builds use an Ubuntu target. Set --target-os to an Ubuntu version."
+fi
 
 for tool in zip unzip curl dpkg-scanpackages; do
   command -v "$tool" >/dev/null || { apt-get update -qq && apt-get install -y -qq zip unzip curl dpkg-dev tar gzip; break; }
 done
 
-ARCH=$(kerov_udp2raw_arch) || err "Unsupported arch: $(uname -m)"
+ARCH="$target_arch"
 (cd "$CORES_DIR" && sha256sum -c paqet-plus-SHA256SUMS) ||
   err "Packaged paqet-plus binaries are missing or invalid."
 (cd "$CORES_DIR/rakhsh" && sha256sum -c rakhsh-x86_64-unknown-linux-musl.sha256) ||
@@ -35,7 +63,7 @@ ARCH=$(kerov_udp2raw_arch) || err "Unsupported arch: $(uname -m)"
 STAGE=$(mktemp -d)
 trap 'rm -rf -- "$STAGE"' EXIT
 mkdir -p "$STAGE/kerov-tunnel"
-(cd "$SRC_DIR" && tar --exclude=__pycache__ -cf - kerov*.py *.sh README.md web cores docs tests) | tar -xf - -C "$STAGE/kerov-tunnel"
+(cd "$SRC_DIR" && tar --exclude=__pycache__ -cf - kerov*.py *.sh README.md web cores docs tests fonts .gitattributes .gitignore) | tar -xf - -C "$STAGE/kerov-tunnel"
 STAGED_CORES="$STAGE/kerov-tunnel/cores"
 if udp_binary=$(kerov_udp2raw_bundled "$CORES_DIR" "$ARCH"); then
   if [[ "$udp_binary" == "$CORES_DIR/udp2raw" ]]; then
@@ -59,33 +87,63 @@ fi
   rm -f -- "$manifest"
 )
 
+if [[ "$ARCH" == amd64 ]]; then
+  icmp="$STAGED_CORES/ICMPTunnel-linux-amd64"
+  if [[ ! -f "$icmp" ]]; then
+    info "Fetching the official ICMP Tunnel v1.1.0 binary..."
+    curl -q -fsSL --proto '=https' --proto-redir '=https' \
+      --retry 2 --connect-timeout 10 --max-time 60 -o "$icmp" \
+      https://github.com/Qteam-official/ICMPTunnel/releases/download/v1.1.0/ICMPTunnel-linux-amd64 ||
+      err "Could not download ICMP Tunnel. The complete amd64 bundle was not created."
+  fi
+  printf '%s  %s\n' 4cb34a6d0faf9292d1dc21b01fbeb1e1b176d2d4c728422934b7a1944d772c77 "$icmp" |
+    sha256sum --check --status || err "ICMP Tunnel checksum mismatch. The complete amd64 bundle was not created."
+  ok "ICMP Tunnel v1.1.0 included."
+fi
+
 if [[ "${KEROV_INCLUDE_DEBS:-1}" == 1 ]]; then
-  info "Preparing dependency packages for the same OS release and architecture..."
+  info "Collecting dependencies for $target_id $target_os / $ARCH..."
   (
-    . /etc/os-release
-    mkdir -p "$STAGE/kerov-tunnel/offline-debs"
+    mkdir -p "$STAGE/kerov-tunnel/offline-debs" "$STAGE/apt-archives/partial"
     cd "$STAGE/kerov-tunnel/offline-debs"
-    printf '%s\n' "$ID-$VERSION_ID-$(dpkg --print-architecture)" > platform
-    packages=(python3 python3-rich python3-psutil python3-yaml python3-cryptography iproute2 openssl ca-certificates iputils-ping iptables libpcap-dev strongswan strongswan-swanctl wireguard-tools socat tar gzip curl wget jq unzip procps kmod strongswan-pki nginx certbot openssh-client tor tor-geoipdb)
+    printf '%s\n' "$target_id-$target_os-$ARCH" > platform
+    packages=(python3 python3-rich python3-psutil python3-yaml python3-cryptography iproute2 openssl ca-certificates iputils-ping iptables libpcap-dev strongswan strongswan-swanctl wireguard-tools socat tar gzip curl wget jq unzip procps kmod systemd xz-utils strongswan-pki nginx certbot openssh-client tor tor-geoipdb)
     echo "${packages[*]}" > packages.txt
-    apt-get update -qq
-    mkdir -p partial
     touch "$STAGE/empty-status"
-    apt-get --download-only --no-install-recommends -y -o Dir::State::status="$STAGE/empty-status" -o Dir::Cache::archives="$PWD" install "${packages[@]}"
-    rm -rf partial lock
-    dpkg-scanpackages --multiversion . /dev/null > Packages
+    options=(-o "Dir::State::status=$STAGE/empty-status" -o "Dir::Cache::archives=$STAGE/apt-archives"
+      -o "APT::Architecture=$ARCH" -o "APT::Architectures=$ARCH" -o "APT::Sandbox::User=$(id -un)"
+      -o Acquire::Languages=none -o APT::Update::Error-Mode=any -o Acquire::Retries=2
+      -o Acquire::https::Timeout=30 -o Acquire::http::Timeout=30)
+    if [[ "$ubuntu_archive" == true ]]; then
+      keyring="${KEROV_UBUNTU_KEYRING:-/usr/share/keyrings/ubuntu-archive-keyring.gpg}"
+      [[ -r "$keyring" && "$keyring" == /* && "$keyring" != *[[:space:]]* ]] ||
+        err "Ubuntu archive keyring missing. Install ubuntu-keyring on the build host."
+      mirror=https://archive.ubuntu.com/ubuntu
+      if [[ "$ARCH" == arm64 ]]; then
+        mirror=https://ports.ubuntu.com/ubuntu-ports
+      fi
+      mkdir -p "$STAGE"/{apt-sources,apt-lists/partial}
+      printf 'deb [arch=%s signed-by=%s] %s %s main universe\n' "$ARCH" "$keyring" "$mirror" "$suite" > "$STAGE/ubuntu.list"
+      printf 'deb [arch=%s signed-by=%s] %s %s-updates main universe\n' "$ARCH" "$keyring" "$mirror" "$suite" >> "$STAGE/ubuntu.list"
+      printf 'deb [arch=%s signed-by=%s] %s %s-security main universe\n' "$ARCH" "$keyring" "$mirror" "$suite" >> "$STAGE/ubuntu.list"
+      options+=(-o "Dir::Etc::sourcelist=$STAGE/ubuntu.list" -o "Dir::Etc::sourceparts=$STAGE/apt-sources"
+        -o "Dir::State::lists=$STAGE/apt-lists" -o Acquire::IndexTargets::deb::DEP-11::DefaultEnabled=false)
+    fi
+    apt-get "${options[@]}" update -qq || err "Could not refresh package indexes for $target_id $target_os / $ARCH."
+    if ! apt-get "${options[@]}" --download-only --no-remove --no-install-recommends -y install "${packages[@]}"; then
+      info "Retrying with refreshed indexes for $target_id $target_os / $ARCH..."
+      apt-get "${options[@]}" -o Acquire::https::No-Cache=true -o Acquire::http::No-Cache=true update -qq &&
+        apt-get "${options[@]}" --download-only --no-remove --no-install-recommends -y install "${packages[@]}" ||
+        err "Could not download the offline dependency set for $target_id $target_os / $ARCH."
+    fi
+    cp -- "$STAGE"/apt-archives/*.deb .
+    dpkg-scanpackages --multiversion . /dev/null > Packages 2>"$STAGE/package-index.log" ||
+      { cat "$STAGE/package-index.log" >&2; err "Could not generate the offline package index."; }
     [[ -s Packages ]] || err "No package index."
-    apt-get --no-download --simulate --no-install-recommends -o Dir::State::status="$STAGE/empty-status" -o Dir::Cache::archives="$PWD" install "${packages[@]}" >/dev/null
+    kerov_offline_apt "$PWD" build "$ARCH" "${packages[@]}" ||
+      err "Downloaded packages cannot be installed using the local repository alone."
     sha256sum platform packages.txt Packages ./*.deb > SHA256SUMS
   )
-fi
-if [[ "$ARCH" == amd64 && ! -f "$STAGED_CORES/ICMPTunnel-linux-amd64" ]]; then
-  icmp="$STAGED_CORES/ICMPTunnel-linux-amd64"
-  if ! curl -fsSL --retry 2 --connect-timeout 10 --max-time 60 -o "$icmp" https://github.com/Qteam-official/ICMPTunnel/releases/download/v1.1.0/ICMPTunnel-linux-amd64 ||
-     ! printf '%s  %s\n' 4cb34a6d0faf9292d1dc21b01fbeb1e1b176d2d4c728422934b7a1944d772c77 "$icmp" | sha256sum -c --status; then
-    rm -f "$icmp"
-    echo "Optional ICMP core unavailable. Supply it separately with --icmp-core." >&2
-  fi
 fi
 
 OUT_DIR="${KEROV_OUT_DIR:-$(dirname "$SRC_DIR")}"
@@ -102,7 +160,7 @@ trap 'rm -rf -- "$STAGE" "$out_stage"' EXIT
 (cd "$STAGE" && zip -qr "$out_stage/release.zip" kerov-tunnel)
 unzip -tq "$out_stage/release.zip"
 mv -fT "$out_stage/release.zip" "$OUT_ZIP"
-ok "Offline bundle created: $OUT_ZIP"
+ok "Offline bundle created for $target_id $target_os / $ARCH: $OUT_ZIP"
 
 echo "Transfer the archive over SSH and compare this SHA256 on the target:"
 sha256sum "$OUT_ZIP"

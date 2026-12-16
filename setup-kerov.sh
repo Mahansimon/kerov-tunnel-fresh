@@ -4,13 +4,24 @@ set -euo pipefail
 REPO='Mahansimon/kerov-tunnel-fresh'
 BRANCH='main'
 MODE="install"
+bundle_args=()
 
-for arg in "$@"; do
-  case "$arg" in
+while (( $# )); do
+  case "$1" in
     --offline|--bundle|offline|bundle) MODE="bundle" ;;
     --update) MODE="update" ;;
+    --target-os|--target-arch)
+      (( $# >= 2 )) || { echo "Missing value for $1." >&2; exit 2; }
+      bundle_args+=("$1" "$2")
+      shift
+      ;;
   esac
+  shift
 done
+if [[ "$MODE" != bundle && ${#bundle_args[@]} -gt 0 ]]; then
+  echo "Use --offline with --target-os or --target-arch." >&2
+  exit 2
+fi
 
 update_project() (
   local project="$workdir/project" commit_file=/opt/kerov/.github-archive-sha256
@@ -146,7 +157,7 @@ main() {
   fi
 
   if [[ "$MODE" == "bundle" ]]; then
-    KEROV_OUT_DIR="$out_dir" bash "$workdir/project/make-offline-bundle.sh"
+    KEROV_OUT_DIR="$out_dir" bash "$workdir/project/make-offline-bundle.sh" "${bundle_args[@]}"
   elif [[ "$MODE" == update ]]; then
     update_project
   else
