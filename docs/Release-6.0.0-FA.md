@@ -32,16 +32,26 @@
 
 ### نصب آفلاین
 
-بستهٔ اصلی شامل هسته‌های Psiphon و Opera برای `amd64` و `arm64` است. برای نصب روی یک سرور بدون اینترنت و بدون پیش‌نیاز از قبل، از بستهٔ کامل مطابق نسخهٔ سیستم‌عامل و معماری مقصد استفاده کنید. برای ساخت بستهٔ کامل برای نسخه یا معماری دیگر، روی یک سرور آنلاین همسان داخل پوشهٔ Kerov اجرا کنید:
+بستهٔ اصلی شامل هسته‌های Psiphon و Opera برای `amd64` و `arm64` است. برای نصب روی یک سرور بدون اینترنت و بدون پیش‌نیاز از قبل، از بستهٔ کامل مطابق نسخهٔ سیستم‌عامل و معماری مقصد استفاده کنید. روی سرور آنلاین داخل پوشهٔ Kerov اجرا کنید. نسخه و معماری را مطابق سرور مقصد بزنید. حتی اگر سرور سازنده Ubuntu 24.04 باشد، دستور زیر برای مقصد Ubuntu 22.04 بسته می‌سازد.
 
 ```bash
-sudo bash make-offline-bundle.sh
+sudo bash make-offline-bundle.sh --target-os 22.04 --target-arch amd64
 ```
+
+پس از انتشار اصلاح روی شاخهٔ `main`، همین بسته را می‌توانید مستقیماً با دستور GitHub روی سرور آنلاین بسازید.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Mahansimon/kerov-tunnel-fresh/main/setup-kerov.sh |
+  sudo bash -s -- --offline --target-os 22.04 --target-arch amd64
+```
+
+برای Ubuntu 24.04 مقدار `--target-os` را به `24.04` تغییر دهید. خروجی `kerov-tunnel-full-offline.zip` در پوشهٔ جاری ساخته می‌شود. ساخت بستهٔ AMD64 در صورت دانلود ناموفق یا هش نامعتبر ICMP Tunnel با خطا متوقف می‌شود.
 
 بستهٔ کامل حاوی `tor`، `tor-geoipdb` و سایر پیش‌نیازهای Kerov است. آن را در مقصد استخراج کنید و اجرا کنید:
 
 ```bash
 cd kerov-tunnel
+bash kerov-install.sh --check-offline
 sudo bash kerov-install.sh --offline
 ```
 
