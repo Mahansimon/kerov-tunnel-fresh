@@ -13,7 +13,6 @@ from rich import box
 from rich.align import Align
 from rich.console import Group
 from rich.cells import cell_len
-from rich.panel import Panel
 from rich.rule import Rule
 from rich.table import Table
 from rich.text import Text
@@ -217,38 +216,59 @@ def heading(console, title, *, accent, cream=None):
 
 
 def server_art(accent, cream, ok, *, compact=False):
-    """Three isometric rack units, with illuminated rack LEDs."""
-    rows=(
-        "      ╱╲      ",
-        "  ╱······╲    ",
-        " ╲········╱   ",
-        " │╲······╱│   ",
-        " │││╲──╱●●│   ",
-        " ├────┼───┤   ",
-        " │││··│ ●●│   ",
-        " ├────┼───┤   ",
-        " │││··│ ●●│   ",
-        "  ╲───┴──╱    ",
-    ) if compact else (
-        "          ╱╲          ",
-        "      ╱······╲        ",
-        "  ╱············╲      ",
-        " ╱················╲   ",
-        " │╲············╱│    ",
-        " ││││╲······╱●●●│    ",
-        " ││││ ··╲╱  ●●●│    ",
-        " ├────────┼──────┤    ",
-        " ││││  ·· │  ●●●│    ",
-        " ├────────┼──────┤    ",
-        " ││││  ·· │  ●●●│    ",
-        "  ╲───────┴─────╱     ",
-        "     ···········      ",
-    )
-    out=Text()
-    for i,row in enumerate(rows):
-        if i:out.append("\n")
-        for char in row:
-            out.append(char,style=ok if char=="●" else accent if char=="·" else cream)
+    """Render a three-tier isometric rack at the braille terminal's dot resolution."""
+    columns=9 if compact else 21
+    rows=5 if compact else 13
+    w,h=columns*2,rows*4
+    mid=w//2;left=1;right=w-2
+    top=1
+    rise=3 if compact else 8
+    height=5 if compact else 9
+    levels=2 if compact else 3
+    pixel={}
+    def point(x,y,color):
+        if 0<=x<w and 0<=y<h:pixel[(x,y)]=color
+    def line(x1,y1,x2,y2,color):
+        length=max(abs(x2-x1),abs(y2-y1),1)
+        for i in range(length+1):
+            point(round(x1+(x2-x1)*i/length),round(y1+(y2-y1)*i/length),color)
+    # Decorative stipple texture for the top face, LEDs on each rack unit.
+    for y in range(top+2,top+rise*2-1,3):
+        span=(mid-left)*(1-abs(y-top-rise)/rise)
+        for x in range(math.ceil(mid-span)+2,math.floor(mid+span)-1,3):
+            point(x,y,accent)
+    for n in range(levels):
+        start=n*height
+        for x in range(left+3,mid-3,4):
+            y=round(top+rise+start+(x-left)*rise/(mid-left))+2
+            line(x,y,x,y+max(1,height-5),cream)
+        for x in range(mid+4,right-2,5):
+            y=round(top+2*rise+start-(x-mid)*rise/(right-mid))+(2 if compact else 4)
+            point(x,y,ok);point(x+1,y,ok)
+    # A thin ice-blue pedestal visually continues the route from the wordmark.
+    offset=levels*height+(2 if compact else 4)
+    line(0,top+rise+offset,mid,top+2*rise+offset,accent)
+    line(mid,top+2*rise+offset,w-1,top+rise+offset,accent)
+    # The diamond top and three tiers share the same slanted edges.
+    line(left,top+rise,mid,top,cream)
+    line(mid,top,right,top+rise,cream)
+    for n in range(levels+1):
+        offset=n*height
+        line(left,top+rise+offset,mid,top+2*rise+offset,cream)
+        line(mid,top+2*rise+offset,right,top+rise+offset,cream)
+    for x,y in ((left,top+rise),(mid,top+2*rise),(right,top+rise)):
+        line(x,y,x,y+levels*height,cream)
+    out=Text(no_wrap=True)
+    for row in range(rows):
+        if row:out.append("\n")
+        for col in range(columns):
+            bits=0;colors=[]
+            for dx,weights in ((0,(1,2,4,64)),(1,(8,16,32,128))):
+                for dy,weight in enumerate(weights):
+                    color=pixel.get((2*col+dx,4*row+dy))
+                    if color is not None:bits|=weight;colors.append(color)
+            tone=cream if cream in colors else ok if ok in colors else accent
+            out.append(chr(0x2800+bits) if bits else " ",style=tone)
     return out
 
 
@@ -265,12 +285,19 @@ def brand_banner(console, version, status_line, *, accent, cream, muted, compact
         return top
     if console.width<52 or console.height<38:
         word=block_text(console,"KEROV",tone=cream)
-        if console.height<42:
-            return Group(top,word,Text("        L i n u x",style=cream))
-        return Group(top,word,Text("        L i n u x",style=cream),server_art(accent,cream,ok,compact=True))
+        logo=Group(word,Text("        L i n u x",style=cream))
+        if console.width>=39:
+            grid=Table.grid(padding=(0,1))
+            grid.add_column(width=29)
+            grid.add_column(width=9)
+            grid.add_row(Align(logo,vertical="middle"),server_art(accent,cream,ok,compact=True))
+            return Group(top,grid)
+        if console.height>=34:
+            return Group(top,logo,server_art(accent,cream,ok,compact=True))
+        return Group(top,logo)
     word=block_text(console,"KEROV",tone=cream)
     subtitle=Text("        L i n u x",style=cream)
-    circuit=Text("·  ·  ●──────╲\n              ╲────────□────",style=accent)
+    circuit=Text("·  ·  ●──────╲\n              ╲────────□─────",style=accent)
     body=Table.grid(padding=(0,2))
     body.add_column(width=29)
     body.add_column(width=22)

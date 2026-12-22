@@ -179,3 +179,22 @@ def test_vertical_chart_uses_only_samples(width,height,ascii_mode):
     assert all(cell_len(line)<=width for line in out.splitlines())
     if ascii_mode: assert out.isascii()
     else: assert any(0x2800<ord(c)<=0x28ff for c in out)
+
+@pytest.mark.parametrize("width,height",[(32,16),(40,34),(80,40),(124,50)])
+@pytest.mark.parametrize("ascii_mode",[False,True])
+def test_main_full_vertical_screen(width,height,ascii_mode):
+    from rich.text import Text
+    console=Console(file=io.StringIO(),width=width,height=height,color_system=None,force_terminal=True)
+    colors=dict(accent="cyan",divider="cyan",cream="white",muted="white",ok="green",bad="red",warn="yellow",down="cyan",up="magenta")
+    with patch.object(k,"console",console),patch.dict("os.environ",{"TERM":"xterm-256color","KEROV_ASCII":"1" if ascii_mode else "0"}):
+        console.print(ui.dashboard_header(console,k.KEROV_VERSION,Text("4/4 active"),uptime="4d",cpu=4,memory=28,disk=21,tunnels=4,rx=12.4,tx=2.3,metadata=Text(""),**colors))
+        k._render_main_menu(selected="08")
+        with patch.object(k,"_main_system_line",ui.system_line(console,cpu=4,memory=28,disk=21,uptime="4d",free_gb=2.1,cream="white",muted="white",accent="cyan")):
+            k.render_footer_bar()
+    lines=console.file.getvalue().splitlines()
+    assert len(lines)<=height
+    assert all(cell_len(line)<=width for line in lines)
+    assert "08  Uninstall" in "\n".join(lines)
+    if ascii_mode: assert all(line.isascii() for line in lines)
+    elif width>=40 and height>=34:
+        assert any(0x2800<ord(c)<=0x28ff for line in lines for c in line)
