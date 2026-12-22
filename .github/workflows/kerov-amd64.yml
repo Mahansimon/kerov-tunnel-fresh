@@ -70,6 +70,30 @@ jobs:
           edit("README.md","amd64, arm64 and armv7 in per-architecture XZ archives","amd64 in an XZ archive")
           edit("README.md"," The arm64 online and bundle\npaths download and verify the corresponding upstream release.","")
           edit("README.md"," ARMv7 support here is for C-Tunnel and does not extend to every Kerov core.","")
+          edit("kerov.py", '    return next((path for path in paths if Path(path).is_file() and os.access(path, os.X_OK)), paths[0])', """    for path in paths:
+                  try:
+                      if Path(path).is_file() and os.access(path, os.X_OK):
+                          return path
+                  except PermissionError:
+                      # An inaccessible legacy directory must not block other candidates.
+                      continue
+              return paths[0]""")
+          edit("tests/test_400.py", "    def test_core_restore(self):", """
+              def test_inaccessible_legacy_backhaul(self):
+                  default = "/usr/local/bin/backhaul_premium"
+                  legacy = "/root/backhaul-core/backhaul_premium"
+                  fallback = "/usr/local/bin/backhaul-premium"
+                  def probe(path):
+                      if str(path) == legacy:
+                          raise PermissionError(13, "Permission denied", legacy)
+                      return str(path) == fallback
+                  with patch.dict(k.BINS, backhaul=default), patch.object(Path, "is_file", probe):
+                      with patch.object(k.os, "access", return_value=True):
+                          self.assertEqual(k.core_executable("backhaul"), fallback)
+                      with patch.object(k.os, "access", return_value=False):
+                          self.assertEqual(k.core_executable("backhaul"), default)
+
+              def test_core_restore(self):""")
           Path("SHA256SUMS").write_text("".join(sha(s)+"  "+s+"\n" for s in paths if s not in removed))
           PY
           fi
@@ -79,7 +103,7 @@ jobs:
           (cd cores/direct && sha256sum --strict --quiet -c ASSETS-SHA256SUMS)
           (cd cores/overal && sha256sum --strict --quiet -c SHA256SUMS)
           test -z "$(find cores -type f -iname '*arm*')"
-          git add -u -- README.md SHA256SUMS cores kerov-install.sh make-offline-bundle.sh setup-kerov.sh udp2raw-bundle.sh
+          git add -u -- kerov.py tests/test_400.py README.md SHA256SUMS cores kerov-install.sh make-offline-bundle.sh setup-kerov.sh udp2raw-bundle.sh
           git diff --cached --check
           git diff --cached --stat
       - name: Run project tests
