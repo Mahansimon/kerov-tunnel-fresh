@@ -84,7 +84,23 @@ async function serve(route){
     for(const screen of pages){
       await p.evaluate(screen=>navigate(screen),screen);
       await scan(screen);
-      if(screen==="overview"&&width<=850){await p.locator(".mobile-nav-toggle").click();await scan("open-navigation");await p.locator(".mobile-nav-toggle").click();}
+      if(screen==="overview"&&process.env.KEROV_SCREENSHOT_DIR){
+        // Illustrative fixture values ONLY. The production view never synthesizes history.
+        await p.evaluate(()=>{
+          const m=state.snapshot.metrics;m.cpu=24;m.ram=38;m.disk=42;m.rx=182.4;m.tx=96.2;m.uptime=12*86400+4*3600;
+          const timestamp=m.sample;
+          state.samples=Array.from({length:25},(_,i)=>({sample:timestamp-(24-i)*5,rx:75+4*i+22*Math.sin(i*.75),tx:28+2*i+9*Math.sin(i*.6),cpu:19+9*Math.sin(i*.4),ram:34+5*Math.sin(i*.45),disk:38+4*Math.sin(i*.55)}));
+          const engines=["backhaul","rakhsh","overal","ctunnel"];
+          state.snapshot.tunnels=engines.map((engine,i)=>({name:["Backhaul","Rakhsh","Overal","C-Tunnel"][i],engine,transport:"tcp",status:i===3?"failed":"active",throughput:[118.6-i*35,63.9-i*18],role:"iran"}));
+          state.snapshot.tunnels[3].throughput=[0,0];
+          state.tunnelSeries=new Map(state.snapshot.tunnels.map((row,j)=>[row.name,state.samples.map((point,i)=>({sample:point.sample,rx:j===3?0:Math.max(0,point.rx/(j+1)/2+Math.sin(i*.8)*8),tx:point.tx/(j+1)/2}))]));
+          renderOverview();
+        });
+        await p.screenshot({path:path.join(process.env.KEROV_SCREENSHOT_DIR,"Kerov-"+width+"-"+lang+"-"+theme+".png"),fullPage:width>500});
+        if(width<500)await p.screenshot({path:path.join(process.env.KEROV_SCREENSHOT_DIR,"Kerov-"+width+"-"+lang+"-"+theme+"-full.png"),fullPage:true});
+        await p.evaluate(()=>{state.snapshot.tunnels=[];});await p.reload();await p.waitForFunction(()=>!$("panel").hidden && state.snapshot.tunnels.length>0);
+      }
+      if(screen==="overview"&&width<=850){await p.locator(".mobile-nav-toggle").click();await scan("open-navigation");await p.locator(".mobile-nav-toggle").click();await p.locator("#bottom-more").focus();await p.keyboard.press("Enter");await scan("bottom-more");await p.keyboard.press("Enter");}
       if(screen==="tunnels"){
         await p.evaluate(()=>openTunnel("the-longest-allowed-tunnel-name32"));
         await scan("tunnel-health");

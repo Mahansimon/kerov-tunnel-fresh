@@ -206,7 +206,7 @@ Object.assign(translations,{
   noEvents:["No recent changes","تغییری ثبت نشده است"],exportCSV:["Export CSV","دریافت CSV"],
   searchResults:["Filter by date, peer or transport","جست‌وجوی تاریخ، سرور یا ترنسپورت"],
   displayTitle:["Appearance & dashboard","ظاهر و داشبورد"],localDisplay:["Saved in this browser","تنظیمات در همین مرورگر ذخیره می‌شود."],
-  accentLabel:["Color","رنگ"],copper:["Copper","مسی"],wine:["Velvet red","زرشکی مخملی"],jade:["Jade","یشمی"],sky:["Sky","آبی آسمانی"],
+  engineCount:["engines","موتور"],teal:["Teal & violet","فیروزه‌ای و بنفش"],testShort:["Test","تست"],moreNav:["More","بیشتر"],commandStatus:["Tunnel status (active / stopped / failed)","وضعیت تونل‌ها (فعال / متوقف / خطا)"],accentLabel:["Color","رنگ"],copper:["Copper","مسی"],wine:["Velvet red","زرشکی مخملی"],jade:["Jade","یشمی"],sky:["Sky","آبی آسمانی"],
   fontSize:["Text size","اندازهٔ متن"],fontFace:["Typeface","فونت"],systemFont:["Device default","پیش‌فرض دستگاه"],
   pollLabel:["Refresh interval","فاصلهٔ به‌روزرسانی"],resourcesLabel:["Server resources","منابع سرور"],motionLabel:["Reduce motion","کاهش حرکت"],
   resetDisplay:["Reset appearance","بازنشانی ظاهر"],accountTitle:["Panel access","دسترسی پنل"],
@@ -218,7 +218,7 @@ Object.assign(translations,{
 const viewerPages=["overview","statistics","settings"];
 const chosen=new Set();
 let visibleNames=[], working=false, timeline={samples:[],events:[]}, lastTimeline=0, fetchingTimeline=false;
-const prefDefaults={accent:"copper",size:"regular",face:"vazir",poll:"2400",flow:true,recent:true,resources:true,motion:false};
+const prefDefaults={accent:"teal",size:"regular",face:"vazir",poll:"2400",flow:true,recent:true,resources:true,motion:false};
 const displayPrefs={...prefDefaults};
 function applyDisplay(redraw=true){
   const root=document.documentElement;
@@ -249,6 +249,9 @@ function eventClock(epoch){
 }
 function renderAlerts(){
   const issues=state.snapshot.tunnels.filter(row=>["failed","unknown"].includes(row.status));
+  const incident=$("incident-details");incident.hidden=!issues.length;
+  setText("incident-summary",t("serviceAlerts")+" · "+num(issues.length));
+  if(incident.dataset.initialized!=="true"){incident.dataset.initialized="true";incident.open=typeof matchMedia!=="function"||!matchMedia("(max-width:850px)").matches;}
   $("alerts").hidden=!issues.length;
   $("alerts").replaceChildren(make("strong",{},t("serviceAlerts")+" · "+num(issues.length)),
     ...issues.slice(0,4).map(row=>state.viewer?ltr(row.name):button(row.name,{onclick:()=>openTunnel(row.name)})));
@@ -333,7 +336,7 @@ async function batchAction(action){
   }finally{working=false;updateBatch();if(rev===state.authRevision)poll();}
 }
 function initDisplay(){
-  try{syncPrefs(JSON.parse(localStorage.getItem("kerov-display-v2")));}catch{syncPrefs({});}
+  try{const saved=JSON.parse(localStorage.getItem("kerov-display-v2"));if(saved?.accent==="copper"&&!localStorage.getItem("kerov-palette-v3"))saved.accent="teal";syncPrefs(saved);localStorage.setItem("kerov-palette-v3","1");localStorage.setItem("kerov-display-v2",JSON.stringify(displayPrefs));}catch{syncPrefs({});}
   for(const key of Object.keys(prefDefaults)){
     const control=$("pref-"+key);
     control.addEventListener("change",()=>{displayPrefs[key]=control.type==="checkbox"?control.checked:control.value;saveDisplay();});
@@ -450,7 +453,7 @@ function updateLanguage() {
   }
   document.querySelectorAll("[data-aria]").forEach(element => {element.setAttribute("aria-label",t(element.dataset.aria));});
   document.querySelectorAll(".language").forEach(element => {
-    element.textContent = state.lang === "fa" ? "English" : "فارسی";
+    element.textContent = element.closest?.(".shell-header") ? (state.lang==="fa"?"FA":"EN") : state.lang === "fa" ? "English" : "فارسی";
   });
   drawOrder();paintIcons();groupControls();
   renderPageHeader();
@@ -483,6 +486,8 @@ function updateLanguage() {
 function setMobileMenu(open) {
   $("panel-nav").classList.toggle("nav-open",open);
   $("mobile-nav-toggle").setAttribute("aria-expanded",String(open));
+  $("bottom-more").setAttribute("aria-expanded",String(open));
+  $("panel").classList.toggle("nav-open",open);
 }
 
 function renderPageHeader() {
@@ -494,7 +499,7 @@ function renderPageHeader() {
   document.querySelectorAll(".page").forEach(section => {
     section.hidden = section.id !== page && !(section.id === "tunnelDetail" && state.page === "tunnelDetail");
   });
-  document.querySelectorAll(".panel-nav [data-page]").forEach(item => {
+  document.querySelectorAll(".panel-nav [data-page],.bottom-nav [data-page]").forEach(item => {
     if (item.dataset.page === page) item.setAttribute("aria-current", "page");
     else item.removeAttribute("aria-current");
   });
@@ -509,7 +514,9 @@ function updatePasswordToggle() {
 function updateStatus() {
   const badge = $("live-badge");
   badge.classList.toggle("offline", state.status === "stale" || !state.live);
-  badge.querySelector("span").textContent = t(state.live ? state.status : "livePaused");
+  const statusLabel=t(state.live ? state.status : "livePaused");
+  badge.querySelector("span").textContent = statusLabel;
+  badge.setAttribute("aria-label",statusLabel);badge.dataset.short=state.live&&state.status==="live"?(state.lang==="fa"?"زنده":"Live"):statusLabel;
   const liveToggle = $("live-toggle");
   liveToggle.setAttribute("aria-label",t(state.live ? "pauseLive" : "resumeLive"));
   liveToggle.setAttribute("aria-pressed",String(!state.live));
@@ -759,7 +766,7 @@ function drawChart(canvas = $("traffic-chart"), samples = state.samples, span = 
   ctx.fillStyle = shade("--muted");
   ctx.strokeStyle = shade("--chart-grid");
   const precision=max>=10?0:max>=1?1:3;
-  const tickLabels=Array.from({length:6},(_,i)=>num(max*(1-i/5),precision));
+  const tickLabels=Array.from({length:6},(_,i)=>num(max*(1-i/5),precision)+(canvas.id==="traffic-chart"&&rect.width>=480?" Mbps":""));
   const widest=Math.max(...tickLabels.map(label=>ctx.measureText(label).width));
   const left=Math.max(38,Math.min(widest+13,Math.max(38,rect.width*.3)));
   if(plot)Object.assign(plot,{left,right});
@@ -786,7 +793,7 @@ function drawChart(canvas = $("traffic-chart"), samples = state.samples, span = 
   if (!visible.length) return;
   for (const key of keys) {
     const color = shade(key === "tx" ? "--chart-tx" : "--chart-rx");
-    const fill = color + "28";
+    const fill = color + (canvas.id==="traffic-chart"?"55":"28");
     const points = visible.filter(sample => Number.isFinite(sample[key])).map(sample => [
       right - (right - left) * (last - sample.sample) / span,
       bottom - (bottom - top) * sample[key] / max
@@ -798,7 +805,7 @@ function drawChart(canvas = $("traffic-chart"), samples = state.samples, span = 
     ctx.strokeStyle = color;
     ctx.lineWidth = 2;
     ctx.shadowColor = color;
-    ctx.shadowBlur = 0;
+    ctx.shadowBlur = canvas.id==="traffic-chart" ? 5 : 0;
     ctx.stroke();
     ctx.shadowBlur = 0;
     if(full>120||points.some(([x],i)=>i&&x-points[i-1][0]>gap)){
@@ -838,7 +845,7 @@ function drawFleetRing(canvas, counts) {
   const ctx=canvas.getContext("2d");
   ctx.scale(2,2);
   ctx.lineWidth=19;
-  ctx.lineCap="butt";
+  ctx.lineCap="round";
   ctx.strokeStyle=shade("--chart-grid");
   ctx.beginPath();
   ctx.arc(width/2,width/2,radius,0,Math.PI*2);ctx.stroke();
@@ -847,10 +854,11 @@ function drawFleetRing(canvas, counts) {
   let start=-Math.PI/2;
   for (const key of ["active","stopped","failed","other"]) {
     if (!counts[key]) continue;
-    const end=start+Math.PI*2*counts[key]/total;
+    const segments=total<=12?counts[key]:1, arc=Math.PI*2*counts[key]/total/segments;
     ctx.strokeStyle=shade("--fleet-"+key);
-    ctx.beginPath();ctx.arc(width/2,width/2,radius,start,end);ctx.stroke();
-    start=end;
+    for(let i=0;i<segments;i++){const end=start+arc,inset=Math.min(.14,arc*.16);
+      ctx.beginPath();ctx.arc(width/2,width/2,radius,start+inset,end-inset);ctx.stroke();start=end;}
+
   }
 }
 
@@ -868,7 +876,7 @@ function renderOverview() {
   if (gauges.dataset.locale !== state.lang) {
     gauges.dataset.locale = state.lang;
     gauges.replaceChildren(...summaries.map(([key]) =>
-      make("article",{className:"card metric metric-"+key},
+      make("article",{className:"card metric metric-"+key,tabindex:"0"},
         make("span",{className:"metric-symbol","aria-hidden":"true"},glyph(key)),
         make("div",{className:"metric-info"},make("span",{className:"metric-caption"},t(key)),
           make("strong",{id:"metric-" + key}),make("small",{id:"metric-hint-" + key})),
@@ -877,8 +885,7 @@ function renderOverview() {
   for (const [key,value,hint] of summaries) {
     setText("metric-" + key,key === "uptime" ? uptime(value) : Number.isFinite(value) ? displayNumber(value) + "%" : "—");
     setText("metric-hint-" + key,hint);
-    if(key!=="uptime")drawRing($("metric-chart-" + key),Number.isFinite(value)?value/100:0,
-      shade(value>=95?"--fleet-failed":value>=80?"--fleet-stopped":"--fleet-active"));
+    if(key!=="uptime")drawMetricSpark($("metric-chart-" + key),key);
   }
   setText("rate-rx",displayNumber(m.rx));
   setText("rate-tx",displayNumber(m.tx));
@@ -887,6 +894,9 @@ function renderOverview() {
     ? t("lastSample") + " " + new Intl.DateTimeFormat(state.lang,{hour:"numeric",minute:"2-digit",second:"2-digit"}).format(m.sample * 1000) : t("waitingSamples"));
   const counts=fleetCounts(rows);
   setText("fleet-total",num(rows.length));
+  setText("fleet-active-ring",num(counts.active));setText("fleet-mobile-active",num(counts.active));setText("fleet-mobile-total",num(rows.length));
+  $("fleet-segments").replaceChildren(...Object.entries(counts).filter(([,n])=>n>0).flatMap(([key,n])=>rows.length<=12?Array.from({length:n},()=>make("span",{className:"segment "+key,style:"flex:1"})):[make("span",{className:"segment "+key,style:"flex:"+n})]));
+  setText("overview-count",num(new Set(rows.map(r=>r.engine).filter(Boolean)).size)+" "+t("engineCount")+" · "+num(rows.length)+" "+t("tunnels"));
   for(const key of Object.keys(counts))setText("fleet-"+key,num(counts[key]));
   drawFleetRing($("fleet-canvas"),counts);
   const fleet = [...rows].sort((first,second) => Number(second.status === "failed") - Number(first.status === "failed")).slice(0,3);
@@ -905,6 +915,8 @@ function renderOverview() {
 function updateChartRange() {
   const caption = t("lastWindow").replace("{seconds}",num(state.range));
   setText("traffic-range-label",caption);
+  $("overview-range").value=String(state.range);
+  for(const opt of $("overview-range").options)opt.textContent=num(Number(opt.value))+t("secondsUnit");
   document.querySelectorAll("[data-range]").forEach(control => {
     const value = Number(control.dataset.range);
     control.textContent = num(value) + t("secondsUnit");
@@ -940,18 +952,15 @@ function overviewRate(row,key) {
 function tunnelTable(rows, compact) {
   if (!rows.length) return message(t(state.snapshot.tunnels.length ? "noMatch" : "noTunnels"));
   if(compact){
-    const labels=["name","engine","status","rx","tx","lastSample","actions"].map(t);
-    const sample=state.snapshot.metrics.sample;
-    const values=rows.map(row=>[
-      make("span",{className:"overview-name"},glyph("tunnels"),make("strong",{},ltr(row.name))),
-      make("span",{className:"overview-engine"},glyph("cores"),make("span",{},ltr(row.engine),make("small",{},ltr(row.transport||"—")))),
-      serviceStatus(row.status),overviewRate(row,"rx"),overviewRate(row,"tx"),
-      make("span",{className:"overview-sample"},Number.isFinite(sample)?eventClock(sample):"—"),
-      make("div",{className:"row-actions"},button("⋯",{"aria-label":t("inspect")+" "+row.name,title:t("inspect"),onclick:()=>openTunnel(row.name)}))
-    ]);
-    return make("div",{className:"table-scroll"},
-      make("table",{},make("thead",{},make("tr",{},labels.map(v=>make("th",{scope:"col"},v)))),
-        make("tbody",{},values.map(row=>make("tr",{},row.map((v,i)=>make("td",{"data-label":labels[i]},v)))))));
+    return make("div",{className:"overview-rows"},rows.map(row=>{
+      const chart=make("canvas",{className:"row-spark","aria-hidden":"true",width:160,height:48});
+      drawMetricSpark(chart,"rx",state.tunnelSeries.get(row.name)||[],row.status==="failed"?"--fleet-failed":"--chart-rx");
+      return make("article",{className:"overview-row"},
+        make("span",{className:"overview-name"},glyph(engineIcon(row.engine)),make("span",{},make("strong",{},ltr(row.name)),make("small",{},t("engine")+": ",ltr(row.engine)))),
+        row.status==="active"?tag(t("active"),"good"):serviceStatus(row.status),chart,
+        make("div",{className:"row-rates"},...["rx","tx"].map(key=>make("span",{className:key},glyph(key==="rx"?"download":"upload"),ltr(metricRate(row.throughput?.[key==="rx"?0:1]))))),
+        button("⋮",{"aria-label":t("inspect")+" "+row.name,title:t("inspect"),onclick:()=>openTunnel(row.name)}));
+    }));
   }
   const headers = ["name","engine","transport","direction","endpoint","throughput","status","actions"].map(t);
   return table(headers,rows.map(row => [
@@ -1347,45 +1356,35 @@ function renderStatistics() {
 }
 
 function renderTrafficFlow(rows) {
-  const root = $("traffic-flow");
-  if (!root || state.page !== "overview") return;
-  const items = [...rows].sort((a,b) => (flowRate(b)??-1) - (flowRate(a)??-1)).slice(0,5);
-  setText("flow-count",num(rows.filter(row => row.status === "active").length) + " / " + num(rows.length));
-  if (!items.length) {
-    root.replaceChildren(message(t("noTunnels")));
-    return;
-  }
-  const canvas = make("canvas",{className:"flow-ribbons","aria-hidden":"true"});
-  const width = 300, height = items.length * 52;
-  canvas.width = width * 2;
-  canvas.height = height * 2;
-  const ctx = canvas.getContext("2d");
-  ctx.scale(2,2);
-  if (state.lang === "fa") { ctx.translate(width,0); ctx.scale(-1,1); }
-  const total = items.reduce((sum,row) => sum + flowRate(row),0);
-  const max = Math.max(1,...items.map(flowRate));
-  items.forEach((row,index) => {
-    const y = index * 52 + 26;
-    const accent = flowRate(row) > 0;
-    const gradient = ctx.createLinearGradient(0,0,width,0);
-    gradient.addColorStop(0,shade("--chart-grid"));
-    gradient.addColorStop(0.52,shade(accent ? "--flow-mid" : "--chart-grid"));
-    gradient.addColorStop(1,shade(accent ? "--chart-rx" : "--chart-grid"));
-    ctx.strokeStyle = gradient;
-    ctx.lineWidth = accent ? 4 + 22 * flowRate(row) / max : 2;
-    ctx.beginPath();
-    ctx.moveTo(0,height / 2);
-    ctx.bezierCurveTo(width * .45,height / 2,width * .62,y,width,y);
-    ctx.stroke();
-  });
-  root.replaceChildren(make("div",{className:"flow-grid"},
-    make("div",{className:"flow-source"},make("small",{},t("visiblePaths")),
-      make("strong",{dir:"ltr"},items.every(row => Number.isFinite(flowRate(row))) ? displayNumber(total) : "—"),make("small",{},"Mbps")),
-    canvas,
-    make("div",{className:"flow-paths"},items.map(row => button(
-      make("span",{},make("bdi",{},row.name),
-        make("small",{dir:"ltr"},metricRate(flowRate(row)))),
-      {className:"flow-path",onclick:() => openTunnel(row.name)})))));
+  const root=$("traffic-flow");if(!root||state.page!=="overview")return;
+  setText("flow-count",num(rows.filter(r=>r.status==="active").length)+" / "+num(rows.length));
+  const items=rows.slice(0,4);
+  if(!items.length){root.replaceChildren(message(t("noTunnels")));return;}
+  root.replaceChildren(make("div",{className:"command-graph"},
+    commandLinks(items),make("div",{className:"command-logo","aria-hidden":"true"},glyph("mark")),
+    ...items.map((row,i)=>button(make("span",{},make("bdi",{},row.name),make("small",{},t(row.status||"unknown"))),{
+      className:"command-node flow-path node-"+i+" "+(row.status==="active"?"active":row.status==="failed"?"failed":row.status==="inactive"?"stopped":"other"),
+      title:metricRate(flowRate(row)),onclick:()=>openTunnel(row.name)}))));
+}
+function commandLinks(items){
+  if(!document.createElementNS)return null;
+  const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
+  svg.setAttribute("class","command-links");svg.setAttribute("viewBox","0 0 300 180");svg.setAttribute("preserveAspectRatio","none");svg.setAttribute("aria-hidden","true");
+  const paths=["M96 45Q114 45 123 67T150 90","M204 45Q186 45 177 67T150 90","M96 135Q114 135 123 113T150 90","M204 135Q186 135 177 113T150 90"];
+  items.forEach((row,i)=>{const path=document.createElementNS(svg.namespaceURI,"path");path.setAttribute("d",paths[i]);path.setAttribute("class",row.status==="active"?"active":row.status==="failed"?"failed":row.status==="inactive"?"stopped":"other");svg.append(path);});
+  return svg;
+}
+function engineIcon(engine){
+  return ({backhaul:"tunnels",rakhsh:"horse",overal:"layers",ctunnel:"ring"})[engine]||"layers";
+}
+function drawMetricSpark(canvas,key,samples=state.samples,token=key==="ram"?"--chart-tx":"--chart-rx"){
+  const pts=samples.filter(p=>Number.isFinite(p[key])&&Number.isFinite(p.sample));
+  const width=160,height=48;canvas.width=width;canvas.height=height;
+  if(pts.length<2)return;
+  const ctx=canvas.getContext("2d"),color=shade(token),span=Math.max(1,pts.at(-1).sample-pts[0].sample),max=key==="rx"?Math.max(1,...pts.map(p=>p[key])):100;
+  ctx.beginPath();pts.forEach((p,i)=>{const x=2+(width-4)*(p.sample-pts[0].sample)/span,y=height-4-Math.min(1,p[key]/max)*(height-8);i?ctx.lineTo(x,y):ctx.moveTo(x,y);});
+  ctx.lineWidth=2.6;ctx.strokeStyle=color;ctx.stroke();ctx.lineTo(width-2,height);ctx.lineTo(2,height);ctx.closePath();
+  const fill=ctx.createLinearGradient(0,0,0,height);fill.addColorStop(0,color+"60");fill.addColorStop(1,color+"00");ctx.fillStyle=fill;ctx.fill();
 }
 
 function flowRate(row) {
@@ -2286,7 +2285,7 @@ function comparisonRows(rows, comparison = false, deploy = false, ranked = false
           make("small",{},[t("rtt") + " " + num(row.rtt,1) + " ms",t("jitter") + " " + num(row.jitter,1) + " ms",
              t("loss") + " " + num(row.loss,1) + "%"].join(" · ")),
           row.attempts ? make("small",{dir:"ltr"},"P95 " + num(row.p95,1) + " ms · " + joined("/",row.replies,row.attempts) + " · ×" + (row.rounds || 1)) : null,
-          row.udp && row.mbps ? make("small",{dir:"ltr"},"UDP P95 " + num(row.udp.p95,1) + " ms · " + row.udp.replies + "/" + row.udp.attempts) : null,
+          row.udp && row.mbps ? make("small",{dir:"ltr"},"UDP P95 " + num(row.udp.p95,1) + " ms · " + joined("/",row.udp.replies,row.udp.attempts)) : null,
           row.carrierPort ? make("small",{},t("balCarrierPort") + " " + row.carrierPort) : null,
           row.reason ? make("small",{},tr(row.reason)) : null),
         make("div",{className:"bench-bars"},bar(row.udp && !row.mbps ? null : row.mbps,"down"),
@@ -2428,8 +2427,8 @@ Object.assign(translations, {
   testSuccess:["Passed paths","مسیرهای موفق"], testFastest:["Best verified result","بهترین نتیجهٔ تأییدشده"],
   testUseRoute:["Open tunnel wizard","باز کردن ویزارد ساخت"],
   peerGuide:["Copy this private link into Peer Agent on the other server, then start the test.","این لینک خصوصی را در بخش همتا روی سرور مقابل وارد کنید و سپس تست را شروع کنید."],
-  testNoResult:["No complete measurements were returned.","نتیجهٔ کامل اندازه‌گیری دریافت نشد."], flow:["Traffic flow","جریان ترافیک"],
-  flowHint:["Measured download and upload on tunnel interfaces","دانلود و آپلود اندازه‌گیری‌شده روی رابط تونل‌ها"],
+  testNoResult:["No complete measurements were returned.","نتیجهٔ کامل اندازه‌گیری دریافت نشد."], flow:["Command center","مرکز فرمان"],
+  flowHint:["Tunnel status (active / stopped / failed)","وضعیت تونل‌ها (فعال / متوقف / خطا)"],
   visiblePaths:["Shown paths","مسیرهای نمایش‌داده‌شده"],
   panelNav:["Panel navigation","منوی پنل"], theme:["Switch light or dark theme","تغییر تم روشن و تیره"],
   pauseLive:["Pause live updates","توقف به‌روزرسانی زنده"], resumeLive:["Resume live updates","ادامهٔ به‌روزرسانی زنده"],
@@ -3681,6 +3680,7 @@ document.addEventListener("keydown",event => {
     openJumpSearch();
   }
 });
+$("overview-range").addEventListener("change",()=>{state.range=Number($("overview-range").value);updateChartRange();});
 document.querySelectorAll("[data-range]").forEach(control => control.addEventListener("click",() => {
   state.range = Number(control.dataset.range);
   updateChartRange();
@@ -3736,6 +3736,7 @@ document.addEventListener("click",async event => {
       else {clearTimeout(state.poll);clearTimeout(balanceTimer);}
       updateStatus();
       break;
+    case "more-navigation": {const opening=control.getAttribute("aria-expanded")!=="true";setMobileMenu(opening);if(opening)$("mobile-nav-toggle").scrollIntoView({block:"start"});break;}
     case "mobile-navigation": setMobileMenu(control.getAttribute("aria-expanded") !== "true"); break;
     case "search": openJumpSearch(); break;
     case "close-search": $("jump-dialog").close(); break;
@@ -3886,9 +3887,9 @@ $("audit-refresh").addEventListener("click",loadAudit);
 const paths4={
   restart:"M4 11a8 8 0 1 1 2 7M4 4v7h7",power:"M12 2v10M6 5a9 9 0 1 0 12 0",
   check:"M4 12l5 5L20 6",reverse:"M21 12H3l7-7M3 12l7 7",direct:"M3 12h18l-7-7M21 12l-7 7",
- overview:"M3 3h7v8H3zM14 3h7v5h-7zM3 15h7v6H3zM14 12h7v9h-7z",
- tunnels:"M3 8h18l-5-5M21 16H3l5 5",statistics:"M3 3v18h18M6 15l4-6 4 3 6-8",
- bench:"M4 20V9h4v11zM10 20V4h4v16zM16 20v-7h4v7z",speed:"M4 18a10 10 0 1 1 16 0H4zM12 14l5-6M7 11l-1-1M12 6v1",
+ overview:"M3 10l9-7 9 7v11h-6v-8H9v8H3z",
+ tunnels:"M3 8h18l-5-5M21 16H3l5 5",layers:"M12 2 2 7l10 5 10-5zM2 12l10 5 10-5M2 17l10 5 10-5",horse:"M5 21c-3-7 0-13 6-15l1-4 7 5 2 6-5 2-4-4M7 21h11",ring:"M20 6a9 9 0 1 0 0 12M18 9a5 5 0 1 0 0 6",menu:"M3 6h18M3 12h18M3 18h18",more:"M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z",download:"M12 3v18m-6-6 6 6 6-6",upload:"M12 21V3m-6 6 6-6 6 6",statistics:"M3 3v18h18M6 15l4-6 4 3 6-8",
+ bench:"M4 20V9h4v11zM10 20V4h4v16zM16 20v-7h4v7z",speed:"M13 2 3 14h8l-1 8 11-13h-9z",
  balance:"M3 12h4c6 0 4-7 10-7h4m-3-3 3 3-3 3M7 12c6 0 4 7 10 7h4m-3-3 3 3-3 3",
  tools:"M14 4a6 6 0 0 0-5 8L3 18l3 3 6-6a6 6 0 0 0 8-6l-4 3-4-4 2-4z",
  cores:"M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5M12 12v10",
@@ -3908,17 +3909,21 @@ function glyph(key){
   if(!document.createElementNS)return make("i",{"aria-hidden":"true"});
   const svg=document.createElementNS("http://www.w3.org/2000/svg","svg"),p=document.createElementNS(svg.namespaceURI,"path");
   for(const [k,v] of Object.entries({viewBox:"0 0 24 24",class:"k-icon","aria-hidden":"true",fill:"none",stroke:"currentColor","stroke-width":"1.8","stroke-linecap":"round","stroke-linejoin":"round"}))svg.setAttribute(k,v);
-  p.setAttribute("d",paths4[key]||paths4[alias[key]]||paths4.cores);svg.append(p);return svg;
+  if(key==="mark"){
+    p.setAttribute("d","M2 19 14 5h7L9 19z");p.setAttribute("fill","#29f4ce");p.setAttribute("stroke","none");svg.append(p);
+    const q=document.createElementNS(svg.namespaceURI,"path");q.setAttribute("d","M12 19 24 5h7L19 19z");q.setAttribute("fill","#a783ff");q.setAttribute("stroke","none");svg.setAttribute("viewBox","0 0 33 24");svg.append(q);
+  }else{p.setAttribute("d",paths4[key]||paths4[alias[key]]||paths4.cores);svg.append(p);}return svg;
 }
 function paintIcons(){
   for(const n of document.querySelectorAll(".nav-item[data-page]"))n.prepend(glyph(n.dataset.page));
+  if(!$("bottom-more").querySelector("svg"))$("bottom-more").prepend?.(glyph("more"));
   for(const n of document.querySelectorAll(".brand-mark,.login-glyph"))n.replaceChildren(glyph("mark"));
-  for(const [selector,key] of [[".settings-heading .node-icon","settings"],[".fleet .node-icon","tunnels"],["#mobile-nav-toggle>span:last-child","down"]]){
+  for(const [selector,key] of [[".settings-heading .node-icon","settings"],[".fleet .node-icon","tunnels"],["#mobile-nav-toggle>span:last-child","menu"]]){
     for(const n of document.querySelectorAll(selector))n.replaceChildren(glyph(key));
   }
   for(const n of document.querySelectorAll("button.close"))n.replaceChildren(glyph("close"));
   document.querySelector("#create-button>span").replaceChildren(glyph("create"));
-  for (const [selector,key] of [["#tile-traffic h2","statistics"],["#tile-fleet h2","cores"],["#tile-recent h2","tunnels"],["#tile-flow h2","balance"],["#tile-node h2","cores"]]) {
+  for (const [selector,key] of [["#tile-traffic h2","statistics"],["#tile-fleet h2","layers"],["#tile-recent h2","layers"],["#tile-flow h2","balance"],["#tile-node h2","cores"]]) {
     const heading=document.querySelector(selector);
     if(heading&&!heading.querySelector("svg"))heading.prepend?.(glyph(key));
   }
