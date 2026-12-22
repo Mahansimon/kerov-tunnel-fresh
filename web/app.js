@@ -5,19 +5,19 @@ if(typeof Element!=="undefined"&&!Element.prototype.replaceChildren)Element.prot
 if(!AbortSignal.timeout)AbortSignal.timeout=ms=>{const c=new AbortController();setTimeout(()=>c.abort(),ms);return c.signal;};
 
 const translations = {
-  advArchives:["encrypted","رمزگذاری‌شده"],advBackups:["Backups","نسخه‌های پشتیبان"],advPlatform:["Installed platform","سیستم‌عامل نصب‌شده"],advHealthy:["Healthy","سالم"],advNeedsReview:["Review","نیازمند بررسی"],advChecklist:["Diagnostic checklist","چک‌لیست تشخیص"],advRecordedCheck:["Last completed check","آخرین بررسی انجام‌شده"],advLocalUsage:["Current local usage","مصرف فعلی سرور"],advAvailable:["available","آزاد"],
+  advConfiguration:["Configuration","پیکربندی"],advDoctorPath:["Server tools / Doctor","ابزار سرور / پزشک"],advServerDoctor:["Server Doctor","پزشک سرور"],advComparison:["Comparison metrics","شاخص‌های مقایسه"],advDiff:["Δ vs. best","اختلاف با برترین"],advRatio:["Best / worst","برترین / ضعیف‌ترین"],advArchives:["encrypted","رمزگذاری‌شده"],advBackups:["Backups","نسخه‌های پشتیبان"],advPlatform:["Installed platform","سیستم‌عامل نصب‌شده"],advHealthy:["Healthy","سالم"],advNeedsReview:["Review","نیازمند بررسی"],advChecklist:["Diagnostic checklist","چک‌لیست تشخیص"],advRecordedCheck:["Last completed check","آخرین بررسی انجام‌شده"],advLocalUsage:["Current local usage","مصرف فعلی سرور"],advAvailable:["available","آزاد"],
   advDoctorReady:["Awaiting diagnostics","در انتظار بررسی"],advDoctorReadyHint:["Run local checks to populate the hardware diagram and service checklist.","برای نمایش اطلاعات در نمودار سخت‌افزار و چک‌لیست سرویس‌ها، بررسی محلی را اجرا کنید."],
-  advRoutingFabric:["ROUTING FABRIC","ساختار مسیریابی"],advRoutingHint:["Configured entry and measured route state","مسیر ورودی و وضعیت اندازه‌گیری‌شدهٔ مسیرها"],advIngress:["Ingress","ورودی"],
+  advRoutingFabric:["Load Balancer Settings","ساختار مسیریابی"],advRoutingHint:["Configured entry and measured route state","مسیر ورودی و وضعیت اندازه‌گیری‌شدهٔ مسیرها"],advIngress:["Ingress","ورودی"],
   advRouteTable:["Route table","جدول مسیرها"],advMoreRoutes:["additional routes below","مسیر دیگر در پایین"],
 
-  advRaceTitle:["SMART BENCHMARK · MEASURED RACE","بنچمارک هوشمند · مقایسهٔ اندازه‌گیری‌ها"],
+  advRaceTitle:["SMART BENCHMARK","بنچمارک هوشمند"],
   advRacePlot:["Measured throughput lanes with sample-order axis","مسیرهای سرعت اندازه‌گیری‌شده بر حسب ترتیب نمونه"],advSampleOrder:["Recorded sample order (per engine)","ترتیب نمونهٔ ثبت‌شده (هر هسته)"],
-  advSessionMeasured:["Current session · observed samples only","نشست جاری · فقط نمونه‌های مشاهده‌شده"],advSessionResults:["Completed session · recorded samples","نشست کامل‌شده · نمونه‌های ثبت‌شده"],
+  advSessionMeasured:["REAL-TIME ENGINE THROUGHPUT RACE · OBSERVED SAMPLES","نشست جاری · فقط نمونه‌های مشاهده‌شده"],advSessionResults:["Completed session · recorded samples","نشست کامل‌شده · نمونه‌های ثبت‌شده"],
   advHistoric:["Saved measurements","اندازه‌گیری‌های ثبت‌شده"],advHistoricHint:["Historical saved winners and measurements, not live traffic","برندگان و اندازه‌گیری‌های تاریخی، نه ترافیک زنده"],
   advNoSamples:["No throughput samples yet","هنوز نمونهٔ سرعتی در دسترس نیست"],advRaceEmptyHint:["Measurements appear here when the test returns them.","پس از دریافت نتایج تست، اندازه‌گیری‌ها در اینجا ظاهر می‌شوند."],
-  advActiveTest:["Active test","تست فعال"],advLatestRanking:["Latest measured values","آخرین مقادیر اندازه‌گیری‌شده"],advHistoricRanking:["Latest saved values (different runs)","آخرین مقادیر ذخیره‌شده (تست‌های متفاوت)"],
+  advActiveTest:["Active test","تست فعال"],advLatestRanking:["Results & ranking (measured)","آخرین مقادیر اندازه‌گیری‌شده"],advHistoricRanking:["Latest saved values (different runs)","آخرین مقادیر ذخیره‌شده (تست‌های متفاوت)"],
   advBestSample:["Highest sample","بیشترین نمونه"],advAverageRTT:["Mean RTT","میانگین پینگ"],advAverageLoss:["Mean loss","میانگین افت"],
-  advRaceNote:["Each lane uses its own recorded sample sequence; gaps are not simulated. Ranking is a throughput comparison, not Kerov’s official winner selection.","هر مسیر بر اساس ترتیب نمونه‌های ثبت‌شدهٔ خودش است؛ داده‌های گمشده شبیه‌سازی نمی‌شوند. رتبه‌بندی فقط مقایسهٔ سرعت است و برندهٔ رسمی Kerov را تعیین نمی‌کند."],
+  advRaceNote:["Lanes use the same Mbps scale at projected zero planes and their own recorded sample sequences. Ranking compares throughput, not Kerov’s official winner selection.","مسیرها مقیاس یکسان سرعت دارند و بر اساس ترتیب نمونه‌های ثبت‌شدهٔ خود نمایش داده می‌شوند. رتبه‌بندی فقط مقایسهٔ سرعت است و برندهٔ رسمی Kerov را تعیین نمی‌کند."],
 
   auditTitle:["Security audit","گزارش امنیتی"], auditHint:["Recent management events; secrets are never displayed.","رویدادهای اخیر مدیریت؛ اطلاعات محرمانه نمایش داده نمی‌شوند."],
   auditUnavailable:["Audit storage is currently unavailable.","ذخیره‌سازی گزارش امنیتی در دسترس نیست."], auditEmpty:["No recorded security events.","رویداد امنیتی ثبت نشده است."],
@@ -2371,7 +2371,7 @@ function advancedRaceModel(job, history) {
   for (const row of records) {
     if (!row || typeof row.engine !== "string" || !row.engine || !Number.isFinite(row.mbps) || row.mbps <= 0) continue;
     const key = routeKey(row);
-    const lane = grouped.get(key) || {label:[row.engine,row.transport].filter(Boolean).join(" / "), points:[]};
+    const lane = grouped.get(key) || {label:[row.engine,row.transport,row.direction].filter(Boolean).join(" / "),engine:row.engine,points:[]};
     // Consecutive duplicates in status updates represent the same measurement.
     const point = {mbps:row.mbps,rtt:Number.isFinite(row.rtt)?row.rtt:null,loss:Number.isFinite(row.loss)?row.loss:null};
     const last=lane.points.at(-1);
@@ -2407,8 +2407,9 @@ function advancedRaceCanvas(model) {
   const label=(x,y,text,attrs={})=>{const el=advancedSVG("text",{x,y,...attrs});el.textContent=text;return el;};
   const line=(x1,y1,x2,y2,attrs={})=>advancedSVG("line",{x1,y1,x2,y2,...attrs});
   const max=Math.max(1,...model.lanes.flatMap(l=>l.points.map(p=>p.mbps)));
-  const scale=10 ** Math.floor(Math.log10(max));
-  const top=Math.max(1,Math.ceil(max/scale*2)*scale/2);
+  const nominal=max/6,scale=10 ** Math.floor(Math.log10(nominal));
+  const tick=([1,2,2.5,5,10].find(v=>v*scale>=nominal)||10)*scale;
+  const top=tick*6;
   const defs=advancedSVG("defs");
   const gradient=advancedSVG("linearGradient",{id:"adv-race-fill",x1:"0",y1:"0",x2:"0",y2:"1"},[
     advancedSVG("stop",{offset:"0%","stop-color":"var(--adv-ice)","stop-opacity":".78"}),
@@ -2416,32 +2417,51 @@ function advancedRaceCanvas(model) {
   const floorGrad=advancedSVG("linearGradient",{id:"adv-race-floor",x1:"0",y1:"0",x2:"0",y2:"1"},[
     advancedSVG("stop",{offset:"0%","stop-color":"var(--adv-surface)"}),advancedSVG("stop",{offset:"100%","stop-color":"var(--adv-deep)"})]);
   defs.append(gradient,floorGrad);svg.append(defs);
-  const laneCount=model.lanes.length||4,laneGap=78,amplitude=68,base=379;
-  // Each lane has its own zero plane and the same labeled local scale.
-  // Larger depth offsets keep the translucent areas visually disjoint.
-  const floor=(depth)=>({x:84+depth*29,y:base-depth*laneGap});
-  const first=floor(0),last=floor(laneCount-1),w=545;
-  svg.append(advancedSVG("polygon",{points:`${first.x},${first.y} ${first.x+w},${first.y} ${last.x+w},${last.y} ${last.x},${last.y}`,fill:"url(#adv-race-floor)",stroke:"currentColor",class:"adv-grid-floor"}));
-  for(let i=0;i<=10;i++)svg.append(line(first.x+i*w/10,first.y,last.x+i*w/10,last.y,{class:"adv-gridline"}));
-  svg.append(label(14,22,"Mbps",{class:"adv-axis-label"}),label(352,415,t("advSampleOrder"),{"text-anchor":"middle",class:"adv-axis-label"}));
-  for(const [index,lane] of [...model.lanes].reverse().entries()) {
-    const depth=(model.lanes.length-1-index),{x:bx,y:by}=floor(depth),points=lane.points;
-    const coords=points.map((p,n)=>[bx+(points.length===1?.50:n/(points.length-1))*w,by-amplitude*p.mbps/top]);
+  const laneCount=model.lanes.length||4,laneGap=47,amplitude=155,base=374,w=552,shear=28;
+  const floor=(depth)=>({x:136-depth*20,y:base-depth*laneGap});
+  const first=floor(0),last=floor(laneCount-1);
+  svg.append(advancedSVG("polygon",{points:`${first.x},${first.y} ${first.x+w},${first.y-shear} ${last.x+w},${last.y-shear} ${last.x},${last.y}`,fill:"url(#adv-race-floor)",stroke:"currentColor",class:"adv-grid-floor"}));
+  for(let i=0;i<=24;i++)svg.append(line(first.x+i*w/24,first.y-i*shear/24,last.x+i*w/24,last.y-i*shear/24,{class:"adv-gridline"}));
+  for(let d=0;d<laneCount;d++){const p=floor(d);svg.append(line(p.x,p.y,p.x+w,p.y-shear,{class:"adv-gridline"}));}
+  for(let n=0;n<=6;n++){
+    const yy=last.y-amplitude*n/6;
+    svg.append(line(54,yy,54,yy+1,{class:"adv-axis"}),line(54,yy,last.x+w,yy-shear,{class:"adv-gridline adv-grid-dash"}));
+    svg.append(label(48,yy+4,displayNumber(top*n/6,1),{"text-anchor":"end",class:"adv-axis-label"}));
+  }
+  svg.append(line(54,last.y-amplitude,54,last.y,{class:"adv-axis"}),label(18,30,"Mbps",{class:"adv-axis-label"}),
+    label(415,413,t("advSampleOrder"),{"text-anchor":"middle",class:"adv-axis-label"}));
+  // Back-to-front: strongest measured lane at the farthest projection; each
+  // curve preserves the same real Mbps scale and only connects observed samples.
+  for(const [index,lane] of model.lanes.entries()) {
+    const depth=model.lanes.length-1-index,{x:bx,y:by}=floor(depth),points=lane.points;
+    const baseAt=x=>by-(x-bx)*shear/w;
+    const coords=points.map((p,n)=>{const x=bx+(points.length===1?.50:n/(points.length-1))*w;return [x,baseAt(x)-amplitude*p.mbps/top]});
     const d=coords.map(([x,yy],n)=>(n?"L":"M")+x.toFixed(2)+","+yy.toFixed(2)).join(" ");
-    svg.append(line(bx,by,bx+w,by,{class:"adv-axis"}),line(bx,by-amplitude,bx,by,{class:"adv-axis"}),
-      line(bx,by-amplitude,bx+w,by-amplitude,{class:"adv-gridline adv-grid-dash"}));
-    svg.append(label(bx-8,by+3,"0",{"text-anchor":"end",class:"adv-axis-label"}),
-      label(bx-8,by-amplitude+4,displayNumber(top,1),{"text-anchor":"end",class:"adv-axis-label"}));
     if(coords.length>1){
-      svg.append(advancedSVG("path",{d:d+" L"+coords.at(-1)[0]+","+by+" L"+coords[0][0]+","+by+" Z",fill:"url(#adv-race-fill)",class:"adv-waterfall"}));
+      svg.append(advancedSVG("path",{d:d+" L"+coords.at(-1)[0]+","+baseAt(coords.at(-1)[0])+" L"+coords[0][0]+","+baseAt(coords[0][0])+" Z",fill:"url(#adv-race-fill)",class:"adv-waterfall"}));
+      // Draw a transparent mesh interpolating only between observed points.
+      for(let j=1;j<coords.length;j++){
+        const [x0,y0]=coords[j-1],[x1,y1]=coords[j];
+        for(let k=0;k<4;k++){
+          const frac=k/4,x=x0+(x1-x0)*frac,y=y0+(y1-y0)*frac;
+          svg.append(line(x,y,x,baseAt(x),{class:"adv-waterfall-line"}));
+        }
+      }
+      for(let level=1;level<5;level++){
+        const grid=coords.map(([x,y],n)=>(n?"L":"M")+x.toFixed(2)+","+(baseAt(x)+(y-baseAt(x))*level/5).toFixed(2)).join(" ");
+        svg.append(advancedSVG("path",{d:grid,fill:"none",class:"adv-waterfall-grid"}));
+      }
       svg.append(advancedSVG("path",{d,fill:"none",class:"adv-waterline"}));
     }
-    for(const [xx,yy] of coords){
-      svg.append(line(xx,yy,xx,by,{class:"adv-waterfall-line"}));
-      svg.append(advancedSVG("circle",{cx:xx,cy:yy,r:coords.length===1?4:2,class:"adv-water-dot"}));
-    }
-    // Place route names below their own baseline; numeric values are in the legend.
-    svg.append(label(bx+7,by+15,lane.label.slice(0,40),{class:"adv-lane-label"}));
+    for(const [xx,yy] of coords)svg.append(advancedSVG("circle",{cx:xx,cy:yy,r:coords.length===1?4:1.75,class:"adv-water-dot"}));
+    const ly=coords[0][1]+12;
+    const duplicate=model.lanes.some(other=>other!==lane&&other.engine===lane.engine);
+    const laneName=duplicate?lane.label:lane.engine;
+    const badgeWidth=duplicate?Math.min(186,Math.max(92,laneName.length*7.2)):92;
+    const badge=advancedSVG("path",{d:`M ${bx-13} ${ly-20} h ${badgeWidth} l 7 28 h -${badgeWidth+14} z`,class:"adv-lane-badge"});
+    const name=label(bx-13+badgeWidth/2,ly-2,laneName,{"text-anchor":"middle",class:"adv-lane-label"});
+    if(duplicate){name.setAttribute("textLength",String(badgeWidth-14));name.setAttribute("lengthAdjust","spacingAndGlyphs");}
+    svg.append(badge,name);
   }
   return svg;
 }
@@ -2460,7 +2480,7 @@ function advancedRace(job) {
     return make("div",{className:"adv-rank-row"},make("span",{className:"adv-rank-num"},num(index+1)),
       make("div",{className:"adv-rank-name"},make("strong",{dir:"auto"},lane.label),
         make("progress",{max:Math.max(1,max),value:row.mbps,"aria-label":lane.label+" Mbps"})),
-      make("bdi",{dir:"ltr"},value(row.mbps,"Mbps")),make("small",{dir:"ltr"},value(row.rtt,"ms")),make("small",{dir:"ltr"},value(row.loss,"%")));
+      make("bdi",{dir:"ltr"},value(row.mbps,"Mbps")),make("small",{dir:"ltr"},index?num((row.mbps/max-1)*100,1)+"%":"—"),make("small",{dir:"ltr"},value(row.rtt,"ms")),make("small",{dir:"ltr"},value(row.loss,"%")));
   })):message(t("advNoSamples"));
   return make("article",{className:"card adv-bench-race"},
     make("header",{className:"adv-race-heading"},make("div",{},make("h2",{},t("advRaceTitle")),make("p",{},t(live?"advSessionMeasured":model.hasJob?"advSessionResults":"advHistoricHint"))),status),
@@ -2474,8 +2494,9 @@ function advancedRace(job) {
           make("progress",{max:Math.max(1,job.board.cases.length),value:job.board.completed,"aria-label":t("complete")})):null,
         live?button(t("cancel"),{onclick:()=>cancelWorkflow(job)},"danger"):null),
       make("section",{className:"adv-rank"},make("h3",{},t(live||model.hasJob?"advLatestRanking":"advHistoricRanking")),
-        make("div",{className:"adv-rank-header"},make("span",{},"#"),make("span",{},t("engine")),make("span",{},"Mbps"),make("span",{},t("rtt")),make("span",{},t("loss"))),rankings,
-        make("div",{className:"adv-comparison"},stat("advBestSample",measured[0]?.mbps,"Mbps"),
+        make("div",{className:"adv-rank-header"},make("span",{},"#"),make("span",{},t("engine")),make("span",{},"Mbps"),make("span",{},t("advDiff")),make("span",{},t("rtt")),make("span",{},t("loss"))),rankings,
+        make("h3",{className:"adv-comparison-title"},t("advComparison")),
+        make("div",{className:"adv-comparison"},stat("advBestSample",measured[0]?.mbps,"Mbps"),stat("advRatio",measured.length?measured[0].mbps/measured.at(-1).mbps:null,"×"),
           stat("advAverageRTT",average(validRTT.map(x=>x.rtt)),"ms"),stat("advAverageLoss",average(validLoss.map(x=>x.loss)),"%")))),
     make("small",{className:"adv-race-note"},t("advRaceNote")));
 }
@@ -3420,10 +3441,11 @@ function advancedBalanceMap(view) {
       tag(t(label),tone));
   });
   const fabric=advancedSVG("svg",{class:"adv-routing-lines",viewBox:"0 0 1000 500",preserveAspectRatio:"none","aria-hidden":"true"});
-  fabric.append(advancedSVG("path",{d:"M 140 250 L 495 250",class:"adv-route-wire "+(view.active?"good":"unknown")}));
+  fabric.append(advancedSVG("path",{d:"M 140 250 L 495 250",class:"adv-route-wire "+(view.active?"ready":"unknown")}));
   for(const [index,row] of list.entries()){
     const y=500*(index+.5)/list.length,[,tone]=status(row);
-    fabric.append(advancedSVG("path",{d:`M 495 250 C 620 250 610 ${y} 850 ${y}`,class:"adv-route-wire "+(tone||"unknown")}));
+    const chosen=!!(view.active&&(row.preferred||row.name===view.preferred||row.name===view.manualPath));
+    fabric.append(advancedSVG("path",{d:`M 495 250 C 620 250 610 ${y} 850 ${y}`,class:"adv-route-wire "+(tone==="good"&&!chosen?"ready":tone||"unknown")}));
   }
   const col=(k,value)=>make("div",{className:"adv-stat"},make("small",{},t(k)),make("strong",{dir:"auto"},value));
   return make("section",{className:"adv-balance-scene"},

@@ -216,9 +216,19 @@
           <article class="card table-card"><div class="card-heading"><div><h2 data-text="history">Benchmark history</h2><p data-text="historyHint">Latest measured results and winning transports</p></div></div><div class="group-tools"><input id="history-search" type="search" data-placeholder="searchResults" data-aria="searchResults"><button id="download-history" class="button ghost" data-text="exportCSV"></button></div><div id="history-table"></div></article>
         </section>
         <section id="tools" class="page" hidden>
+          <nav class="adv-section-nav" aria-label="Server tools" data-aria="tools">
+            <strong data-text="tools"></strong>
+            <a href="#doctor-card" class="current" data-text="doctor"></a>
+            <a href="#watch-card" data-text="watchdog"></a>
+            <a href="#tool-actions" data-text="tools"></a>
+            <button type="button" class="button ghost" data-page="cores" data-text="cores"></button>
+            <button type="button" class="button ghost" data-page="settings" data-text="settings"></button>
+          </nav>
+          <div class="adv-tools-content">
           <article class="card report-panel doctor-panel" id="doctor-card">
-            <div class="card-heading"><div><h2 data-text="doctor">Doctor</h2><p data-text="doctorHint"></p></div><button id="doctor-run" type="button" class="button primary" data-text="doctorRun"></button></div>
+            <div class="card-heading adv-doctor-heading"><div><small data-text="advDoctorPath"></small><h2 data-text="advServerDoctor"></h2><p data-text="doctorHint"></p></div></div>
             <div id="doctor-result" role="status" aria-live="polite"></div>
+            <div class="adv-run-zone"><button id="doctor-run" type="button" class="button primary" data-text="doctorRun"></button></div>
             <div class="adv-doctor-placeholder">
               <img src="/kerov-exploded.webp" alt="" aria-hidden="true" decoding="async">
               <div><h3 data-text="advDoctorReady"></h3><p data-text="advDoctorReadyHint"></p></div>
@@ -258,9 +268,19 @@
               </div>
             </form>
           </section>
+          </div>
         </section>
         <section id="cores" class="page" hidden><div class="inline-actions"><button type="button" class="button ghost" id="verify-cores" data-text="checkCores"></button><button class="button ghost" id="core-export" data-text="csvInventory"></button></div><p id="core-info" role="status"></p><div class="tool-grid" id="core-grid"></div></section>
         <section id="balance" class="page" hidden>
+          <nav class="adv-section-nav" aria-label="Load balancing" data-aria="balance">
+            <strong data-text="balance"></strong>
+            <a href="#balance-group-panel" class="current" data-text="settings"></a>
+            <a href="#balance-status" data-text="advRouteTable"></a>
+            <a href="#balance-running-actions" data-text="balStrategy"></a>
+            <a href="#balance-probe-status" data-text="balExit"></a>
+            <a href="#balance-logs" data-text="balLogs"></a>
+          </nav>
+          <div class="adv-balance-content">
           <div class="tool-grid balance-auto-tools">
             <article class="card form-card settings-card">
               <h2 data-text="balance-auto">Create automatic group</h2>
@@ -274,10 +294,11 @@
             </article>
           </div>
           <div id="balance-workflow"></div>
-          <article class="card form-card settings-card adv-balance-control">
+          <article class="card form-card settings-card adv-balance-control" id="balance-group-panel">
             <h2 data-text="balGroup">TCP / UDP balancing group</h2>
             <p id="balance-read-error" class="error" role="status"></p>
-            <div class="pulse" id="route-counts"></div><div id="balance-status"></div>
+            <div class="adv-balance-main"><div id="balance-status"></div><div class="pulse" id="route-counts"></div></div>
+            <aside class="adv-balance-actions"><h3 data-text="advConfiguration"></h3>
             <button type="button" id="balance-automatic" class="button ghost" data-text="balAutomatic" hidden>Return to automatic selection</button>
             <details class="balance-logs"><summary data-text="balLogs">Balancing logs</summary><div id="group-filters"></div><pre id="balance-logs" dir="ltr"></pre></details>
             <details id="balance-running-actions" class="balance-controls" hidden>
@@ -321,6 +342,7 @@
             </details>
             <button type="button" class="button ghost" id="balance-restart" data-text="balRestart" hidden>Restart entry group</button>
             <button type="button" class="button ghost" id="balance-stop" data-text="balStop">Stop balancing</button>
+            </aside>
           </article>
           <article class="card form-card settings-card">
             <h2 data-text="balExit">Exit probe responder</h2>
@@ -336,6 +358,7 @@
             <button type="button" class="button ghost" id="balance-probe-restart" data-text="balExitRestart" hidden>Restart exit group</button>
             <button type="button" class="button ghost" id="balance-probe-stop" data-text="balStopProbe">Stop responder</button>
           </article>
+          </div>
         </section>
 
         <section id="settings" class="page" hidden>
