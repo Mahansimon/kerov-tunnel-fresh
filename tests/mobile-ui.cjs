@@ -21,7 +21,7 @@ async function serve(route){
   const u=new URL(route.request().url()), pathname=u.pathname, method=route.request().method();
   if(u.host!=="kerov.test")return route.abort();
   if(pathname.startsWith("/api/")){
-    const result=pathname==="/api/session"?{username:"admin",role:"admin",viewer:false,version:"v6.2.0"}:
+    const result=pathname==="/api/session"?{username:"admin",role:"admin",viewer:false,version:"v6.3.0"}:
       pathname==="/api/snapshot"?{metrics:{sample:now,cpu:null,ram:38,memory:[null,4*2**30],disk:42,storage:[42*2**30,null],uptime:1065600,rx:null,tx:96.2,host:"test-server",bbr:null},tunnels:rows}:
       pathname.includes("timeline")?{samples:[],daily:[{sample:now,count:1,rx:null,tx:12,cpu:null,ram:20}],events:[],persistent:true}:
       pathname==="/api/notices"?{events:[{name:names[1],at:null,status:"failed",before:null}]}:
