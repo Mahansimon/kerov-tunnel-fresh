@@ -6713,9 +6713,10 @@ def network_toolkit_menu():
             ("3", "Kernel & Firewall Optimizer", "Apply BBR and TCP Fast Open, open tunnel ports"),
             ("4", "Tailscale", "Install, connect and manage Tailnet forwards"),
             ("5", "Direct-MultiTunnel", "Manage multi-location proxies on this server"),
+            ("6", "Kerov Doctor", "Local health diagnosis and opt-in resource limits"),
             ("0", "Back to Main Menu", ""),
         ))
-        ch = Prompt.ask("Select", choices=["0", "1", "2", "3", "4", "5"], default="0")
+        ch = Prompt.ask("Select", choices=["0", "1", "2", "3", "4", "5", "6"], default="0")
         if ch == "0":
             return
         elif ch == "1":
@@ -6729,6 +6730,9 @@ def network_toolkit_menu():
             cli_menu()
         elif ch == "5":
             from kerov_direct import cli_menu
+            cli_menu()
+        elif ch == "6":
+            from kerov_doctor import cli_menu
             cli_menu()
 
 RELEASE_CORES = {'backhaul': {'6931b4cefad948af639ad97984356ce04d4e61c4d2efdd9877eea455ef6514b1': ''},
@@ -7668,6 +7672,14 @@ def main():
     if os.geteuid() != 0:
         console.print("[bold red]Run as root: sudo kerov[/]")
         sys.exit(1)
+    if sys.argv[1:] in (["--doctor"], ["--doctor-json"]):
+        from kerov_doctor import print_report, report
+        data = report()
+        if sys.argv[1] == "--doctor-json":
+            print(json.dumps(data, ensure_ascii=False))
+        else:
+            print_report(data)
+        return
     if sys.argv[1:] == ["--compact"]:
         os.environ["KEROV_COMPACT"] = "1"
     if sys.argv[1:] == ["--overal-apply"]:
