@@ -1,5 +1,12 @@
 # Kerov Tunnel changelog
 
+## v6.4.0
+
+- Rebuilt the web interface around the illustrated three-dimensional server workspace, live tunnel routes, contextual details, and a dedicated mobile layout. Added local artwork with no remote assets.
+- Redesigned the CLI as a single-column menu with terminal character graphics and live benchmark instrumentation, preserving the existing shortcuts and operations.
+- Fixed the vertical overlap between the mobile Create Tunnel stepper and long forms; added real-browser checks at reduced keyboard-height viewports, narrow widths, enlarged text, and RTL.
+- Preserved root execution identity, existing tunnel configuration, bundled runtime engines, and the complete single-file offline install workflow.
+
 ## v6.3.0
 
 - Rebuilt the CLI control center and live benchmark using a consistent turquoise and violet visual system, with real measurement progress and responsive terminal rendering.
