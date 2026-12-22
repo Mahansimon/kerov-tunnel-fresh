@@ -94,3 +94,76 @@ def test_speed_test_link_error_returns_to_cli():
     pause.assert_called_once()
     data = {"kind":"managed", "nested":{"number":1}}
     assert k.decode_link(k.encode_link("kerov-test",data),"kerov-test") == data
+
+
+@pytest.mark.parametrize("width,height",[(124,40),(80,24),(40,30),(32,16)])
+def test_control_center_navigation_width_and_selection(width,height):
+    console=Console(file=io.StringIO(),width=width,height=height,color_system=None,force_terminal=True)
+    with patch.object(k,"console",console),patch.dict("os.environ",{"TERM":"xterm-256color","KEROV_ASCII":"0"}):
+        k._render_main_menu(selected="08")
+    out=console.file.getvalue()
+    assert all(cell_len(line)<=width for line in out.splitlines())
+    assert "08" in out and "Uninstall" in out
+    if height>=23:
+        for name in ("CONNECT","OBSERVE","SYSTEM","OPTIMIZE","Create Tunnel","Load Balancing","Doctor / Tools","Speed Test"):
+            assert name in out
+
+
+def test_selected_navigation_uses_truecolor_orange():
+    console=Console(file=io.StringIO(),width=80,color_system="truecolor",force_terminal=True)
+    line=ui.navigation_line(console,"01","Create Tunnel","",selected=True,accent="#46f1d8",cream="white",muted="cyan",warn="#ffae46",width=76)
+    assert line.cell_len==76 and "on #ffae46" in line.style
+    assert "[C]" in line.plain
+
+
+def test_main_arrow_opens_selected_and_restores_terminal():
+    import os,pty,termios
+    master,slave=pty.openpty()
+    console=Console(file=io.StringIO(),width=80)
+    try:
+        with os.fdopen(slave,"r",closefd=False) as terminal,patch("sys.stdin",terminal),patch("sys.stdout.isatty",return_value=True),patch.object(k,"console",console):
+            previous=termios.tcgetattr(slave)
+            os.write(master,b"\x1b[B\x1b[B\n")
+            redraw=[]
+            assert k._read_main_choice(redraw.append)=="3"
+            assert redraw==["02","03"]
+            assert termios.tcgetattr(slave)==previous
+    finally:
+        os.close(master);os.close(slave)
+
+
+def test_benchmark_chart_records_only_real_current_round_samples():
+    board=k.BenchmarkBoard("SMART BENCHMARK",[CASES[0]])
+    with patch.object(board,"live"):
+        for rate in (12.5,35.6,31.7):board.speed("DOWNLOAD",rate,.5)
+        board.speed("UPLOAD",17.3,.4)
+    assert board.rows[0]["downloadSamples"]==[12.5,35.6,31.7]
+    assert board.rows[0]["uploadSamples"]==[17.3]
+    assert "mbps" not in board.rows[0] and "ul_mbps" not in board.rows[0]
+    board.record(0,"SETUP",round=2)
+    assert not board.rows[0].get("downloadSamples")
+
+
+@pytest.mark.parametrize("typed,expected",[(b"12\n","12"),(b"m\n","m"),(b"d\n","d"),(b"/backup\n","/backup"),(b"q","q"),(b"\n","1")])
+def test_main_choice_numeric_letter_and_search_in_pty(typed,expected):
+    import os,pty,termios
+    master,slave=pty.openpty()
+    console=Console(file=io.StringIO(),width=32)
+    try:
+        with os.fdopen(slave,"r",closefd=False) as terminal,patch("sys.stdin",terminal),patch("sys.stdout.isatty",return_value=True),patch.object(k,"console",console):
+            previous=termios.tcgetattr(slave);os.write(master,typed)
+            assert k._read_main_choice(lambda _:None)==expected
+            assert termios.tcgetattr(slave)==previous
+    finally:os.close(master);os.close(slave)
+
+
+@pytest.mark.parametrize("failure",[EOFError,KeyboardInterrupt])
+def test_main_choice_restores_terminal_on_interrupt_and_eof(failure):
+    import os,pty,termios
+    master,slave=pty.openpty();console=Console(file=io.StringIO(),width=32)
+    try:
+        with os.fdopen(slave,"r",closefd=False) as terminal,patch("sys.stdin",terminal),patch("sys.stdout.isatty",return_value=True),patch.object(k,"console",console),patch.object(k.os,"read",side_effect=failure):
+            previous=termios.tcgetattr(slave)
+            with pytest.raises(failure):k._read_main_choice(lambda _:None)
+            assert termios.tcgetattr(slave)==previous
+    finally:os.close(master);os.close(slave)
