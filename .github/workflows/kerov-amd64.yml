@@ -1,0 +1,200 @@
+name: Kerov AMD64 Release
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish a public GitHub Release after all tests pass
+        required: true
+        default: true
+        type: boolean
+permissions:
+  contents: read
+jobs:
+  prepare:
+    if: github.ref == 'refs/heads/main' && github.repository == 'Mahansimon/kerov-tunnel-fresh'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    outputs:
+      revision: ${{ steps.save.outputs.revision }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Prepare AMD64 files
+        shell: bash
+        run: |
+          set -euo pipefail
+          if test -f cores/paqet-plus-linux-arm64; then
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib, subprocess, re
+          def sha(p):
+              return hashlib.sha256(Path(p).read_bytes()).hexdigest()
+          def edit(name, old, new):
+              p=Path(name)
+              data=p.read_text()
+              if old not in data: raise SystemExit("Unexpected version: "+name)
+              p.write_text(data.replace(old,new))
+          if sha("SHA256SUMS")!="840626bb037c86aed092004e5eee9dcca1f6b5023e7f20ef5d3fe294df6b9034":
+              raise SystemExit("Different Kerov release. Review before changing.")
+          subprocess.run(["sha256sum","--strict","--quiet","-c","SHA256SUMS"],check=True)
+          paths=[line.split("  ",1)[1] for line in Path("SHA256SUMS").read_text().splitlines()]
+          removed=[s for s in paths if s.startswith("./cores/") and re.search(r'[-_]arm(64|v7)(\.|$)',s)]
+          if len(removed)!=8: raise SystemExit("Unexpected asset set")
+          for s in removed: Path(s).unlink()
+          paq="cores/paqet-plus-SHA256SUMS"
+          old=sha(paq)
+          for name in [paq,"cores/udp2raw-SHA256SUMS","cores/direct/ASSETS-SHA256SUMS","cores/overal/SHA256SUMS"]:
+              p=Path(name)
+              p.write_text("".join(line for line in p.read_text().splitlines(True) if "arm64" not in line))
+          installer="kerov-install.sh"
+          edit(installer,old,sha(paq))
+          guard='[[ "$(uname -m)" == x86_64 && "$(dpkg --print-architecture)" == amd64 ]] || { echo "Kerov requires Linux AMD64." >&2; exit 2; }'
+          edit(installer,'set -euo pipefail','set -euo pipefail\n'+guard)
+          edit("setup-kerov.sh",'main() {','main() {\n  if [[ "$MODE" != bundle ]]; then\n    '+guard+'\n  fi')
+          edit(installer,'  else\n    warn "ARM64 bundle lacks native Rakhsh, Dagger, Backhaul and BrokenNode."\n','')
+          for name in [installer,"udp2raw-bundle.sh"]:
+              p=Path(name)
+              p.write_text("".join(line for line in p.read_text().splitlines(True) if not line.strip().startswith(("aarch64|","arm64)","armv7l|"))))
+              if name==installer: edit(name,'amd64 and arm64','amd64')
+          builder="make-offline-bundle.sh"
+          edit(builder,"amd64|arm64)","amd64)")
+          edit(builder,"amd64 or arm64","amd64")
+          edit(builder,'      if [[ "$ARCH" == arm64 ]]; then\n        mirror=https://ports.ubuntu.com/ubuntu-ports\n      fi\n','')
+          edit(builder,'zip -qr ','zip -9qr ')
+          edit(builder,'if [[ "${KEROV_INCLUDE_DEBS:-1}" == 1 ]]; then','[[ "${KEROV_INCLUDE_DEBS:-1}" == 1 ]] || err "Full offline builds require DEB packages."\nif [[ "${KEROV_INCLUDE_DEBS:-1}" == 1 ]]; then')
+          edit("README.md","amd64 / arm64","amd64 only")
+          edit("README.md","amd64 and arm64","amd64")
+          edit("README.md","amd64, arm64 and armv7 in per-architecture XZ archives","amd64 in an XZ archive")
+          edit("README.md"," The arm64 online and bundle\npaths download and verify the corresponding upstream release.","")
+          edit("README.md"," ARMv7 support here is for C-Tunnel and does not extend to every Kerov core.","")
+          Path("SHA256SUMS").write_text("".join(sha(s)+"  "+s+"\n" for s in paths if s not in removed))
+          PY
+          fi
+          sha256sum --strict --quiet -c SHA256SUMS
+          for script in *.sh; do bash -n "$script"; done
+          (cd cores && sha256sum --strict --quiet -c paqet-plus-SHA256SUMS udp2raw-SHA256SUMS)
+          (cd cores/direct && sha256sum --strict --quiet -c ASSETS-SHA256SUMS)
+          (cd cores/overal && sha256sum --strict --quiet -c SHA256SUMS)
+          test -z "$(find cores -type f -iname '*arm*')"
+          git add -u -- README.md SHA256SUMS cores kerov-install.sh make-offline-bundle.sh setup-kerov.sh udp2raw-bundle.sh
+          git diff --cached --check
+          git diff --cached --stat
+      - name: Run project tests
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          source "$RUNNER_TEMP/venv/bin/activate"
+          pip install -q pytest rich psutil pyyaml cryptography
+          python -m pytest -q
+          bash kerov-install.sh --check-offline
+          git diff --exit-code
+      - name: Save to a separate branch
+        id: save
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if ! git diff --cached --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "Ship AMD64 assets only and require full offline dependencies"
+            gh auth setup-git
+            branch="kerov-amd64-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+            git push origin "HEAD:refs/heads/$branch"
+            echo "[Compare and open pull request](https://github.com/$GITHUB_REPOSITORY/compare/main...$branch?expand=1)" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+  offline:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        ubuntu: ['22.04', '24.04', '26.04']
+    env:
+      TARGET: ${{ matrix.ubuntu }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.prepare.outputs.revision }}
+          persist-credentials: false
+      - name: Build full ZIP on an online runner
+        run: |
+          set -euo pipefail
+          case "$TARGET" in 22.04|24.04|26.04) ;; *) exit 2 ;; esac
+          sha256sum --strict --quiet -c SHA256SUMS
+          sudo env KEROV_OUT_DIR="$RUNNER_TEMP" bash make-offline-bundle.sh --target-arch amd64 --target-os "$TARGET"
+          mkdir output
+          sudo install -m 0644 "$RUNNER_TEMP/kerov-tunnel-full-offline.zip" output/
+          cd output
+          sha256sum kerov-tunnel-full-offline.zip >> "$GITHUB_STEP_SUMMARY"
+          du -h *.zip >> "$GITHUB_STEP_SUMMARY"
+          unzip -q kerov-tunnel-full-offline.zip -d "$RUNNER_TEMP/test"
+      - name: Check and install with networking disabled
+        run: |
+          set -euo pipefail
+          docker pull "ubuntu:$TARGET"
+          docker run --rm --network none -v "$RUNNER_TEMP/test/kerov-tunnel:/src:ro" -w /src "ubuntu:$TARGET" bash -ec '
+            test -s offline-debs/Packages
+            test -s cores/ICMPTunnel-linux-amd64
+            bash kerov-install.sh --check-offline
+            bash kerov-install.sh --offline
+            test -x /usr/local/bin/kerov
+            test -s /opt/kerov/web/app.js
+            python3 -c "import rich, psutil, yaml, cryptography"
+          '
+          mv output/kerov-tunnel-full-offline.zip "output/Kerov-Offline-Ubuntu-$TARGET-amd64.zip"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Kerov-AMD64-Ubuntu-${{ matrix.ubuntu }}
+          path: output/*.zip
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    needs: [prepare, offline]
+    if: inputs.publish && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      REV: ${{ needs.prepare.outputs.revision }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.prepare.outputs.revision }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: Kerov-AMD64-Ubuntu-*
+          merge-multiple: true
+          path: dist
+      - name: Verify the four archives
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$REV"
+          sha256sum --strict --quiet -c SHA256SUMS
+          git archive --format=zip -9 --prefix=kerov-tunnel/ -o dist/Kerov-Online-amd64.zip "$REV"
+          cd dist
+          unzip -tq Kerov-Online-amd64.zip
+          for os in 22.04 24.04 26.04; do
+            file="Kerov-Offline-Ubuntu-$os-amd64.zip"
+            unzip -tq "$file"
+            test "$(unzip -p "$file" kerov-tunnel/offline-debs/platform)" = "ubuntu-$os-amd64"
+          done
+          test "$(find . -type f | wc -l)" -eq 4
+          sha256sum ./*.zip > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+          du -h *.zip >> "$GITHUB_STEP_SUMMARY"
+      - name: Publish new public release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="amd64-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          gh release create "$tag" dist/*.zip dist/SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$REV" --title "Kerov AMD64 build $GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT" --notes "Linux AMD64. For offline installation, choose the Offline ZIP matching your Ubuntu version. The Online ZIP and source archives require internet for dependencies. Offline installation tested in containers with networking disabled. Revision $REV." >> "$GITHUB_STEP_SUMMARY"
