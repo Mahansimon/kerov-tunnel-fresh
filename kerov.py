@@ -612,13 +612,17 @@ def render_footer_bar(hints: str = None):
     if hints:
         console.print(Text(hints, style=MUTED))
         return
-    arrows=ui.glyph(console,"↑↓","UP/DOWN")
-    line=Text.assemble((arrows+" Navigate  ",CREAM),("Enter",f"bold {WARN_C}"),(" Open  ",CREAM),
-                       ("Q",f"bold {WARN_C}"),(" Exit  ",CREAM),("1-12 / Search ? Help H Theme A Picker",MUTED))
-    console.print(line)
+    if _main_system_line is not None:
+        console.print(_main_system_line)
+    console.print(ui.glyph(console,"─","-") * min(console.width,68),style=ACCENT)
+    arrows=ui.glyph(console,"↑↓","^v")
+    console.print(Text.assemble((f"[{arrows}] ",ACCENT),("Select  ",CREAM),("[Enter] ",ACCENT),("Run  ",CREAM),("[Q] ",ACCENT),("Quit",CREAM)))
+    if console.height>=25:
+        console.print(Text("1–12 · / Search · ? Help · H Theme · A Picker" if not ui.ascii_mode(console) else "1-12 / Search ? Help H Theme A Picker",style=MUTED))
 
 
 _main_header_cache = None
+_main_system_line = None
 
 
 def _uptime_label():
@@ -631,16 +635,16 @@ def _uptime_label():
 
 
 def render_header(*, main_menu=False):
-    global _main_header_cache
+    global _main_header_cache, _main_system_line
     w = _ui_width()
     console.clear()
     tunnels=list_tunnels()
     active=sum(t["status"]=="active" for t in tunnels)
     stopped=sum(t["status"] in ("inactive","failed","dead","stopped") for t in tunnels)
     other=len(tunnels)-active-stopped
-    status=Text.assemble((ui.glyph(console,"●","*")+f" {active} ACTIVE",f"bold {OK_C}"),
-                         (f"  {ui.glyph(console,'·','-')}  {stopped} STOPPED",CREAM))
-    if other:status.append(f"  {ui.glyph(console,'·','-')}  {other} OTHER",style=MUTED)
+    status=Text(f"{active}/{len(tunnels)} active",style=OK_C if active else MUTED)
+    if other:status.append(f"  |  {other} unknown",style=WARN_C)
+    if stopped:status.append(f"  |  {stopped} stopped",style=MUTED)
     cpu=psutil.cpu_percent();memory=psutil.virtual_memory()
     try:disk=psutil.disk_usage("/").percent
     except (OSError,psutil.Error):disk=None
@@ -661,7 +665,12 @@ def render_header(*, main_menu=False):
                              tunnels=len(tunnels),rx=rx,tx=tx,metadata=metadata,accent=ACCENT,divider=DIVIDER,
                              cream=CREAM,muted=MUTED,ok=OK_C,bad=BAD_C,warn=WARN_C,down=DOWN_C,up=UP_C,
                              compact=not main_menu or w<52 or _compact())
-    if main_menu:_main_header_cache=view
+    if not main_menu:
+        view=Text.assemble((ui.glyph(console,"●","*")+" ",OK_C),(f"KEROV Linux {KEROV_VERSION}  |  ",CREAM),status)
+    if main_menu:
+        _main_header_cache=view
+        _main_system_line=ui.system_line(console,cpu=cpu,memory=memory.percent,disk=disk,uptime=_uptime_label(),
+                                         free_gb=memory.available/1e9,cream=CREAM,muted=MUTED,accent=ACCENT)
     console.print(view)
     return tunnels
 
@@ -4738,8 +4747,10 @@ class BenchmarkBoard:
         """Collect existing probe samples without rendering in a timed transfer."""
         if phase not in ("DOWNLOAD","UPLOAD") or not isinstance(mbps,(int,float)) or not math.isfinite(mbps) or mbps<0:return
         key="downloadSamples" if phase=="DOWNLOAD" else "uploadSamples"
-        series=self.rows[self.current].setdefault(key,[]);series.append(mbps)
-        del series[:-120]
+        row=self.rows[self.current]
+        series=row.setdefault(key,[]);series.append(mbps)
+        times=row.setdefault(key+"Times",[]);times.append(time.monotonic())
+        del series[:-120];del times[:-120]
 
     def render(self):
         return ui.benchmark_board(console, self.title, self.cases, self.rows, self.current,
@@ -4751,80 +4762,18 @@ class BenchmarkBoard:
 
 def _render_bench_results(results, title="BENCHMARK RESULTS"):
     successful=sum(row.get("display_status")=="OK" for row in results)
-    if results:
-        summary = Text(f"{successful}/{len(results)} OK  ", style=f"bold {OK_C}")
-        summary.append_text(ui.progress(console, successful, len(results), accent=OK_C, muted=MUTED, width=12))
-        console.print(_cli_panel(summary, border_style=ACCENT, title=title))
-    if _compact():
-        console.print(_cli_rule(_section_title(title),style=DIVIDER))
-        peak=max([1]+[r.get("mbps") or 0 for r in results])
-        for i,row in enumerate(results,1):
-            if row.get("mbps"):
-                console.print(ui.progress(console, row["mbps"], peak, accent=DOWN_C, muted=MUTED, width=14))
-            console.print(Text(f"{i:02}  {row['engine']} / {row['transport']}",style=f"bold {CREAM}"))
-            status = row["display_status"]
-            line = Text(f"{row['direction']} · ", style=MUTED)
-            line.append_text(_bench_status(status))
-            console.print(line)
-            if row.get("mbps") or row.get("ul_mbps"):
-                console.print(_rate_pair(row["mbps"], row.get("ul_mbps"), "Mbps"))
-            if row.get("rtt") is not None and row.get("loss",100)<100:
-                console.print(Text(f"RTT {row['rtt']:.1f} ms · Loss {row['loss']:.1f}%"))
-                if row.get("p95") is not None:
-                    console.print(Text(f"P95 {row['p95']:.1f} ms · {row.get('replies',0)}/{row.get('attempts',0)} replies",style=MUTED))
-            if row.get("reason"):
-                console.print(Text(str(row["reason"]),style=MUTED))
-        return
-    wide = console.width >= 104
-    max_speed = max((row["mbps"] for row in results), default=1) or 1
-    table = _cli_table(title=_section_title(title), box=box.SIMPLE_HEAD, expand=True, border_style=DIVIDER,
-                  header_style=f"bold {CREAM}", padding=(0, 1))
-    table.add_column("#", justify="right", no_wrap=True, style=MUTED)
-    table.add_column("Engine / Transport", min_width=18 if wide else 12, ratio=2, overflow="fold")
-    if wide:
-        table.add_column("Mode", style=MUTED)
-        table.add_column("Status")
-        table.add_column("↓ / ↑ Mbps", justify="right")
-        table.add_column("Speed")
-        table.add_column("RTT / Jitter", justify="right")
-        table.add_column("Echo loss", justify="right")
-        table.add_column("Grade", justify="right")
-    else:
-        table.add_column("Measurement", ratio=3)
-    for index, row in enumerate(results, 1):
-        name = Text(f"{row['engine']} / {row['transport']}", style=CREAM)
-        if row.get("p95") is not None:
-            name.append(f"\nP95 {row['p95']:.1f} ms · {row['replies']}/{row['attempts']} · ×{row.get('rounds',1)}", style=MUTED)
-        status = row["display_status"]
-        grade = "—" if status in ("SKIPPED", "START FAIL") else _grade_badge(row["mbps"], row["rtt"], row["loss"])
-        failed = row["loss"] == 100
-        down, up = row["mbps"], row.get("ul_mbps", 0)
-        udp_only = bool(row.get("udp") and not down and not up)
-        rate = "—" if failed or udp_only else " / ".join(_bench_rate(value) if value else "Failed" for value in (down, up))
-        if udp_only or status != "OK":
-            grade = "—"
-        elif row.get("p95") is not None:
-            grade = _grade_badge(min(down, up), row["p95"], row["loss"])
-        timing = "—" if failed else f"{row['rtt']:.1f} / {row['jitter']:.1f} ms"
-        bar = _speed_bar(row["mbps"], max_speed, 8)
-        loss = "—" if status in ("SKIPPED", "START FAIL", "NO ECHO") else f"{row['loss']:.0f}%"
-        if wide:
-            table.add_row(str(index), name, row["direction"].upper(), _bench_status(status),
-                          _rate_pair(down, up) if not failed and not udp_only and down and up else rate, bar, timing, loss, grade)
-        else:
-            name.append(f"\n{row['direction'].upper()}", style=MUTED)
-            measurement = _bench_status(status)
-            stats = f"↓/↑ {rate} Mbps · RTT/jitter {timing} · Echo loss {loss}" if not failed else f"Echo loss {loss}"
-            measurement.append(f"\n{stats}\n", style=CREAM)
-            measurement.append_text(Text.from_markup(f"{bar}  {grade}"))
-            table.add_row(str(index), name, measurement)
-    console.print(table)
-    reasons = {}
-    for result in results:
-        if reason := result.get("reason"):
-            reasons[reason] = reasons.get(reason, 0) + 1
-    for reason, count in reasons.items():
-        console.print(Text(f"{count} case(s) · {reason}", style=MUTED))
+    console.print(ui.heading(console,Text(title,style=f"bold {CREAM}"),accent=ACCENT))
+    console.print(Text(f"{successful}/{len(results)} OK",style=OK_C))
+    entries=[]
+    for i,row in enumerate(results,1):
+        name=f"{i:02}  {row['engine']} / {row['transport']}  {row['direction']}"
+        status=row["display_status"]
+        if status=="OK":
+            grade=_grade_badge(min(row["mbps"],row.get("ul_mbps",row["mbps"])) if row.get("p95") is not None else row["mbps"],row.get("p95") if row.get("p95") is not None else row["rtt"],row["loss"])
+            name+="  "+Text.from_markup(grade).plain
+        entries.append((name,row))
+    console.print(ui.comparison_rows(console,entries,accent=ACCENT,cream=CREAM,muted=MUTED,ok=OK_C,bad=BAD_C,
+                                     warn=WARN_C,down=DOWN_C,up=UP_C))
 
 
 def _managed_bench_eligible(tunnel):
@@ -5911,8 +5860,10 @@ class TunnelTraffic:
 def live_monitor_menu():
     _ui_width()
     window=24
+    page=0
     cpu_hist,mem_hist=deque(maxlen=120),deque(maxlen=120)
     rx_hist,tx_hist=deque(maxlen=120),deque(maxlen=120)
+    sample_times=deque(maxlen=120)
     prev = psutil.net_io_counters()
     prev_t = time.monotonic()
     tunnel_traffic = TunnelTraffic()
@@ -5932,67 +5883,18 @@ def live_monitor_menu():
         mem = psutil.virtual_memory()
         cpu_hist.append(cpu)
         mem_hist.append(mem.percent)
-        def series(history,width):
-            values=list(history)[-window:]
-            width=min(width,len(values))
-            return [max(values[i*len(values)//width:(i+1)*len(values)//width]) for i in range(width)]
-        def percent_graph(history):
-            width=max(5,min(26,console.width//2-8))
-            return "".join(SPARK_CHARS[max(0,min(7,round(v*7/100)))] for v in series(history,width))
-        graphs=f"CPU {percent_graph(cpu_hist)}  RAM {percent_graph(mem_hist)}"
+        sample_times.append(now_t)
         try:
             conns = str(len(psutil.net_connections(kind="inet")))
         except psutil.AccessDenied:
-            conns = "—"
+            conns = "--"
         tunnels = list_tunnels(traffic=True)
         tunnel_samples = tunnel_traffic.sample(tunnels, network_counters())
-
-        if _compact() or console.width<88:
-            panel=Text(f"CPU {cpu:.0f}% · RAM {mem.percent:.0f}% · {conns} conns\n",style=CREAM)
-            panel.append(graphs+"\n",style=ACCENT)
-            for arrow,val,hist in (("↓",rx,rx_hist),("↑",tx,tx_hist)):
-                panel.append(f"{arrow} {max(0,val):.2f} Mbps  ",style=DOWN_C if arrow == "↓" else UP_C)
-                panel.append("".join(SPARK_CHARS[min(7,round(7*x/max(.001,max(hist))))] for x in series(hist,max(3,console.width-23)))+"\n",style=MUTED)
-            for row in tunnels:
-                sample=tunnel_samples.get(row["name"])
-                rates=sample[2] if sample else None
-                panel.append(row["name"]+" · "+row["status"]+"\n",style=CREAM)
-                panel.append((f"↓ {rates[0]:.2f} ↑ {rates[1]:.2f} Mbps" if rates else "No rate sample")+"\n",style=MUTED)
-            return _cli_panel(panel,title=f"LIVE {window}s · +/- · Q")
-        net_panel = _cli_panel(
-            f"[bold cyan]↓ RX (Download):[/] [bold white]{rx:6.2f} Mbps[/]   {_sparkline(series(rx_hist,34), 'cyan', 34)}\n"
-            f"[bold magenta]↑ TX (Upload):  [/] [bold white]{tx:6.2f} Mbps[/]   {_sparkline(series(tx_hist,34), 'magenta', 34)}\n\n"
-            f"[bold cyan]CPU:[/] {_mini_bar(cpu, 14, 'cyan')} {cpu:4.1f}%   "
-            f"[bold cyan]RAM:[/] {_mini_bar(mem.percent, 14, 'magenta')} {mem.used/1e9:.1f}/{mem.total/1e9:.1f} GB   "
-            f"[bold cyan]Conns:[/] [white]{conns}[/]\n{graphs}",
-            title=f"[bold cyan]LIVE · {window}s · +/- Zoom · Q Exit[/]",
-            border_style="cyan", box=box.ROUNDED
-        )
-
-        tbl = _cli_table(title=_section_title("ACTIVE TUNNEL HEALTH"), box=box.SIMPLE_HEAD, border_style=DIVIDER, header_style=f"bold {CREAM}", expand=True)
-        tbl.add_column("Name", style="bold white")
-        tbl.add_column("Engine", style="magenta")
-        tbl.add_column("Transport", style="cyan")
-        tbl.add_column("Endpoint", style="dim")
-        tbl.add_column("↓ / ↑ Mbps", justify="right")
-        tbl.add_column("Counter", style="dim")
-        tbl.add_column("Health", style="bold")
-        for t in tunnels:
-            label = _instance_status(t["engine"], t["status"], "ONLINE")
-            badge = f"[bold green]● {label}[/]" if t["status"] == "active" else f"[bold red]○ {label}[/]"
-            sample = tunnel_samples.get(t["name"])
-            rates = sample[2] if sample else None
-            speed = _rate_pair(rates[0], rates[1]) if rates is not None else "—"
-            source = sample[0] if sample else ""
-            counter = "TCP" if source.startswith("tcp:") else "Service IP" if source.startswith("service:") else source or "—"
-            tbl.add_row(t["name"], t["engine"], t["transport"], t.get("endpoint", "-"), speed, counter, badge)
-        if not tunnels:
-            tbl.add_row("[dim]No tunnels[/]", "-", "-", "-", "-", "-", "[dim]-[/]")
-
-        grid = Table.grid(expand=True)
-        grid.add_row(net_panel)
-        grid.add_row(tbl)
-        return grid
+        return ui.monitor_view(console,version=KEROV_VERSION,window=window,cpu=cpu,memory=mem.percent,connections=conns,
+                               rx=max(0,rx),tx=max(0,tx),rx_hist=list(rx_hist)[-window:],tx_hist=list(tx_hist)[-window:],
+                               cpu_hist=list(cpu_hist)[-window:],mem_hist=list(mem_hist)[-window:],times=list(sample_times)[-window:],
+                               tunnels=tunnels,tunnel_samples=tunnel_samples,accent=ACCENT,cream=CREAM,muted=MUTED,
+                               ok=OK_C,bad=BAD_C,warn=WARN_C,down=DOWN_C,up=UP_C,page=page)
 
     console.clear()
     try:
@@ -6015,6 +5917,10 @@ def live_monitor_menu():
                             window=max(6,window//2)
                         if key==b"-":
                             window=min(120,window*2)
+                        if key in (b"n",b"N"):
+                            page+=1
+                        if key in (b"p",b"P"):
+                            page=max(0,page-1)
                     live.update(build_view())
         finally:
             if old:
@@ -7589,7 +7495,7 @@ MAIN_MENU_RIGHT = (
 
 
 def _section_title(title: str) -> Text:
-    return Text(f"{ui.glyph(console, '◆', '>')} {title}", style=f"bold {ACCENT}")
+    return Text(title, style=f"bold {CREAM}")
 
 
 def _menu_cell(num: str, name: str, desc: str, danger: bool = False) -> Text:
@@ -7840,8 +7746,6 @@ def main():
                 if _main_header_cache is not None:console.print(_main_header_cache)
             _render_main_menu(selected)
             # Tunnel details remain available in Manage Tunnels; avoid pushing the control menu off small screens.
-            if console.height>=44:
-                _render_tunnel_list(w,tunnels)
             render_footer_bar()
         draw_menu()
         if invalid:

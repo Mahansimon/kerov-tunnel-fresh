@@ -105,14 +105,14 @@ def test_control_center_navigation_width_and_selection(width,height):
     assert all(cell_len(line)<=width for line in out.splitlines())
     assert "08" in out and "Uninstall" in out
     if height>=23:
-        for name in ("CONNECT","OBSERVE","SYSTEM","OPTIMIZE","Create Tunnel","Load Balancing","Doctor / Tools","Speed Test"):
+        for name in ("MAIN MENU","Create Tunnel","Load Balancing","Doctor / Tools","Speed Test"):
             assert name in out
 
 
 def test_selected_navigation_uses_truecolor_orange():
     console=Console(file=io.StringIO(),width=80,color_system="truecolor",force_terminal=True)
     line=ui.navigation_line(console,"01","Create Tunnel","",selected=True,accent="#46f1d8",cream="white",muted="cyan",warn="#ffae46",width=76)
-    assert line.cell_len==76 and "on #ffae46" in line.style
+    assert line.cell_len<76 and line.style=="bold #ffae46"
     assert "[C]" in line.plain
 
 
@@ -167,3 +167,15 @@ def test_main_choice_restores_terminal_on_interrupt_and_eof(failure):
             with pytest.raises(failure):k._read_main_choice(lambda _:None)
             assert termios.tcgetattr(slave)==previous
     finally:os.close(master);os.close(slave)
+
+@pytest.mark.parametrize("width,height",[(32,16),(40,30),(80,40),(124,50)])
+@pytest.mark.parametrize("ascii_mode",[False,True])
+def test_vertical_chart_uses_only_samples(width,height,ascii_mode):
+    console=Console(file=io.StringIO(),width=width,height=height,color_system=None,force_terminal=True)
+    with patch.dict("os.environ",{"TERM":"xterm-256color","KEROV_ASCII":"1" if ascii_mode else "0"}):
+        console.print(ui.chart(console,[20,10,40,30],times=[100,101,103,104],tone="cyan",muted="white",width=width))
+    out=console.file.getvalue()
+    assert "4.0s" in out and "Mb/s" in out
+    assert all(cell_len(line)<=width for line in out.splitlines())
+    if ascii_mode: assert out.isascii()
+    else: assert any(0x2800<ord(c)<=0x28ff for c in out)
