@@ -63,7 +63,7 @@ ARCH="$target_arch"
 STAGE=$(mktemp -d)
 trap 'rm -rf -- "$STAGE"' EXIT
 mkdir -p "$STAGE/kerov-tunnel"
-(cd "$SRC_DIR" && tar --exclude=__pycache__ -cf - kerov*.py *.sh README.md web cores docs tests fonts .gitattributes .gitignore) | tar -xf - -C "$STAGE/kerov-tunnel"
+(cd "$SRC_DIR" && tar --exclude=__pycache__ -cf - kerov*.py *.sh README.md CHANGELOG.md web cores docs tests fonts .gitattributes .gitignore) | tar -xf - -C "$STAGE/kerov-tunnel"
 STAGED_CORES="$STAGE/kerov-tunnel/cores"
 if udp_binary=$(kerov_udp2raw_bundled "$CORES_DIR" "$ARCH"); then
   if [[ "$udp_binary" == "$CORES_DIR/udp2raw" ]]; then

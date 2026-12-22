@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-#  Kerov Tunnel v6.0.0 — All-in-One Installer (11 Engines • Offline-First • Ubuntu 22+)
+#  Kerov Tunnel v6.1.0 — All-in-One Installer (11 Engines • Offline-First • Ubuntu 22+)
 # ==============================================================================
 set -euo pipefail
 [[ "$(uname -m)" == x86_64 && "$(dpkg --print-architecture)" == amd64 ]] || { echo "Kerov requires Linux AMD64." >&2; exit 2; }
@@ -525,7 +525,7 @@ PYFONT
     done
   fi
   if [ "$upgrade" = false ]; then
-    ok "Kerov Tunnel v6.0.0 installed! Launch anytime with: sudo kerov"
+    ok "Kerov Tunnel v6.1.0 installed! Launch anytime with: sudo kerov"
   fi
 }
 
@@ -645,7 +645,7 @@ cat <<'EOF'
   ╦╔═╔═╗╦═╗╔═╗╦  ╦  ╔╦╗╦ ╦╔╗╔╔╗╔╔═╗╦
   ╠╩╗║╣ ╠╦╝║ ║╚╗╔╝   ║ ║ ║║║║║║║║╣ ║
   ╩ ╩╚═╝╩╚═╚═╝ ╚╝    ╩ ╚═╝╝╚╝╝╚╝╚═╝╩═╝
-      All-in-One Installer v6.0.0
+      All-in-One Installer v6.1.0
 EOF
 echo -e "${C_N}"
 
