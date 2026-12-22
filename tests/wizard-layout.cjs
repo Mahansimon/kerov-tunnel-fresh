@@ -59,6 +59,7 @@ const cases=(process.env.KEROV_WIZARD_CASES||"320x480:fa:dark,360x640:en:light,3
       if(width<600)await p.locator(".bottom-nav [data-page=create]").click();
       else await p.locator("#create-button").click();
       await p.waitForFunction(()=>!!state.catalog);
+      const shield=await p.evaluate(async()=>{const im=document.querySelector("#creation-dialog .wizard-shield");if(!im)return 0;await im.decode().catch(()=>{});return im.naturalWidth;});assert(shield>0,"approved shield asset failed to load");
       const issues=async(stage,scrollName)=>{
         const issues=await p.evaluate(({stage,scrollName})=>{
           const dlg=$("creation-dialog"),head=dlg.querySelector(".wizard-head"),steps=dlg.querySelector(".wizard-steps"),body=dlg.querySelector(".wizard-body"),foot=dlg.querySelector(".wizard-footer");

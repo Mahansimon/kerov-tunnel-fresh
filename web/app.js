@@ -230,7 +230,7 @@ Object.assign(translations,{
   rateHint:["Shown rates are samples. Missing counters are marked with a dash.","اعداد، نمونه‌های ثبت‌شده هستند. خط تیره یعنی داده‌ای در دسترس نیست."]
 });
 Object.assign(translations,{
-  brandCaption:["Tunnel Manager","مدیریت تونل"],navTests:["Tests","تست‌ها"],navTools:["Tools","ابزارها"],
+  referenceThroughput:["Throughput","توان عملیاتی"],referenceLatency:["Latency","تأخیر"],referenceTunnel:["Tunnel","تونل"],referenceDetails:["Details","جزئیات"],referencePort:["Port","پورت"],totalDownload:["Total download","مجموع دانلود"],totalUpload:["Total upload","مجموع آپلود"],mobileOverviewHint:["Tunnels, traffic and network health at a glance","تونل‌ها، ترافیک و سلامت شبکه در یک نگاه"],bandwidth:["Bandwidth","پهنای باند"],networkCapacity:["Network","شبکه"],capacityUnavailable:["Capacity not reported","ظرفیت گزارش نشده"],navControls:["Panel controls","کنترل‌های پنل"],rosterRoute:["Route","مسیر"],rosterTraffic:["Traffic","ترافیک"],rosterTitle:["Tunnel Management","مدیریت تونل"],rosterHint:["Connected services & routing fabric","سرویس‌های متصل و مسیرهای شبکه"],brandCaption:["Tunnel Manager","مدیریت تونل"],navTests:["Tests","تست‌ها"],navTools:["Tools","ابزارها"],
   tunnelDetailsTitle:["Tunnel Details","جزئیات تونل"],createShort:["Create","ایجاد"],reportsShort:["Reports","گزارش‌ها"],networkOverview:["Network Overview","نمای کلی شبکه"],
   liveTopology:["Live tunnel topology","توپولوژی زنده تونل‌ها"],nodesOnline:["Nodes online","گره‌های متصل"],issues:["Issues","ایرادات"],
   bandwidthFlow:["Bandwidth Flow","جریان پهنای باند"],serverCapacity:["Server Capacity","ظرفیت سرور"],
@@ -379,7 +379,7 @@ function initDisplay(){
 }
 
 const $ = id => document.getElementById(id);
-const state = {lang: localStorage.getItem("kerov-language") === "en" ? "en" : "fa", live:true, page:"overview", samples:[], range:120,
+const state = {lang: localStorage.getItem("kerov-language") === "en" ? "en" : "fa", live:true, page:"overview", samples:[], range:300,
   snapshot:{metrics:{},tunnels:[]}, tunnelSeries:new Map(), tunnelPings:new Map(), history:[], cores:{}, job:null, tunnel:null, status:"loading", tableKey:""};
 const shown = value => value == null || value === "" ? "—" : value;
 const joined = (sep,...values) => values.map(shown).join(sep);
@@ -506,8 +506,14 @@ function updateLanguage() {
   if ($("jump-dialog").open) renderJumpResults();
 }
 
+function setDesktopUtility(open){
+  $("panel").classList.toggle("utility-open",open);$("desktop-utility-toggle").setAttribute("aria-expanded",String(open));
+}
+$("desktop-utility-toggle").addEventListener("click",()=>setDesktopUtility($("desktop-utility-toggle").getAttribute("aria-expanded")!=="true"));
+document.addEventListener("keydown",event=>{if(event.key==="Escape"&&$("desktop-utility-toggle").getAttribute("aria-expanded")==="true"){setDesktopUtility(false);$("desktop-utility-toggle").focus();}});
+document.addEventListener("click",event=>{if($("desktop-utility-toggle").getAttribute("aria-expanded")==="true"&&!$("desktop-utility-toggle").contains(event.target)&&!$("header-utilities").contains(event.target))setDesktopUtility(false);});
 function setMobileMenu(open) {
-  $("panel-nav").classList.toggle("nav-open",open);
+  if(open)setDesktopUtility(false);  $("panel-nav").classList.toggle("nav-open",open);
   $("mobile-nav-toggle").setAttribute("aria-expanded",String(open));
   document.querySelectorAll(".v7-nav .nav-group").forEach(group=>{if(!open)group.open=false;});
   $("panel").classList.toggle("nav-open",open);
@@ -515,13 +521,13 @@ function setMobileMenu(open) {
 
 function renderPageHeader() {
   const page = state.page === "create" ? state.createFrom : state.page === "tunnelDetail" ? "tunnels" : state.page;
-  setText("page-title",t(state.page==="tunnelDetail"?"tunnelDetailsTitle":page));
+  setText("page-title",t(state.page==="tunnelDetail"?"tunnelDetailsTitle":page==="tunnels"?"rosterTitle":page));
   const mobileToggle=$("mobile-nav-toggle");mobileToggle.dataset.act=state.page==="tunnelDetail"?"back-tunnels":"mobile-navigation";mobileToggle.setAttribute("aria-label",t(state.page==="tunnelDetail"?"wizardPrevious":"panelNav"));
   mobileToggle.querySelector("span:last-child")?.replaceChildren(glyph(state.page==="tunnelDetail"?"back":"menu"));
   setText("mobile-nav-label",t(page));
-  setText("page-summary",t(page + "Desc"));
+  setText("page-summary",t(page==="tunnels"?"rosterHint":page+"Desc"));
   $("panel").dataset.page=state.page;
-  $("tunnel-layout").hidden=state.page==="tunnelDetail";$("tunnel-stats").hidden=state.page==="tunnelDetail";
+  $("tunnel-layout").hidden=state.page==="tunnelDetail";$("tunnel-stats").hidden=state.page==="tunnelDetail";document.querySelector(".tunnel-counts-details").hidden=state.page==="tunnelDetail";
   for(const group of document.querySelectorAll(".v7-nav .nav-group")){group.classList.toggle("current",!!group.querySelector(`[data-page="${page}"]`));}
   $("create-button").hidden = !["overview","tunnels"].includes(page);
   document.querySelectorAll(".page").forEach(section => {
@@ -770,10 +776,11 @@ function drawRing(canvas, ratio, color) {
   ctx.stroke();
 }
 
-function drawChart(canvas = $("traffic-chart"), samples = state.samples, span = state.range,
+function drawChart(canvas = $("traffic-chart"), samples = overviewSamples(), span = state.range,
                    keys = ["tx","rx"], ceiling = null) {
   const rect = canvas.getBoundingClientRect();
   if (!rect.width || !rect.height) return;
+  if(canvas.id==="traffic-chart"&&rect.width>=480)return drawReferenceRibbon(canvas,samples,span,keys,ceiling);
   const dpr = Math.min(devicePixelRatio, 2);
   canvas.width = Math.round(rect.width * dpr);
   canvas.height = Math.round(rect.height * dpr);
@@ -795,7 +802,7 @@ function drawChart(canvas = $("traffic-chart"), samples = state.samples, span = 
   ctx.fillStyle = shade("--muted");
   ctx.strokeStyle = shade("--chart-grid");
   const precision=max>=10?0:max>=1?1:3;
-  const tickLabels=Array.from({length:6},(_,i)=>num(max*(1-i/5),precision)+(canvas.id==="traffic-chart"&&rect.width>=480?" Mbps":""));
+  const tickLabels=Array.from({length:6},(_,i)=>num(max*(1-i/5),precision)+(canvas.id==="traffic-chart"?" Mbps":""));
   const widest=Math.max(...tickLabels.map(label=>ctx.measureText(label).width));
   const left=Math.max(38,Math.min(widest+13,Math.max(38,rect.width*.3)));
   if(plot)Object.assign(plot,{left,right});
@@ -812,7 +819,7 @@ function drawChart(canvas = $("traffic-chart"), samples = state.samples, span = 
     const seconds = Math.round(span * (4 - index) / 4);
     ctx.textAlign = index === 0 ? "left" : index === 4 ? "right" : "center";
     const x = left + (right - left) * index / 4;
-    const tick=span>86400 && Number.isFinite(last)?new Date((last-seconds)*1000).toLocaleDateString(state.lang,{timeZone:"UTC",month:"short",day:"numeric"}):span>=3600 && Number.isFinite(last) ? new Date((last-seconds)*1000).toLocaleTimeString(state.lang,{hour:"2-digit",minute:"2-digit"}) : "−"+num(seconds)+t("secondsUnit");
+    const tick=span>86400 && Number.isFinite(last)?new Date((last-seconds)*1000).toLocaleDateString(state.lang,{timeZone:"UTC",month:"short",day:"numeric"}):(canvas.id==="traffic-chart"||span>=3600) && Number.isFinite(last) ? new Date((last-seconds)*1000).toLocaleTimeString(state.lang,{hour:"2-digit",minute:"2-digit"}) : "−"+num(seconds)+t("secondsUnit");
     if(rect.width>360 || index%2===0)ctx.fillText(index===4 && span<=120 && last===base?t("now"):tick,x,rect.height-5);
     ctx.beginPath();
     ctx.moveTo(x,top);
@@ -830,7 +837,7 @@ function drawChart(canvas = $("traffic-chart"), samples = state.samples, span = 
     if (!points.length) continue;
     ctx.beginPath();
     const gap=(right-left)*(full>86400?125000:full>120?95:15)/span;
-    points.forEach(([x,y], i) => i && x-points[i-1][0]<=gap ? ctx.lineTo(x,y) : ctx.moveTo(x,y));
+    points.forEach(([x,y],i)=>{if(!i||x-points[i-1][0]>gap){ctx.moveTo(x,y);return;}const [px,py]=points[i-1],mid=(x-px)*.44;if(canvas.id==="traffic-chart")ctx.bezierCurveTo(px+mid,py,x-mid,y,x,y);else ctx.lineTo(x,y);});
     if(canvas.id==="traffic-chart"&&rect.width>=480){
       // Low depth, perspective-style ribbon from each pair of actual measurements.
       // Break at missing readings rather than joining unrelated samples.
@@ -852,7 +859,7 @@ function drawChart(canvas = $("traffic-chart"), samples = state.samples, span = 
     ctx.shadowBlur = canvas.id==="traffic-chart" ? 5 : 0;
     ctx.stroke();
     ctx.shadowBlur = 0;
-    if(full>120||points.some(([x],i)=>i&&x-points[i-1][0]>gap)){
+    if((full>120&&canvas.id!=="traffic-chart")||points.some(([x],i)=>i&&x-points[i-1][0]>gap)){
       ctx.fillStyle=color;
       for(const [x,y] of points){ctx.beginPath();ctx.arc(x,y,1.9,0,Math.PI*2);ctx.fill();}
       continue;
@@ -872,6 +879,65 @@ function drawChart(canvas = $("traffic-chart"), samples = state.samples, span = 
   }
 }
 
+function drawReferenceRibbon(canvas,samples,full,keys,ceiling){
+  const rect=canvas.getBoundingClientRect(),dpr=Math.min(devicePixelRatio,2);
+  canvas.width=Math.round(rect.width*dpr);canvas.height=Math.round(rect.height*dpr);
+  const ctx=canvas.getContext("2d");ctx.scale(dpr,dpr);
+  const plot=bindChart(canvas,samples,full,keys,ceiling),base=samples.at(-1)?.sample,span=full/(plot?.zoom||1);
+  const last=base-Math.min(full-span,Math.max(0,(1-(plot?.anchor??1))*full-span/2));
+  const visible=Number.isFinite(last)?samples.filter(r=>r.sample>=last-span&&r.sample<=last):[];
+  const seen=Math.max(.1,...visible.flatMap(r=>keys.map(k=>Number.isFinite(r[k])?r[k]:0)));
+  const interval=10**Math.floor(Math.log10(seen))/2,max=ceiling??Math.ceil(seen/interval)*interval;
+  const left=49,right=Math.max(left+1,rect.width-96),top=22,bottom=rect.height-21,depthX=24,depthY=14;
+  if(plot)Object.assign(plot,{left,right,last,span,visible});
+  ctx.font="11px Kerov Sans, sans-serif";ctx.lineWidth=1;ctx.fillStyle=shade("--muted");ctx.strokeStyle=shade("--chart-grid");
+  const line=(x,y,x2,y2)=>{ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x2,y2);ctx.stroke();};
+  for(let n=0;n<=4;n++){
+    const y=bottom-(bottom-top)*n/4;ctx.textAlign="right";ctx.fillText(num(max*n/4,max<1?2:0),left-9,y+3);
+    line(left,y,left+depthX,y-depthY);line(left+depthX,y-depthY,right+depthX,y-depthY);
+  }
+  ctx.textAlign="left";ctx.fillText("Mb/s",left-42,9);
+  for(let n=0;n<=10;n++){
+    const x=left+(right-left)*n/10;
+    line(x,bottom,x+depthX,bottom-depthY);line(x+depthX,bottom-depthY,x+depthX,top-depthY);
+    if(n%2===0){ctx.textAlign=n===0?"left":n===10?"right":"center";const sec=Math.round(span*(10-n)/10);ctx.fillText(n===10?t("now"):"−"+num(sec>=60?sec/60:sec,1)+(sec>=60?" min":"s"),x,rect.height-3);}
+  }
+  ctx.strokeStyle=shade("--muted");line(left,top,left,bottom);line(left,bottom,right,bottom);
+  const gapSec=full<=120?15:95;
+  const smooth=(points,dx=0,dy=0)=>{
+    ctx.moveTo(points[0][0]+dx,points[0][1]+dy);
+    for(let i=1;i<points.length;i++){const [x0,y0]=points[i-1],[x1,y1]=points[i],mid=(x1-x0)*.44;
+      ctx.bezierCurveTo(x0+mid+dx,y0+dy,x1-mid+dx,y1+dy,x1+dx,y1+dy);}
+  };
+  // Draw independent translucent bands, using only samples with finite metrics.
+  for(const key of [...keys].sort((a,b)=>a==="rx"?-1:b==="rx"?1:0)){
+    const color=shade(key==="tx"?"--chart-tx":"--chart-rx"),groups=[];let current=[];
+    for(const row of visible){
+      if(!Number.isFinite(row[key])){if(current.length)groups.push(current);current=[];continue;}
+      if(current.length&&row.sample-current.at(-1)[2]>gapSec){groups.push(current);current=[];}
+      current.push([right-(right-left)*(last-row.sample)/span,bottom-(bottom-top)*row[key]/max,row.sample,row[key]]);
+    }
+    if(current.length)groups.push(current);
+    for(const points of groups){
+      if(points.length===1){const [x,y]=points[0];ctx.fillStyle=color;ctx.beginPath();ctx.arc(x,y,3,0,Math.PI*2);ctx.fill();continue;}
+      const gradient=ctx.createLinearGradient(0,top,0,bottom);gradient.addColorStop(0,color+"a0");gradient.addColorStop(1,color+"12");
+      ctx.beginPath();smooth(points);ctx.lineTo(points.at(-1)[0],bottom);ctx.lineTo(points[0][0],bottom);ctx.closePath();ctx.fillStyle=gradient;ctx.fill();
+      // Side planes between successive actual observations and a subtle depth grid.
+      const backGradient=ctx.createLinearGradient(0,top,0,bottom);backGradient.addColorStop(0,color+"9b");backGradient.addColorStop(1,color+"38");
+      ctx.beginPath();smooth(points);const reverse=[...points].reverse();ctx.lineTo(reverse[0][0]+depthX*.55,reverse[0][1]-depthY*.55);
+      for(let j=1;j<reverse.length;j++){const [x0,y0]=reverse[j-1],[x1,y1]=reverse[j],mid=(x1-x0)*.44;ctx.bezierCurveTo(x0+mid+depthX*.55,y0-depthY*.55,x1-mid+depthX*.55,y1-depthY*.55,x1+depthX*.55,y1-depthY*.55);}
+      ctx.closePath();ctx.fillStyle=backGradient;ctx.fill();
+      ctx.strokeStyle=color+"2e";ctx.lineWidth=.55;
+      for(let j=0;j<points.length;j++){const [x,y]=points[j];line(x,y,x,bottom);line(x,y,x+depthX*.55,y-depthY*.55);}
+      for(let level=1;level<5;level++){
+        ctx.beginPath();smooth(points.map(([x,y])=>[x,bottom-(bottom-y)*level/5]));ctx.stroke();
+      }
+      ctx.beginPath();smooth(points);ctx.strokeStyle=color;ctx.lineWidth=2.2;ctx.shadowColor=color;ctx.shadowBlur=9;ctx.stroke();ctx.shadowBlur=0;
+    }
+    const p=groups.at(-1)?.at(-1);if(p){ctx.beginPath();ctx.arc(p[0],p[1],5,0,Math.PI*2);ctx.fillStyle=color;ctx.fill();ctx.strokeStyle="#f5f7f8";ctx.lineWidth=1;ctx.stroke();
+      ctx.fillStyle=shade("--fg");ctx.textAlign="left";ctx.font="12px Kerov Sans, sans-serif";ctx.fillText(metricRate(p[3]),p[0]+10,p[1]-5);}
+  }
+}
 function fleetCounts(rows) {
   const count = {active:0,stopped:0,failed:0,other:0};
   for (const row of rows) {
@@ -913,23 +979,26 @@ function renderOverview() {
   const summaries = [
     ["cpu",m.cpu,t("cap")],
     ["ram",m.ram,pairSize(m.memory)],
+    ["networkCapacity",sumTraffic([m.rx,m.tx]),t("capacityUnavailable")],
     ["disk",m.disk,pairSize(m.storage)],
     ["uptime",m.uptime,t("since")]
   ];
   const gauges = $("gauges");gauges.dataset.caption=t("serverCapacity");
   if (gauges.dataset.locale !== state.lang) {
     gauges.dataset.locale = state.lang;
-    gauges.replaceChildren(...summaries.map(([key]) =>
+    const metrics=summaries.map(([key]) =>
       make("article",{className:"card metric metric-"+key,tabindex:"0"},
         make("span",{className:"metric-symbol","aria-hidden":"true"},glyph(key)),
         make("div",{className:"metric-info"},make("span",{className:"metric-caption"},t(key)),
           make("strong",{id:"metric-" + key}),make("small",{id:"metric-hint-" + key})),
-        key==="uptime"?null:make("canvas",{id:"metric-chart-" + key,className:"metric-ring","aria-hidden":"true"}))));
+        key==="uptime"?null:make("canvas",{id:"metric-chart-" + key,className:"metric-ring","aria-hidden":"true"})));
+    gauges.replaceChildren(...metrics.slice(0,3),make("details",{className:"capacity-extra"},make("summary",{},t("resourcesLabel")),make("div",{},...metrics.slice(3))));
+
   }
   for (const [key,value,hint] of summaries) {
-    setText("metric-" + key,key === "uptime" ? uptime(value) : Number.isFinite(value) ? displayNumber(value) + "%" : "—");
+    setText("metric-" + key,key === "uptime" ? uptime(value) : key==="networkCapacity"?metricRate(value):Number.isFinite(value) ? displayNumber(value) + "%" : "—");
     setText("metric-hint-" + key,hint);
-    if(key!=="uptime")drawRing($("metric-chart-" + key),Number.isFinite(value)?value/100:0,shade(key==="ram"?"--chart-rx":"--chart-rx"));
+    if(key!=="uptime")drawRing($("metric-chart-" + key),key==="networkCapacity"?0:Number.isFinite(value)?value/100:0,shade("--chart-rx"));
   }
   setText("rate-rx",displayNumber(m.rx));
   setText("rate-tx",displayNumber(m.tx));
@@ -939,7 +1008,7 @@ function renderOverview() {
   const counts=fleetCounts(rows);
   setText("topo-mobile-total",num(rows.length));setText("topo-mobile-active",num(counts.active));setText("topo-mobile-issues",num(rows.filter(r=>!r.status||["failed","unknown"].includes(r.status)).length));
   setText("topo-total",num(rows.length));setText("topo-online",num(counts.active)+" / "+num(rows.length));
-  setText("topo-down",metricRate(m.rx));setText("topo-up",metricRate(m.tx));
+  setText("topo-down",headlineRate(m.rx));setText("topo-up",headlineRate(m.tx));
   setText("fleet-total",num(rows.length));
   setText("fleet-active-ring",num(counts.active));setText("fleet-mobile-active",num(counts.active));setText("fleet-mobile-total",num(rows.length));
   $("fleet-segments").replaceChildren(...Object.entries(counts).filter(([,n])=>n>0).flatMap(([key,n])=>rows.length<=12?Array.from({length:n},()=>make("span",{className:"segment "+key,style:"flex:1"})):[make("span",{className:"segment "+key,style:"flex:"+n})]));
@@ -959,17 +1028,19 @@ function renderOverview() {
   updateChartRange();
 }
 
+function headlineRate(v){return Number.isFinite(v)&&v>=1000?displayNumber(v/1000,2)+" Gb/s":Number.isFinite(v)?displayNumber(v,1)+" Mb/s":"—";}
+function overviewSamples(){const merged=new Map();for(const point of timeline.samples||[])if(Number.isFinite(point.sample))merged.set(point.sample,point);for(const point of state.samples||[])if(Number.isFinite(point.sample))merged.set(point.sample,point);return [...merged.values()].sort((a,b)=>a.sample-b.sample);}
 function updateChartRange() {
-  const caption = t("lastWindow").replace("{seconds}",num(state.range));
+  const caption = state.lang==="fa"?"جریان زنده · "+num(state.range>=60?state.range/60:state.range)+" "+t(state.range>=60?"mins":"secondsUnit"):"Live flow (last "+(state.range>=60?num(state.range/60)+" min":num(state.range)+" s")+")";
   setText("traffic-range-label",caption);
   $("overview-range").value=String(state.range);
-  for(const opt of $("overview-range").options)opt.textContent=num(Number(opt.value))+t("secondsUnit");
+  for(const opt of $("overview-range").options){const v=Number(opt.value);opt.textContent=v>=60?num(v/60)+" "+t("mins"):num(v)+t("secondsUnit");}
   document.querySelectorAll("[data-range]").forEach(control => {
     const value = Number(control.dataset.range);
     control.textContent = num(value) + t("secondsUnit");
     control.setAttribute("aria-pressed",String(state.range === value));
   });
-  drawChart();
+  drawChart($("traffic-chart"),overviewSamples(),state.range);
 }
 
 function serviceStatus(status) {
@@ -1018,6 +1089,26 @@ function tunnelTable(rows, compact) {
   ]));
 }
 
+function actualListenPort(row){
+  // Snapshot publishes a tunnel endpoint, not necessarily a local forwarding port.
+  // Show explicit port when present; never guess one from a remote endpoint.
+  const port=row.listenPort??row.port??row.tunnelPort;
+  return Number.isInteger(port)&&port>=1&&port<=65535?String(port):"—";
+}
+function rosterTable(rows){
+  const headers=["",t("name"),t("status"),"RX (Mbps)","TX (Mbps)",t("referencePort"),""];
+  return make("div",{className:"table-scroll v7-roster-wrap"},make("table",{className:"v7-roster"},
+    make("thead",{},make("tr",{},headers.map(h=>make("th",{scope:"col"},h)))),
+    make("tbody",{},rows.map(row=>make("tr",{"data-roster-row":row.name},
+      make("td",{},row.engine==="manual-ip"?null:make("input",{type:"checkbox","data-pick":row.name,"aria-label":row.name,onchange:event=>{if(event.target.checked)chosen.add(row.name);else chosen.delete(row.name);updateBatch();}})),
+      make("td",{},button(ltr(row.name),{className:"button roster-name","aria-label":t("inspect")+" "+row.name,onclick:()=>selectTopology(row.name,"roster")})),
+      make("td",{},serviceStatus(row.status)),
+      make("td",{"data-roster-rx":""},metricRate(row.throughput?.[0])),
+      make("td",{"data-roster-tx":""},metricRate(row.throughput?.[1])),
+      make("td",{},ltr(actualListenPort(row))),
+      make("td",{},button("⋯",{className:"button roster-ellipsis","aria-label":t("inspect")+" "+row.name,onclick:()=>openTunnel(row.name)}))
+    )))));
+}
 function renderTunnels(always = false) {
   const query = $("tunnel-search").value.trim().toLowerCase();
   const status = $("status-filter"), engine = $("engine-filter");
@@ -1064,12 +1155,12 @@ function renderTunnels(always = false) {
   setText("tunnel-page-number",num(state.pageIndex+1)+" / "+num(pages));
   rows=rows.slice(state.pageIndex*size,(state.pageIndex+1)*size);
   visibleNames=rows.filter(r=>selection.has(r.name)).map(r=>r.name);
-  const key = JSON.stringify([state.lang,state.tunnel?.name,rows.map(row =>
+  const key = JSON.stringify([state.lang,state.tunnel?.name,mobileTopology(),rows.map(row =>
     [row.name,row.engine,row.transport,row.direction,row.role,row.status,row.endpoint,row.peer,row.speedTest])]);
   if (always || key !== state.tableKey) {
     state.tableKey = key;
     $("tunnels-table").replaceChildren(rows.length
-      ? make("div",{className:"tunnel-cards"},rows.map(tunnelCard))
+      ? (mobileTopology()?make("div",{className:"tunnel-cards"},rows.map(tunnelCard)):rosterTable(rows))
       : message(t(tunnels.length ? "noMatch" : "noTunnels")));
   }
   updateBatch();
@@ -1081,6 +1172,7 @@ function renderTunnels(always = false) {
     card.querySelector('[data-live="today"]').textContent = volume(sumTraffic(row.traffic?.today));
     card.querySelector('[data-live="ping"]').textContent = pingLabel(row);
   });
+  for(const tr of $("tunnels-table").querySelectorAll("[data-roster-row]")){const row=rows.find(r=>r.name===tr.dataset.rosterRow);if(!row)continue;tr.querySelector("[data-roster-rx]").textContent=metricRate(row.throughput?.[0]);tr.querySelector("[data-roster-tx]").textContent=metricRate(row.throughput?.[1]);}
   renderRosterTopology();
 }
 
@@ -1408,44 +1500,70 @@ const mobileTopology=()=>typeof matchMedia==="function"&&matchMedia("(max-width:
 const topology={overview:{selected:null,offset:0,closed:mobileTopology()},roster:{selected:null,offset:0,closed:false}};
 function nodeTone(row){return row.status==="active"?"active":row.status==="failed"?"failed":row.status==="inactive"?"stopped":"other";}
 function art(file,cls){return make("img",{src:"/kerov-"+file+".webp",className:cls,alt:"",draggable:"false","aria-hidden":"true"});}
-function topologyLinks(items){
+function sceneAsset(file,kind){return kind==="roster"?"roster-"+file:mobileTopology()?"mobile-"+file:file;}
+function topologyLinks(items,kind){
   if(!document.createElementNS)return null;
   const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
   for(const [k,v] of Object.entries({class:"topo-links",viewBox:"0 0 1000 500",preserveAspectRatio:"none","aria-hidden":"true"}))svg.setAttribute(k,v);
-  const routes=["M465 280C365 280 340 150 175 140","M535 280C635 280 660 150 825 140","M460 300C365 315 320 400 170 410","M540 300C635 315 680 400 830 410"];
+  const routes=kind==="roster"?["M300 250C440 250 420 75 650 75","M300 250C460 250 460 185 650 185","M300 250C460 250 460 315 650 315","M300 250C440 250 420 425 650 425"]:
+    mobileTopology()?["M440 305C350 350 275 325 170 330","M560 305C650 350 735 325 830 330","M500 320C560 370 510 405 500 445"]:
+    ["M401 246C340 247 326 171 215 174","M464 251C540 251 555 181 632 192","M395 261C325 270 285 338 185 352","M468 264C548 288 565 343 637 354"];
+  const reduce=typeof matchMedia==="function"&&matchMedia("(prefers-reduced-motion: reduce)").matches||displayPrefs.motion;
   items.forEach((row,i)=>{
-    for(const style of ["route-glow","route-rail","route-core","route-pulse"]){
-      const p=document.createElementNS(svg.namespaceURI,"path");p.setAttribute("d",routes[i]);p.setAttribute("class",style+" "+nodeTone(row));svg.append(p);
+    const d=routes[i];if(!d)return;
+    for(const style of ["route-glow","route-rail","route-inner","route-core"]){
+      const p=document.createElementNS(svg.namespaceURI,"path");p.setAttribute("d",d);p.setAttribute("class",style+" "+nodeTone(row));svg.append(p);
+    }
+    if(row.status==="active"){
+      const arrowD="M-15 -4 -10 0 -15 4 M-7 -4 -2 0 -7 4 M1 -4 6 0 1 4";
+      const guide=document.createElementNS(svg.namespaceURI,"path");guide.setAttribute("d",d);
+      try{const length=guide.getTotalLength(),pt=guide.getPointAtLength(length*.55),p2=guide.getPointAtLength(Math.min(length,length*.55+2)),angle=Math.atan2(p2.y-pt.y,p2.x-pt.x)*180/Math.PI;
+        const arrow=document.createElementNS(svg.namespaceURI,"path");arrow.setAttribute("d",arrowD);arrow.setAttribute("class","route-chevron");arrow.setAttribute("transform",`translate(${pt.x} ${pt.y}) rotate(${angle})`);svg.append(arrow);
+      }catch{}
+      if(!reduce){const p=document.createElementNS(svg.namespaceURI,"path");p.setAttribute("d",arrowD);p.setAttribute("class","route-chevron");
+        const anim=document.createElementNS(svg.namespaceURI,"animateMotion");anim.setAttribute("path",d);anim.setAttribute("dur",String(3+i*.3)+"s");anim.setAttribute("repeatCount","indefinite");anim.setAttribute("rotate","auto");p.append(anim);svg.append(p);}
     }
   });return svg;
 }
 function topologyPanel(row,kind){
   if(!row)return make("div",{className:"topo-inspector-empty"},message(t("noTunnels")));
-  const m=topology[kind];
+  const m=topology[kind],tab=m.tab||"details";
+  const detail=(pairs)=>make("dl",{className:"topo-inspector-list"},pairs.map(([label,value])=>make("div",{},make("dt",{},label),make("dd",{},value?.nodeType?value:ltr(value)))));
+  const rx=metricRate(row.throughput?.[0]),tx=metricRate(row.throughput?.[1]);
+  const details=kind==="overview"?detail([[t("endpoint"),row.endpoint],[t("lastProbe"),pingLabel(row)],[t("direction"),t(row.direction)],
+      [t("referenceThroughput"),"↓ "+rx+" · ↑ "+tx],[t("referenceTunnel"),serviceStatus(row.status)],[t("uptime"),Number.isFinite(row.uptime)?uptime(row.uptime):"—"]]):
+    make("div",{},make("div",{className:"roster-rates"},...["rx","tx"].map(key=>{const c=make("canvas",{className:"roster-rate-chart","aria-hidden":"true"});drawMetricSpark(c,key,state.tunnelSeries.get(row.name)||[],key==="rx"?"--chart-rx":"--chart-tx");return make("div",{},make("small",{},t(key)),make("strong",{},key==="rx"?rx:tx),c);})),
+      detail([[t("engine"),joined(" / ",row.engine,row.transport)],[t("endpoint"),row.endpoint],[t("ports"),actualListenPort(row)],[t("lastProbe"),pingLabel(row)],[t("routeInterface"),row.device],[t("uptime"),Number.isFinite(row.uptime)?uptime(row.uptime):"—"]]));
+  const content=kind==="roster"&&tab==="route"?detail([[t("direction"),t(row.direction)],[t("localEndpoint"),row.peer],[t("endpoint"),row.endpoint],[t("routeInterface"),row.device]]):
+    kind==="roster"&&tab==="traffic"?detail([[t("rx"),rx],[t("tx"),tx],[t("trafficToday"),volume(sumTraffic(row.traffic?.today))],[t("trafficMonth"),volume(sumTraffic(row.traffic?.thisMonth))]]):details;
   return make("div",{className:"topo-inspector-card"},
-    make("header",{},art("node","topo-inspect-art"),make("div",{},make("h3",{},ltr(row.name)),serviceStatus(row.status)),
-      kind==="overview"?button(glyph("close"),{"aria-label":t("close"),onclick:()=>{m.closed=true;renderTrafficFlow(state.snapshot.tunnels);}}):null),
-    make("dl",{className:"topo-inspector-list"},
-      [[t("engine"),joined(" / ",row.engine,row.transport)],[t("endpoint"),row.endpoint],[t("lastProbe"),pingLabel(row)],
-       [t("direction"),t(row.direction)],[t("rx"),metricRate(row.throughput?.[0])],[t("tx"),metricRate(row.throughput?.[1])],
-       [t("routeInterface"),row.device],[t("uptime"),Number.isFinite(row.uptime)?uptime(row.uptime):"—"]].map(([label,value])=>make("div",{},make("dt",{},label),make("dd",{},ltr(value))))),
+    make("header",{},art(sceneAsset("node",kind),"topo-inspect-art"),make("div",{},make("h3",{},make("i",{className:"topo-dot "+nodeTone(row)}),ltr(row.name)),make("small",{},joined(" · ",row.engine,row.transport))),
+      kind==="overview"?button(glyph("close"),{"aria-label":t("close"),onclick:()=>{m.closed=true;renderTrafficFlow(state.snapshot.tunnels);}}):serviceStatus(row.status)),
+    kind==="roster"?make("div",{className:"roster-inspector-tabs"},...["details","traffic","route","logs"].map(k=>button(t(k==="traffic"?"rosterTraffic":k==="route"?"rosterRoute":k==="details"?"referenceDetails":k),{"aria-pressed":String(tab===k),onclick:()=>{if(k==="logs"){openTunnel(row.name);switchTunnelTab("logs");}else{m.tab=k;renderRosterTopology(true);}}}))):null,
+    content,
     state.viewer?null:make("div",{className:"topo-inspector-actions"},
-      button([glyph("tunnels"),t("inspect")],{onclick:()=>openTunnel(row.name)},"primary"),
-      managedSpeedCompatible(row)?button(glyph("speed"),{"aria-label":t("speed"),onclick:()=>startTunnelSpeed(row.name)}):null));
+      row.engine==="manual-ip"?null:kind==="roster"?
+        [button([glyph("runningTunnel"),t("start")],{disabled:row.status==="active"?"":null,onclick:e=>changeCardService(row,"start",e.currentTarget)}),
+        button([glyph("stoppedTunnel"),t("stop")],{disabled:row.status!=="active"?"":null,onclick:e=>changeCardService(row,"stop",e.currentTarget)},"danger"),
+        button([glyph("restart"),t("restart")],{disabled:row.status!=="active"?"":null,onclick:e=>changeCardService(row,"restart",e.currentTarget)})]:
+        [button(glyph(row.status==="active"?"stoppedTunnel":"runningTunnel"),{"aria-label":t(row.status==="active"?"stop":"start"),onclick:e=>changeCardService(row,row.status==="active"?"stop":"start",e.currentTarget)}),
+        button(glyph("restart"),{"aria-label":t("restart"),disabled:row.status!=="active"?"":null,onclick:e=>changeCardService(row,"restart",e.currentTarget)})],
+      button("⋯",{"aria-label":t("inspect")+" "+row.name,onclick:()=>openTunnel(row.name)})));
 }
 function selectTopology(name,kind){
-  const m=topology[kind];m.selected=name;m.closed=false;
+  const m=topology[kind];m.selected=name;m.closed=false;m.tab="details";
   if(kind==="overview")renderTrafficFlow(state.snapshot.tunnels,true);else renderRosterTopology(true);
 }
 function topologyScene(items,kind){
   const m=topology[kind],metrics=state.snapshot.metrics;
   const selected=items.find(r=>r.name===m.selected);
   return make("div",{className:"topo-stage "+(kind==="roster"?"topo-roster-stage":"")},
-    art("platform","topo-platform"),topologyLinks(items),
-    make("div",{className:"topo-core"},art("hero","topo-core-art"),
+    art(sceneAsset("platform",kind),"topo-platform"),topologyLinks(items,kind),
+    make("div",{className:"topo-core"},art(sceneAsset("hero",kind),"topo-core-art"),
       make("div",{className:"topo-core-label"},make("strong",{},t("topologyCore")),
         make("small",{},state.status==="live"?t("live"):t(state.status)),make("span",{},t("cpu")+" "+(Number.isFinite(metrics.cpu)?num(metrics.cpu)+"%":"—")+" · "+t("ram")+" "+(Number.isFinite(metrics.ram)?num(metrics.ram)+"%":"—")))),
-    ...items.map((row,i)=>button([art("node","topo-node-art"),
+    kind==="roster"?make("div",{className:"routing-node"},make("strong",{},glyph("balance"),t("rosterRoute")),...items.map(r=>make("small",{},make("i",{className:"topo-dot "+nodeTone(r)}),ltr(r.name)))):null,
+    ...items.map((row,i)=>button([art(sceneAsset("node",kind),"topo-node-art"),
       make("span",{className:"topo-node-label"},make("strong",{},make("i",{className:"topo-dot"}),ltr(row.name)),
         make("small",{},joined(" · ",row.engine,pingLabel(row))),
         make("small",{className:"topo-node-rate"},ltr("↓ "+metricRate(row.throughput?.[0])+" · ↑ "+metricRate(row.throughput?.[1]))))],
@@ -1456,11 +1574,12 @@ function topologyScene(items,kind){
 function renderTrafficFlow(rows,force=false) {
   const root=$("traffic-flow");if(!root||state.page!=="overview")return;
   const m=topology.overview;
-  m.offset=Math.min(m.offset,Math.max(0,Math.floor((rows.length-1)/4)*4));
-  const items=rows.slice(m.offset,m.offset+4);
+  const pageSize=mobileTopology()?3:4;
+  m.offset=Math.min(m.offset,Math.max(0,Math.floor((rows.length-1)/pageSize)*pageSize));
+  const items=rows.slice(m.offset,m.offset+pageSize);
   if(!items.some(r=>r.name===m.selected))m.selected=items[0]?.name||null;
   setText("flow-count",num(rows.filter(r=>r.status==="active").length)+" / "+num(rows.length));
-  $("topology-prev").disabled=m.offset===0;$("topology-next").disabled=m.offset+4>=rows.length;
+  $("topology-prev").disabled=m.offset===0;$("topology-next").disabled=m.offset+pageSize>=rows.length;
   const focus=document.activeElement,focusName=focus?.dataset?.topoNode;
   if(!force&&root.contains(focus)&&!focusName)return;
   root.replaceChildren(make("div",{className:"topo-layout"+(m.closed?" inspector-closed":"")},
@@ -1481,11 +1600,11 @@ function renderRosterTopology(force=false){
   if(!force&&(root.contains(focus)||inspector.contains(focus))&&!focusName)return;
   root.replaceChildren(topologyScene(items,"roster"));
   inspector.replaceChildren(topologyPanel(items.find(r=>r.name===m.selected),"roster"));
-  for(const card of $("tunnels-table").querySelectorAll("[data-tunnel-card]"))card.dataset.topoSelected=String(card.dataset.tunnelCard===m.selected);
+  for(const card of $("tunnels-table").querySelectorAll("[data-tunnel-card],[data-roster-row]"))card.dataset.topoSelected=String((card.dataset.tunnelCard||card.dataset.rosterRow)===m.selected);
   if(focusName)Array.from(root.querySelectorAll("[data-topo-node]")).find(n=>n.dataset.topoNode===focusName)?.focus({preventScroll:true});
 }
-$("topology-prev").addEventListener("click",()=>{topology.overview.offset=Math.max(0,topology.overview.offset-4);renderTrafficFlow(state.snapshot.tunnels,true);});
-$("topology-next").addEventListener("click",()=>{topology.overview.offset+=4;renderTrafficFlow(state.snapshot.tunnels,true);});
+$("topology-prev").addEventListener("click",()=>{topology.overview.offset=Math.max(0,topology.overview.offset-(mobileTopology()?3:4));renderTrafficFlow(state.snapshot.tunnels,true);});
+$("topology-next").addEventListener("click",()=>{topology.overview.offset+=mobileTopology()?3:4;renderTrafficFlow(state.snapshot.tunnels,true);});
 $("topology-command").addEventListener("submit",event=>{event.preventDefault();openJumpSearch();$("jump-query").value=$("topology-query").value;$("topology-query").value="";renderJumpResults();$("jump-query").focus();});
 function engineIcon(engine){
   return ({backhaul:"tunnels",rakhsh:"horse",overal:"layers",ctunnel:"ring"})[engine]||"layers";
@@ -1528,11 +1647,12 @@ function renderTunnelModal() {
   root.replaceChildren(make("article",{className:"card tunnel-expanded"},
     make("header",{className:"tunnel-expanded-head"},make("h2",{},ltr(tunnel.name)),
       make("p",{className:"muted"},ltr(joined(" / ",tunnel.engine,tunnel.transport))),make("div",{className:"inline-actions",id:"tunnel-hero-status"}),
+      make("details",{className:"mobile-detail-menu"},make("summary",{"aria-label":t("options")},"⋯"),make("div",{},managedSpeedCompatible(tunnel)?button(t("speed"),{onclick:()=>startTunnelSpeed(tunnel.name)}):null,tunnel.peer&&tunnel.engine!=="manual-ip"?button(t("runPing"),{onclick:()=>tunnelRequest("ping")}):null,tunnel.engine!=="manual-ip"?button(t("restart"),{onclick:()=>tunnelRequest("restart")}):null,tunnel.engine!=="manual-ip"?button(t("edit"),{onclick:()=>switchTunnelTab("edit")}):null)),
       button(glyph("close"),{className:"button ghost icon-button","aria-label":t("close"),onclick:() => navigate("tunnels")})),
     make("div",{className:"tunnel-route-scene"},
-      make("div",{className:"route-site"},art("node","route-node-art"),make("strong",{},t("localEndpoint")),ltr(tunnel.peer)),
+      make("div",{className:"route-site"},art(sceneAsset("node","overview"),"route-node-art"),make("strong",{},t("localEndpoint")),ltr(tunnel.peer)),
       make("div",{className:"route-connection "+nodeTone(tunnel)},make("span",{id:"route-status"},serviceStatus(tunnel.status)),make("i",{"aria-hidden":"true"})),
-      make("div",{className:"route-site"},art("node","route-node-art"),make("strong",{},t("remoteSite")),ltr(tunnel.endpoint))),
+      make("div",{className:"route-site"},art(sceneAsset("node","overview"),"route-node-art"),make("strong",{},t("remoteSite")),ltr(tunnel.endpoint))),
     make("div",{className:"tunnel-expanded-tools"},
       managedSpeedCompatible(tunnel) ? button([glyph("speed"),t("speed")],{onclick:() => startTunnelSpeed(tunnel.name)}) : null,
       tunnel.peer && tunnel.engine !== "manual-ip" ? button([glyph("watchdog"),t("runPing")],{onclick:() => tunnelRequest("ping")}) : null,
@@ -1543,7 +1663,8 @@ function renderTunnelModal() {
         const active = current.status === "active";
         if (!active || window.confirm(t("confirmStop"))) tunnelRequest(active ? "stop" : "start");
       }}) : null,
-      null),
+      tunnel.engine!=="manual-ip"?button([glyph("stoppedTunnel"),t("stop")],{id:"tunnel-mobile-stop",className:"button danger mobile-detail-action",onclick:()=>{if(window.confirm(t("confirmStop")))tunnelRequest("stop");}}):null,
+      tunnel.engine!=="manual-ip"?button([glyph("runningTunnel"),t("start")],{id:"tunnel-mobile-start",className:"button ghost mobile-detail-action",onclick:()=>tunnelRequest("start")}):null),
     make("div",{className:"detail-throughput-grid"},
       ...[["rx","tunnel-chart"],["tx","tunnel-upload-chart"]].map(([key,id])=>make("section",{className:"card detail-throughput"},
         make("header",{},make("h3",{},glyph(key==="rx"?"download":"upload"),t(key)),make("strong",{id:"detail-"+key,dir:"ltr"},"—")),
@@ -1561,6 +1682,7 @@ function refreshTunnelHeader() {
   const tunnel = state.snapshot.tunnels.find(item => item.name === state.tunnel?.name);
   if (!tunnel) return;
   $("tunnel-hero-status")?.replaceChildren(serviceStatus(tunnel.status),tag(t(tunnel.direction)),tag(t(tunnel.role)));
+  const start=$("tunnel-mobile-start"),stop=$("tunnel-mobile-stop");if(start)start.disabled=tunnel.status==="active"||!!state.tunnel?.busy;if(stop)stop.disabled=tunnel.status!=="active"||!!state.tunnel?.busy;
   const toggle = $("tunnel-toggle-service");
   if (toggle) {
     const running = tunnel.status === "active";
@@ -4239,7 +4361,7 @@ $("audit-refresh").addEventListener("click",loadAudit);
 const paths4={
   restart:"M4 11a8 8 0 1 1 2 7M4 4v7h7",power:"M12 2v10M6 5a9 9 0 1 0 12 0",
   check:"M4 12l5 5L20 6",reverse:"M21 12H3l7-7M3 12l7 7",direct:"M3 12h18l-7-7M21 12l-7 7",
- overview:"M3 10l9-7 9 7v11h-6v-8H9v8H3z",
+ topology:"M12 2a3 3 0 1 1 0 6 3 3 0 0 1 0-6M5 16a3 3 0 1 1 0 6 3 3 0 0 1 0-6M19 16a3 3 0 1 1 0 6 3 3 0 0 1 0-6M11 8l-5 8M13 8l5 8",gear:"M10 2h4l1 3 3 1 3-1 2 4-2 2v3l2 2-2 4-3-1-3 1-1 3h-4l-1-3-3-1-3 1-2-4 2-2v-3L1 9l2-4 3 1 3-1zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8",overview:"M3 10l9-7 9 7v11h-6v-8H9v8H3z",
  tunnels:"M3 8h18l-5-5M21 16H3l5 5",layers:"M12 2 2 7l10 5 10-5zM2 12l10 5 10-5M2 17l10 5 10-5",horse:"M5 21c-3-7 0-13 6-15l1-4 7 5 2 6-5 2-4-4M7 21h11",ring:"M20 6a9 9 0 1 0 0 12M18 9a5 5 0 1 0 0 6",menu:"M3 6h18M3 12h18M3 18h18",back:"M20 12H4m7-7-7 7 7 7",more:"M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z",download:"M12 3v18m-6-6 6 6 6-6",upload:"M12 21V3m-6 6 6-6 6 6",statistics:"M3 3v18h18M6 15l4-6 4 3 6-8",
  bench:"M4 20V9h4v11zM10 20V4h4v16zM16 20v-7h4v7z",speed:"M13 2 3 14h8l-1 8 11-13h-9z",
  balance:"M3 12h4c6 0 4-7 10-7h4m-3-3 3 3-3 3M7 12c6 0 4 7 10 7h4m-3-3 3 3-3 3",
@@ -4266,7 +4388,7 @@ function glyph(key){
   }else{p.setAttribute("d",paths4[key]||paths4[alias[key]]||paths4.cores);svg.append(p);}return svg;
 }
 function paintIcons(){
-  for(const n of document.querySelectorAll(".nav-item[data-page]"))n.prepend(glyph(n.dataset.page));
+  for(const n of document.querySelectorAll(".nav-item[data-page]")){const key=n.dataset.page==="tunnels"?"topology":n.dataset.page==="settings"?"gear":n.dataset.page==="overview"&&n.closest?.(".v7-nav")?"layers":n.dataset.page;n.prepend(glyph(key));}
   for(const group of document.querySelectorAll(".nav-group")){const summary=group.querySelector("summary");if(!summary.querySelector("svg"))summary.prepend(glyph(group.dataset.group==="tests"?"watchdog":"tools"));}
   for(const n of document.querySelectorAll(".brand-mark,.login-glyph"))n.replaceChildren(glyph("mark"));
   for(const [selector,key] of [[".settings-heading .node-icon","settings"],[".fleet .node-icon","tunnels"],["#mobile-nav-toggle>span:last-child","menu"]]){
@@ -4512,3 +4634,5 @@ initDisplay();
 try{applyOrder(JSON.parse(localStorage.getItem("kerov-layout-3")),false);}catch{}
 updateLanguage();
 api("/api/session").then(showPanel).catch(showLogin);
+
+if(typeof matchMedia==="function")matchMedia("(max-width:850px)").addEventListener?.("change",()=>{if(state.page==="tunnels")renderTunnels(true);if(state.page==="overview"){topology.overview.closed=mobileTopology();topology.overview.offset=0;renderOverview();}});
