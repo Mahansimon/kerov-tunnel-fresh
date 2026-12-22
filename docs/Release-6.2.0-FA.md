@@ -1,0 +1,53 @@
+# راهنمای Kerov Tunnel v6.2.0
+
+[نصب و ساخت بسته](../README.md) · [همهٔ انتشارها](https://github.com/Mahansimon/kerov-tunnel-fresh/releases)
+
+## نصب و انتخاب بسته
+
+روی سرور مقصد ابتدا این دو دستور را اجرا کنید:
+
+```bash
+. /etc/os-release; echo "$ID $VERSION_ID"
+dpkg --print-architecture
+```
+
+فایل Offline مختص Ubuntu 22.04، 24.04 یا 26.04 و AMD64 را انتخاب کنید. تنها همان ZIP لازم است. هش بیرونی فایل را با مقدار معتبر همان انتشار مقایسه کنید. اگر از سرور متصل بسته می‌سازید، هش خروجی سازنده را یادداشت کنید.
+
+## ساخت روی سرور متصل
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Mahansimon/kerov-tunnel-fresh/main/setup-kerov.sh | sudo bash -s -- --offline --target-os 24.04 --target-arch amd64
+```
+
+نسخهٔ اوبونتوی مقصد را در دستور جایگزین کنید. بستهٔ ساخته‌شده را به پوشه‌ای تازه روی سرور مقصد منتقل کنید.
+
+## نصب بسته دستی
+
+```bash
+sha256sum kerov-tunnel-full-offline.zip
+```
+
+مقدار را با خروجی سازنده مقایسه کنید. فقط اگر یکسان بود:
+
+```bash
+(
+  set -euo pipefail
+  dir=$(mktemp -d)
+  if command -v unzip >/dev/null 2>&1; then
+    unzip -q kerov-tunnel-full-offline.zip -d "$dir"
+  else
+    python3 -m zipfile -e kerov-tunnel-full-offline.zip "$dir"
+  fi
+  cd "$dir/kerov-tunnel"
+  sudo bash kerov-install.sh --check-offline
+  sudo bash kerov-install.sh --offline
+)
+```
+
+هیچ بستهٔ آنلاین یا فایل سورس دیگری برای نصب Kerov از این ZIP لازم نیست. نصب آفلاین به معنی برقراری اتصال اینترنتی به سرویس بیرونی نیست: ثبت نام اولیه Tailscale، سرورهای مقصد و سرویس‌های خارجی همچنان به شبکهٔ متناسب با خود نیاز دارند.
+
+## مدیریت نسخه
+
+پیش از به‌روزرسانی، بکاپ رمزدار بگیرید و آن را در محل امنی جدا از سرور نگه دارید. پس از نصب با `sudo kerov` نسخه و وضعیت سرویس‌ها را بررسی کنید. به‌روزرسانی‌ها را در پنجرهٔ نگهداری انجام دهید و هر دو سمت ارتباط را هماهنگ کنید.
+
+[راهنمای امکانات](Operator-guide.md) · [تاریخچهٔ تغییرات](../CHANGELOG.md)
