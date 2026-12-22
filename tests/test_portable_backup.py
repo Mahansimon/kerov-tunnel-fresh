@@ -213,3 +213,39 @@ def test_portable_contents_exclude_host_panel_credentials(tmp_path, monkeypatch,
         assert "etc/kerov/watchdog.json" in names
         assert "etc/systemd/system/kerovdirect-opera-eu.service" in names
         assert not any(n.startswith("etc/kerov/web") or n.endswith("kerov-web.service") for n in names)
+
+
+def test_doctor_budget_in_portable_direct_backup(tmp_path, monkeypatch, direct_source):
+    _,_,unit = d.paths("tor-nl")
+    folder = unit.with_name(unit.name+".d")
+    folder.mkdir()
+    conf = folder/"90-kerov-doctor-resources.conf"
+    good = b"# Kerov Doctor resource budget (managed)\n[Service]\nCPUAccounting=yes\nMemoryAccounting=yes\nCPUQuota=50%\nMemoryMax=128M\n"
+    conf.write_bytes(good)
+    path = tmp_path/"backup.tar.gz"
+    with k.backup_output(path) as archive:
+        k.backup_direct_configs(archive)
+    fresh = tmp_path/"fresh"
+    fresh.mkdir()
+    with kb.open_archive(path) as archive:
+        k.restore_backup_files(archive,root=fresh)
+    actual = fresh/"etc/systemd/system"/folder.name/conf.name
+    assert actual.read_bytes() == good
+    assert actual.stat().st_mode & 0o777 == 0o644
+    assert actual.parent.stat().st_mode & 0o777 == 0o755
+    conf.write_bytes(good+b"ExecStart=/bin/false\n")
+    with pytest.raises(ValueError,match="Invalid Kerov Doctor"), k.backup_output(tmp_path/"bad.tar.gz") as archive:
+        k.backup_direct_configs(archive)
+    assert not (tmp_path/"bad.tar.gz").exists()
+
+
+def test_doctor_budget_without_service_rejected(tmp_path):
+    stream = io.BytesIO()
+    with tarfile.open(fileobj=stream,mode="w:gz") as archive:
+        member(archive,"etc/kerov/one",b"ok")
+        member(archive,"etc/systemd/system/kerov-bn-test.service.d/90-kerov-doctor-resources.conf",
+               b"# Kerov Doctor resource budget (managed)\n[Service]\nCPUAccounting=yes\nMemoryAccounting=yes\nCPUQuota=50%\n")
+    stream.seek(0)
+    with tarfile.open(fileobj=stream,mode="r:gz") as archive, pytest.raises(ValueError,match="matching archived service"):
+        k.restore_backup_files(archive,root=tmp_path)
+    assert not list(tmp_path.iterdir())

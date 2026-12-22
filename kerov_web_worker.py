@@ -265,6 +265,7 @@ def backup():
         for unit in kerov.SYSTEMD_DIR.glob("kerov-*.service"):
             if unit.name != "kerov-web.service" and unit.is_file() and not unit.is_symlink():
                 archive.add(unit, arcname=f"etc/systemd/system/{unit.name}")
+                kerov.backup_resource_budget(archive, unit)
         kerov.backup_engine_configs(archive, kerov.list_tunnels())
         kerov.backup_direct_configs(archive)
     path.chmod(0o600)

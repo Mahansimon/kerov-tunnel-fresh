@@ -6316,6 +6316,36 @@ def _direct_service_state(unit):
             "enabled": enabled_state in ("enabled", "enabled-runtime")}
 
 
+_RESOURCE_BUDGET_FILE = "90-kerov-doctor-resources.conf"
+_RESOURCE_BUDGET_PATH = re.compile(
+    r"etc/systemd/system/((?:kerov-(?:bn|bh|dc|pq|l2|ct|udp|icmp|rakhsh|overal|tailscale|leech|qs)-[A-Za-z0-9_-]{1,32}"
+    r"|kerovdirect-(?:psiphon|tor|opera)-[a-z]{2})\.service)\.d/90-kerov-doctor-resources\.conf")
+
+
+def _validate_backup_resource_budget(data):
+    """Only restore the exact Doctor-generated limits, never arbitrary systemd directives."""
+    match = re.fullmatch(
+        rb"# Kerov Doctor resource budget \(managed\)\n\[Service\]\nCPUAccounting=yes\nMemoryAccounting=yes\n"
+        rb"(?:CPUQuota=([1-9][0-9]{0,9})%\n)?(?:MemoryMax=([1-9][0-9]{0,9})M\n)?", data)
+    if (not match or not any(match.groups())
+            or match[1] is not None and int(match[1]) > 1_000_000
+            or match[2] is not None and not 64 <= int(match[2]) <= 1_000_000_000):
+        raise ValueError("Invalid Kerov Doctor resource budget in backup.")
+
+
+def backup_resource_budget(archive, unit):
+    folder = unit.with_name(unit.name + ".d")
+    budget = folder / _RESOURCE_BUDGET_FILE
+    if budget.exists() or budget.is_symlink():
+        if folder.is_symlink() or budget.is_symlink() or not budget.is_file():
+            raise ValueError("Unsafe Kerov Doctor resource budget path.")
+        name = f"etc/systemd/system/{unit.name}.d/{_RESOURCE_BUDGET_FILE}"
+        if not _RESOURCE_BUDGET_PATH.fullmatch(name):
+            raise ValueError("Unexpected Kerov Doctor resource budget service.")
+        _validate_backup_resource_budget(budget.read_bytes())
+        archive.add(budget, arcname=name)
+
+
 def backup_direct_configs(archive):
     """Include Direct's independent configuration and systemd state (not large runtime binaries)."""
     import io
@@ -6337,6 +6367,7 @@ def backup_direct_configs(archive):
             archive.add(record, arcname=f"etc/kerov-direct/{key}.json")
             archive.add(config, arcname=f"etc/kerov-direct/{key}.conf")
             archive.add(unit, arcname=f"etc/systemd/system/{unit.name}")
+            backup_resource_budget(archive, unit)
             states[key] = _direct_service_state(unit.name)
         payload = json.dumps(states, sort_keys=True).encode()
         info = tarfile.TarInfo("kerov-backup/direct-state.json")
@@ -6380,6 +6411,7 @@ def _backup_plan(archive, root, panel):
     import kerov_direct as direct
     files, seen = [], set()
     states = None
+    budget_units = set()
     direct_keys = {direct.key_for(engine, country) for engine, countries in direct.LOCATIONS.items() for country in countries}
     direct_files = {"etc/kerov-direct/profiles.json"}
     for key in direct_keys:
@@ -6394,6 +6426,7 @@ def _backup_plan(archive, root, panel):
         valid = (
             member.isdir() and member.name in ("etc/kerov", "etc/kerov-direct")
             or member.name in direct_files
+            or _RESOURCE_BUDGET_PATH.fullmatch(member.name)
             or member.name == "kerov-backup/direct-state.json"
             or re.fullmatch(
                 r"etc/(?:kerov/[A-Za-z0-9_./-]+|systemd/system/kerov-[A-Za-z0-9_@.-]+\.service"
@@ -6424,6 +6457,12 @@ def _backup_plan(archive, root, panel):
             data = source.read()
         if len(data) != member.size:
             raise ValueError("Incomplete backup member.")
+        budget = _RESOURCE_BUDGET_PATH.fullmatch(member.name)
+        if budget:
+            _validate_backup_resource_budget(data)
+            budget_units.add(root / "etc/systemd/system" / budget[1])
+            if budget[1] == "kerov-web.service":
+                raise ValueError("Unexpected panel resource budget.")
         if member.name == "kerov-backup/direct-state.json":
             states = json.loads(data)
             if not isinstance(states, dict) or set(states) - direct_keys or any(
@@ -6438,11 +6477,13 @@ def _backup_plan(archive, root, panel):
             if "service" in meta and not re.fullmatch(r"(?:kerov-|ctunnel(?:-engine)?@)[A-Za-z0-9_@.-]+",str(meta["service"])):
                 raise ValueError("Unexpected tunnel service.")
         # Direct uses DynamicUser and reads world-readable (non-secret) profiles / configs.
-        mode = 0o644 if destination.suffix == ".service" or member.name in direct_files else 0o700 if member.mode & 0o100 else 0o600
+        mode = 0o644 if destination.suffix == ".service" or member.name in direct_files or budget else 0o700 if member.mode & 0o100 else 0o600
         files.append((destination,data,mode))
     if not files:
         raise ValueError("No configuration files in backup.")
     names = {dest for dest,_,_ in files}
+    if budget_units - names:
+        raise ValueError("Resource budget does not have a matching archived service.")
     if any(ancestor in names for dest in names for ancestor in dest.parents):
         raise ValueError("Conflicting file and directory names.")
     direct_data = {dest.relative_to(root).as_posix(): data for dest,data,_ in files
@@ -6485,7 +6526,8 @@ def restore_backup_files(archive, *, root=Path("/"), panel=False, reload_units=F
             raise ValueError("Unexpected data after archive.")
     if review or inspect_only:
         summary=dict(files=len(files),replaced=sum(dest.exists() for dest,_,_ in files),
-                     bytes=sum(len(data) for _,data,_ in files),units=sum(dest.suffix==".service" for dest,_,_ in files))
+                     bytes=sum(len(data) for _,data,_ in files),units=sum(dest.suffix==".service" for dest,_,_ in files),
+                     budgets=sum(dest.name == _RESOURCE_BUDGET_FILE for dest,_,_ in files))
         if inspect_only:
             return summary
         if not review(summary):
@@ -6511,7 +6553,9 @@ def restore_backup_files(archive, *, root=Path("/"), panel=False, reload_units=F
                         break
                     missing.append(parent)
                 for parent in reversed(missing):
-                    parent.mkdir(mode=0o755 if parent == root / "etc/kerov-direct" else 0o700)
+                    public_directory = (parent == root / "etc/kerov-direct"
+                                        or parent.parent == root / "etc/systemd/system" and parent.name.endswith(".service.d"))
+                    parent.mkdir(mode=0o755 if public_directory else 0o700)
                     created.append(parent)
                 original = None
                 if destination.exists():
@@ -6570,8 +6614,11 @@ def restart_restored(service):
 
 
 def restore_message(summary):
-    return ("Restore {files} files ({bytes} bytes), replacing {replaced} existing files "
+    text = ("Restore {files} files ({bytes} bytes), replacing {replaced} existing files "
             "and applying {units} service units?").format(**summary)
+    if summary.get("budgets"):
+        text += " Review the restored CPU/RAM limits against this host's resources."
+    return text
 
 
 def backup_portable_contents(archive):
@@ -6587,6 +6634,7 @@ def backup_portable_contents(archive):
     for svc in SYSTEMD_DIR.glob("kerov-*.service"):
         if svc.name != "kerov-web.service" and svc.is_file() and not svc.is_symlink():
             archive.add(svc, arcname=f"etc/systemd/system/{svc.name}")
+            backup_resource_budget(archive, svc)
     backup_engine_configs(archive, list_tunnels())
     backup_direct_configs(archive)
 
