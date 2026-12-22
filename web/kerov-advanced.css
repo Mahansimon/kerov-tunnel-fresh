@@ -321,3 +321,8 @@
  #panel .adv-machine img{max-height:300px;transform:none}
  #panel .adv-doctor-module::before{width:13%;inset-inline-start:-13%}
 }
+
+/* The routing table's intrinsic width must never widen its parent form grid.
+   Keep the table horizontally scrollable inside the available card width. */
+#panel #balance .adv-balance-control{grid-template-columns:minmax(0,1fr)}
+#panel #balance :is(#balance-status,.adv-balance-scene,.adv-route-table){min-inline-size:0;max-inline-size:100%}

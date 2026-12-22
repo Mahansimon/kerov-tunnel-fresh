@@ -84,6 +84,26 @@ async function serve(route){
     for(const screen of pages){
       await p.evaluate(screen=>navigate(screen),screen);
       await scan(screen);
+      if(screen==="balance"){
+        await p.waitForFunction(()=>!!document.querySelector("#balance .adv-route-table .table-scroll"));
+        const routeTable=await p.evaluate(()=>{
+          const table=document.querySelector("#balance .adv-route-table .table-scroll");
+          const before=document.documentElement.scrollWidth;
+          const needsScroll=table.scrollWidth>table.clientWidth+1;
+          table.scrollLeft=document.documentElement.dir==="rtl"?-table.scrollWidth:table.scrollWidth;
+          const scrolled=Math.abs(table.scrollLeft)>0;
+          table.scrollLeft=0;
+          return {needsScroll,scrolled,before,after:document.documentElement.scrollWidth};
+        });
+        if((routeTable.needsScroll&&!routeTable.scrolled)||routeTable.before!==routeTable.after)findings.push([width,lang,theme,"balance-table-scroll",routeTable]);
+        for(const id of ["balance-running-actions","balance-rebind","balance-logs"]){
+          const details=id==="balance-logs"?p.locator("#balance .balance-logs"):p.locator("#"+id);
+          const summary=details.locator("summary");
+          if(await summary.isVisible()){
+            await summary.click();await scan("balance-open-"+id);await summary.click();
+          }
+        }
+      }
       if(screen==="tunnels"&&process.env.KEROV_SCREENSHOT_DIR)await p.screenshot({path:path.join(process.env.KEROV_SCREENSHOT_DIR,"Kerov-Tunnels-"+width+"-"+lang+"-"+theme+".png"),fullPage:true});
       if(screen==="overview"){
         const node=p.locator("#traffic-flow [data-topo-node]").first();
