@@ -52,6 +52,12 @@ jobs:
           python -m pytest -q
           bash kerov-install.sh --check-offline
           git diff --exit-code
+      - name: Test all panel views in narrow and desktop Chromium
+        run: |
+          set -euo pipefail
+          npm install --prefix "$RUNNER_TEMP/kerov-browser" --no-audit --no-fund playwright@1.62.1
+          "$RUNNER_TEMP/kerov-browser/node_modules/.bin/playwright" install --with-deps chromium
+          NODE_PATH="$RUNNER_TEMP/kerov-browser/node_modules" node tests/mobile-ui.cjs
 
   offline:
     needs: prepare
@@ -259,6 +265,8 @@ jobs:
           If a compatible incremental update is present, it is strictly for the base version named in its filename. Otherwise use the full offline ZIP. The checksum asset is optional on the target but provides trusted outer file hashes.
 
           Corresponding source for C-Tunnel, Psiphon, Rakhsh and Shabdiz is available without additional charge in [Kerov-Component-Sources.zip](https://github.com/$GITHUB_REPOSITORY/releases/download/$VERSION/Kerov-Component-Sources.zip), beside the runtime ZIPs in this same release. It is not required for installation. License notices remain in the binary distributions.
+
+          See the [version changelog](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/CHANGELOG.md) for user-facing changes.
 
           Revision: $GITHUB_SHA
           EOF

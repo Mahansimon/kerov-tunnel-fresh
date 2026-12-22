@@ -1,5 +1,12 @@
 # Kerov Tunnel changelog
 
+## v6.3.0
+
+- Rebuilt the CLI control center and live benchmark using a consistent turquoise and violet visual system, with real measurement progress and responsive terminal rendering.
+- Redesigned the web overview, tunnel health, resource indicators and navigation for desktop and mobile, preserving existing management and root access.
+- Fixed narrow-screen layout issues across the panel, including details, dialogs, diagnostics and data tables; unavailable measurements and labels display as unavailable rather than literal null or undefined.
+- Continued support for complete, single-file offline installs for Ubuntu AMD64 and an optional exact-base incremental update. Runtime tunnel cores and default service/network settings are unchanged.
+
 ## v6.2.0
 
 - Redesigned the CLI and live benchmark with shared terminal UI primitives, responsive layouts, accurate measurement states, and a consistent palette. Web dashboard redesigned with local resource metrics, charts and service-state visuals; existing menus remain available.

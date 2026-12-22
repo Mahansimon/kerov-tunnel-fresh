@@ -1,12 +1,12 @@
 # Kerov operator guide
 
-[Install, download or update](../README.md) · [راهنمای فارسی](Release-6.1.0-FA.md)
+[Install, download or update](../README.md) · [راهنمای فارسی](Release-6.3.0-FA.md)
 
 ## Install and update
 
 Use the [online install and offline build commands](../README.md) on an internet-connected Ubuntu AMD64 host. Both use the main branch. For another target release, append `--target-os 24.04 --target-arch amd64` to the build command, substituting the destination version.
 
-For a release download, transfer the matching Offline ZIP and its SHA256SUMS file to the target, then run the offline block in the README. For your own build, compare `sha256sum kerov-tunnel-full-offline.zip` with the builder output. Extract into a fresh directory using unzip, enter `kerov-tunnel`, run `sudo bash kerov-install.sh --check-offline` and only on success run `sudo bash kerov-install.sh --offline`.
+For a release download, compare the matching Offline ZIP against the release's SHA256SUMS, transfer only the ZIP to the target, then run the offline block in the README. For your own build, compare `sha256sum kerov-tunnel-full-offline.zip` with the builder output. Extract into a fresh directory using unzip, enter `kerov-tunnel`, run `sudo bash kerov-install.sh --check-offline` and only on success run `sudo bash kerov-install.sh --offline`.
 
 Back up configuration before updating. Use menu 10 for online updates or repeat offline installation with the new bundle. Keep both ends on the same release. The containers test installation without networking, not connectivity between hosts.
 
@@ -52,8 +52,8 @@ PYTHONPATH set to the project directory to check the native configs and local TC
 
 ## Web panel appearance
 
-The panel uses a charcoal and orange interface inspired by the Kerov.
-Vazirmatn and Unbounded are bundled for offline use. The top bar switches the
+The panel uses the dark navy, turquoise and violet Kerov visual style with a responsive mobile navigation and live traffic, service health and route overview. Missing measurements are displayed as unavailable rather than zero.
+Local fonts are bundled for offline use. The top bar switches the
 language, light or dark theme, and live monitoring. The overview shows measured
 interface traffic for the paths displayed. The Statistics page offers live data, persisted minute averages over 24 hours
 and UTC reports for 7, 30 or 365 days. Daily means use recorded samples only.
