@@ -645,32 +645,18 @@ def render_header(*, main_menu=False):
     status=Text(f"{active}/{len(tunnels)} active",style=OK_C if active else MUTED)
     if other:status.append(f"  |  {other} unknown",style=WARN_C)
     if stopped:status.append(f"  |  {stopped} stopped",style=MUTED)
-    cpu=psutil.cpu_percent();memory=psutil.virtual_memory()
-    try:disk=psutil.disk_usage("/").percent
-    except (OSError,psutil.Error):disk=None
-    rx,tx=_sample_net_mbps()
-    bbr=run_cmd(["sysctl","-n","net.ipv4.tcp_congestion_control"]).stdout.strip()
-    wd_active=run_cmd(["systemctl","is-active","kerov-watchdog"]).stdout.strip()=="active"
-    installed_cores=sum(1 for k in ("brokennode","dagger","backhaul","paqet","udp2raw","ipsec")
-                        if os.access(core_executable(k),os.X_OK) and (k!="udp2raw" or os.access(BINS["wg"],os.X_OK)))
-    installed_cores+=int(os.access(BINS["icmp"],os.X_OK))+int(_ctunnel_ready())+int(shutil.which("tailscale") is not None)
-    installed_cores+=int(os.access(BINS["rakhsh"],os.X_OK))
-    from kerov_overal import problem as overal_problem
-    installed_cores+=int(not overal_problem())
-    metadata=Text(f"{installed_cores}/11 cores  {ui.glyph(console,'·','-')}  ",style=MUTED)
-    metadata.append("Watchdog "+("ON" if wd_active else "OFF"),style=OK_C if wd_active else MUTED)
-    metadata.append(f"  {ui.glyph(console,'·','-')}  BBR "+("ON" if bbr=="bbr" else "OFF"),style=OK_C if bbr=="bbr" else MUTED)
-    metadata.append(f"  {ui.glyph(console,'·','-')}  {get_public_ip()}  {ui.glyph(console,'·','-')}  "+get_os_name().replace(" LTS",""),style=MUTED)
-    view=ui.dashboard_header(console,KEROV_VERSION,status,uptime=_uptime_label(),cpu=cpu,memory=memory.percent,disk=disk,
-                             tunnels=len(tunnels),rx=rx,tx=tx,metadata=metadata,accent=ACCENT,divider=DIVIDER,
-                             cream=CREAM,muted=MUTED,ok=OK_C,bad=BAD_C,warn=WARN_C,down=DOWN_C,up=UP_C,
-                             compact=not main_menu or w<52 or _compact())
-    if not main_menu:
-        view=Text.assemble((ui.glyph(console,"●","*")+" ",OK_C),(f"KEROV Linux {KEROV_VERSION}  |  ",CREAM),status)
     if main_menu:
-        _main_header_cache=view
-        _main_system_line=ui.system_line(console,cpu=cpu,memory=memory.percent,disk=disk,uptime=_uptime_label(),
+        cpu=psutil.cpu_percent();memory=psutil.virtual_memory()
+        try:disk=psutil.disk_usage("/").percent
+        except (OSError,psutil.Error):disk=None
+        uptime=_uptime_label()
+        _main_header_cache=lambda:ui.brand_banner(console,KEROV_VERSION,status,accent=ACCENT,cream=CREAM,
+                                                   muted=MUTED,compact=os.environ.get("KEROV_COMPACT")=="1",ok=OK_C)
+        view=_main_header_cache()
+        _main_system_line=ui.system_line(console,cpu=cpu,memory=memory.percent,disk=disk,uptime=uptime,
                                          free_gb=memory.available/1e9,cream=CREAM,muted=MUTED,accent=ACCENT)
+    else:
+        view=Text.assemble((ui.glyph(console,"●","*")+" ",OK_C),(f"KEROV Linux {KEROV_VERSION}  |  ",CREAM),status)
     console.print(view)
     return tunnels
 
@@ -1408,13 +1394,7 @@ wg-quick down {wg_if} 2>/dev/null || true
 
 def _select_transport(label, options, default):
     numbered = {str(index): option for index, option in enumerate(options, 1)}
-    console.print(_cli_rule(_section_title(label.upper()), style=DIVIDER, align="left"))
-    table = _cli_table(box=box.SIMPLE_HEAD, border_style=DIVIDER, header_style=f"bold {CREAM}")
-    table.add_column("#", style=f"bold {ACCENT}", width=4, justify="right")
-    table.add_column("Option", style="bold white")
-    for number, option in numbered.items():
-        table.add_row(number, option)
-    console.print(table)
+    _print_cli_options(label.upper(),[(number,option,"") for number,option in numbered.items()])
     number = str(options.index(default) + 1)
     _option_help.clear()
     _option_help.update({n:(n,item,label) for n,item in numbered.items()})
@@ -2325,14 +2305,7 @@ BROKENNODE_TRANSPORTS = [
 
 def wizard_brokennode(name: str, iran_ip: str, *, transport=None) -> dict:
     transports = BROKENNODE_TRANSPORTS
-    console.print(_cli_rule(_section_title("BROKENNODE / TRANSPORT"), style=DIVIDER, align="left"))
-    tbl = _cli_table(box=box.SIMPLE_HEAD, border_style=DIVIDER, header_style=f"bold {CREAM}")
-    tbl.add_column("#", style=f"bold {ACCENT}", width=4)
-    tbl.add_column("Transport", style="bold white", width=12)
-    tbl.add_column("Features", style="dim")
-    for idx, (t, desc) in enumerate(transports, 1):
-        tbl.add_row(str(idx), t, desc)
-    console.print(tbl)
+    _print_cli_options("BROKENNODE / TRANSPORT",[(str(idx),t,desc) for idx,(t,desc) in enumerate(transports,1)])
 
     if transport is None:
         t_idx = IntPrompt.ask("Select Transport [1-12]", default=4)
@@ -2410,14 +2383,7 @@ DAGGER_TRANSPORTS = [
 
 def wizard_dagger(name: str, iran_ip: str, *, transport=None) -> dict:
     transports = DAGGER_TRANSPORTS
-    console.print(_cli_rule(_section_title("DAGGERCONNECT / TRANSPORT"), style=DIVIDER, align="left"))
-    tbl = _cli_table(box=box.SIMPLE_HEAD, border_style=DIVIDER, header_style=f"bold {CREAM}")
-    tbl.add_column("#", style=f"bold {ACCENT}", width=4)
-    tbl.add_column("Transport", style="bold white", width=16)
-    tbl.add_column("Features", style="dim")
-    for idx, (t, desc) in enumerate(transports, 1):
-        tbl.add_row(str(idx), t, desc)
-    console.print(tbl)
+    _print_cli_options("DAGGERCONNECT / TRANSPORT",[(str(idx),t,desc) for idx,(t,desc) in enumerate(transports,1)])
 
     if transport is None:
         t_idx = IntPrompt.ask("Select Transport [1-13]", default=6)
@@ -2491,14 +2457,7 @@ BACKHAUL_TRANSPORTS = [
 
 def wizard_backhaul(name: str, iran_ip: str, *, transport=None) -> dict:
     transports = BACKHAUL_TRANSPORTS
-    console.print(_cli_rule(_section_title("BACKHAUL PREMIUM / TRANSPORT"), style=DIVIDER, align="left"))
-    tbl = _cli_table(box=box.SIMPLE_HEAD, border_style=DIVIDER, header_style=f"bold {CREAM}")
-    tbl.add_column("#", style=f"bold {ACCENT}", width=4)
-    tbl.add_column("Transport", style="bold white", width=12)
-    tbl.add_column("Features", style="dim")
-    for idx, (t, desc) in enumerate(transports, 1):
-        tbl.add_row(str(idx), t, desc)
-    console.print(tbl)
+    _print_cli_options("BACKHAUL PREMIUM / TRANSPORT",[(str(idx),t,desc) for idx,(t,desc) in enumerate(transports,1)])
 
     if transport is None:
         t_idx = IntPrompt.ask("Select Transport [1-10]", default=2)
@@ -2686,28 +2645,13 @@ def manage_tunnels_menu(query=""):
             console.print(Text(f"Filter: {query}", style=MUTED))
             tunnels = [t for t in tunnels if any(query in str(t.get(field, "")).casefold()
                        for field in ("name", "engine", "transport", "status", "direction", "role"))]
-        size=max(4,min(25,(console.height-12)//(3 if _compact() or console.width<88 else 1)))
+        size=max(2,min(25,(console.height-10)//5))
         page=min(page,max(0,(len(tunnels)-1)//size))
         start=page*size
         visible=tunnels[start:start+size]
-        tbl = _cli_table(title=_section_title("MANAGED TUNNELS"), box=box.SIMPLE_HEAD, border_style=DIVIDER, header_style=f"bold {CREAM}", expand=True)
-        tbl.add_column("#", style="bold cyan", width=4)
-        tbl.add_column("Name", style="bold white")
-        tbl.add_column("Engine", style="magenta")
-        tbl.add_column("Direction / Role", style="yellow")
-        tbl.add_column("Transport", style="cyan")
-        tbl.add_column("Status", style="bold")
-        for idx, t in enumerate(visible, start+1):
-            label = _instance_status(t["engine"], t["status"])
-            st_str = f"[bold green]● {label}[/]" if t["status"] == "active" else f"[bold red]○ {label}[/]"
-            engine = "Retired Private IP" if t["engine"] == RETIRED_PRIVATE_IP_ENGINE else t["engine"]
-            tbl.add_row(str(idx), Text(t["name"]), Text(engine), Text(f"{t['direction']} ({t['role']})"),
-                        Text(t["transport"]), st_str)
-        if console.width < 88 or _compact():
-            for number,tunnel in enumerate(visible,start+1):
-                _small_tunnel(tunnel,number,True)
-        else:
-            console.print(tbl)
+        console.print(ui.heading(console,Text("MANAGED TUNNELS",style=f"bold {CREAM}"),accent=ACCENT))
+        for number,tunnel in enumerate(visible,start+1):
+            _small_tunnel(tunnel,number,True)
         if not tunnels:
             console.print(Text("No matching tunnels. Clear the filter or enter a different one.", style=WARN_C))
         if len(tunnels)>size:
@@ -3588,37 +3532,17 @@ def _show_bench_history():
         console.print(Text("No readable results yet.", style=WARN_C))
         pause()
         return
-    if console.width < 94 or _compact():
-        for record in hist:
-            m = record.get("winner") or record["measurement"]
-            console.print(Text(f"{record.get('ts','—')} · {record.get('mode','—')}",style=ACCENT))
-            console.print(Text(f"{record.get('foreign_ip','—')} · {m.get('engine','—')} / {m.get('transport','—')}"))
-            if m.get("mbps") or m.get("ul_mbps"):
-                console.print(_rate_pair(m.get("mbps"), m.get("ul_mbps"), "Mbps"))
-            console.print(Text(f"RTT {m.get('rtt',0):.1f} ms · Loss {m.get('loss',0):.1f}%",style=MUTED))
-        pause()
-        return
-    tbl = _cli_table(title=_section_title("BENCHMARK HISTORY · LAST 100"), box=box.SIMPLE_HEAD, border_style=DIVIDER, header_style=f"bold {CREAM}", expand=True)
-    tbl.add_column("Date & Time", style="dim")
-    tbl.add_column("Peer IP", style="white")
-    tbl.add_column("Mode", style="yellow")
-    tbl.add_column("Engine / Transport", style="bold green")
-    tbl.add_column("DL / UL", style="cyan")
-    tbl.add_column("RTT", style="white")
-    for h in hist:
-        w = h.get("winner") or h.get("measurement", {})
-        method = Text(f"{w.get('engine', '-')} / {w.get('transport', '-')}")
-        if w.get("engine") == "kerov-udp" and w.get("display_status", "ESTIMATE") == "ESTIMATE":
-            method.append(" · estimate", style=WARN_C)
-        tbl.add_row(
-            h.get("ts", "-"),
-            h.get("foreign_ip", "-"),
-            h.get("mode", "full"),
-            method,
-            _rate_pair(w.get("mbps"), w.get("ul_mbps"), "Mbps"),
-            f"{w.get('rtt',0):.1f} ms",
-        )
-    console.print(tbl)
+    console.print(ui.heading(console,Text("BENCHMARK HISTORY · LAST 100",style=f"bold {CREAM}"),accent=ACCENT))
+    for record in hist:
+        m=record.get("winner") or record.get("measurement",{})
+        console.print(Text(f"{record.get('ts','—')} · {record.get('mode','—')}",style=ACCENT))
+        line=Text(f"{record.get('foreign_ip','—')} · {m.get('engine','—')} / {m.get('transport','—')}",style=CREAM)
+        if m.get("engine")=="kerov-udp" and m.get("display_status","ESTIMATE")=="ESTIMATE":
+            line.append(" · estimate",style=WARN_C)
+        console.print(line)
+        if m.get("mbps") is not None or m.get("ul_mbps") is not None:
+            console.print(_rate_pair(m.get("mbps"),m.get("ul_mbps"),"Mbps"))
+        console.print(Text(f"RTT {ui.fmt(m.get('rtt'))} ms · Loss {ui.fmt(m.get('loss'))}%",style=MUTED))
     pause()
 
 
@@ -6802,12 +6726,6 @@ def repair_core(name,source,confirm):
 def server_core_status():
     render_header()
     console.print(_cli_rule(_section_title("CORE STATUS"), style=DIVIDER, align="left"))
-    tbl = _cli_table(box=box.SIMPLE_HEAD, border_style=DIVIDER, header_style=f"bold {CREAM}", expand=True)
-    tbl.add_column("Core Engine", style="bold white")
-    tbl.add_column("Direction", style=MUTED)
-    tbl.add_column("Binary Path", style=MUTED, overflow="fold")
-    tbl.add_column("Status", style="bold")
-
     rows = [
         ("BrokenNode (12 Transports + Spoof)", "Reverse (Iran=Srv)", core_executable("brokennode")),
         ("DaggerConnect (13 Transports)", "Reverse (Iran=Srv)", BINS["dagger"]),
@@ -6832,9 +6750,10 @@ def server_core_status():
             status = "[yellow]CORE FILE REQUIRED[/]"
         if path == BINS["udp2raw"] and ok_bin and not os.access(BINS["wg"], os.X_OK):
             status = "[yellow]WIREGUARD TOOLS REQUIRED[/]"
-        tbl.add_row(label, d, path, status)
-    if not _compact():
-        console.print(tbl)
+        line=Text(label+"  ",style=f"bold {CREAM}")
+        line.append_text(Text.from_markup(status))
+        console.print(line)
+        console.print(Text("  "+d+"  "+str(path),style=MUTED))
     for name,item in core_inventory().items():
         identity="bundle match" if item["match"] else "unrecognized build" if item["sha256"] else "missing"
         console.print(Text(f"{name} {item['version']} · {identity} · {item['sha256'][:12]}",style=ACCENT if item["installed"] else WARN_C))
@@ -7742,8 +7661,9 @@ def main():
         w = console.width
         def draw_menu(selected="01", *, redraw=False):
             if redraw:
+                _ui_width()
                 console.clear()
-                if _main_header_cache is not None:console.print(_main_header_cache)
+                if _main_header_cache is not None:console.print(_main_header_cache())
             _render_main_menu(selected)
             # Tunnel details remain available in Manage Tunnels; avoid pushing the control menu off small screens.
             render_footer_bar()
