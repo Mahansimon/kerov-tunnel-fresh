@@ -10,7 +10,6 @@ import math
 import os
 
 from rich import box
-from rich.align import Align
 from rich.console import Group
 from rich.cells import cell_len
 from rich.rule import Rule
@@ -182,21 +181,28 @@ FONT = {
 }
 
 MENU_ICONS = {
-    "01": ("›_", ">_"), "02": ("◇", "="), "03": ("◴", "~"), "04": ("≈", "~"),
-    "05": ("♢", "o"), "06": ("⚒", "*"), "07": ("▣", "#"), "08": ("⊠", "x"),
+    "01": ("›_", ">_"), "02": ("▱", "="), "03": ("◴", "~"), "04": ("⌁", "~"),
+    "05": ("♧", "o"), "06": ("⚒", "*"), "07": ("▣", "#"), "08": ("▥", "x"),
     "09": ("◎", "@"), "10": ("↻", "r"), "11": ("⌘", "+"), "12": ("◔", "o"),
 }
 MENU_HOTKEYS = dict(zip((f"{n:02}" for n in range(1,13)), "CMBLWDSRPUGV"))
 
+# Four-column, heavy-face letterforms for the wordmark resemble the approved logo.
+LOGO_FONT={
+    "K":("1001","1010","1100","1010","1001"),
+    "E":("1111","1000","1110","1000","1111"),
+    "R":("1110","1001","1110","1010","1001"),
+    "O":("1111","1001","1001","1001","1111"),
+    "V":("1001","1001","1001","1001","0110"),
+}
 
-def block_text(console, text, *, tone, width=None):
+def block_text(console, text, *, tone, width=None, logo=False):
     text = str(text)
-    if ascii_mode(console) or any(c not in FONT for c in text):
+    font=LOGO_FONT if logo else FONT
+    if ascii_mode(console) or any(c not in font for c in text):
         return Text(text, style=f"bold {tone}")
-    rows = [" ".join(FONT[c][y].replace("0", " ").replace("1", "█") for c in text) for y in range(5)]
-    if len(rows[0])>(width or console.width):
-        return Text(text, style=f"bold {tone}")
-    # Pack pairs of pixel rows into half-blocks for a natural terminal aspect.
+    rows = [" ".join(font[c][y].replace("0", " ").replace("1", "█") for c in text) for y in range(5)]
+    if len(rows[0])>(width or console.width):return Text(text, style=f"bold {tone}")
     packed=[]
     for y in (0,2,4):
         lower=rows[y+1] if y<4 else " "*len(rows[y])
@@ -205,105 +211,140 @@ def block_text(console, text, *, tone, width=None):
 
 
 def heading(console, title, *, accent, cream=None):
-    if isinstance(title, Text):
-        text = title.copy()
-    else:
-        text=Text.from_markup(str(title))
-    if cream:
-        text.style=f"bold {cream}"
+    text=title.copy() if isinstance(title,Text) else Text.from_markup(str(title))
+    if cream:text.style=f"bold {cream}"
     stroke=Text(glyph(console,"━━━━━","-----"),style=accent)
     return Group(text,stroke)
 
 
-def server_art(accent, cream, ok, *, compact=False):
-    """Render a three-tier isometric rack at the braille terminal's dot resolution."""
-    columns=9 if compact else 21
-    rows=5 if compact else 13
+def _wire_rack(accent, cream, led, *, compact=False):
+    """Isometric wireframe with solid vertical faces and high-res slanted edges."""
+    columns=9 if compact else 17
+    rows=6 if compact else 10
     w,h=columns*2,rows*4
     mid=w//2;left=1;right=w-2
-    top=1
-    rise=3 if compact else 8
-    height=5 if compact else 9
+    rise=3 if compact else 6
+    tier=5 if compact else 8
     levels=2 if compact else 3
-    pixel={}
+    top=0
+    pixels={}
+    overlay={}
     def point(x,y,color):
-        if 0<=x<w and 0<=y<h:pixel[(x,y)]=color
+        if 0<=x<w and 0<=y<h:pixels[(x,y)]=color
     def line(x1,y1,x2,y2,color):
         length=max(abs(x2-x1),abs(y2-y1),1)
         for i in range(length+1):
-            point(round(x1+(x2-x1)*i/length),round(y1+(y2-y1)*i/length),color)
-    # Decorative stipple texture for the top face, LEDs on each rack unit.
-    for y in range(top+2,top+rise*2-1,3):
+            x=round(x1+(x2-x1)*i/length);y=round(y1+(y2-y1)*i/length)
+            point(x,y,color)
+
+    for y in range(top+2,top+rise*2-1,2):
         span=(mid-left)*(1-abs(y-top-rise)/rise)
-        for x in range(math.ceil(mid-span)+2,math.floor(mid+span)-1,3):
-            point(x,y,accent)
-    for n in range(levels):
-        start=n*height
-        for x in range(left+3,mid-3,4):
-            y=round(top+rise+start+(x-left)*rise/(mid-left))+2
-            line(x,y,x,y+max(1,height-5),cream)
-        for x in range(mid+4,right-2,5):
-            y=round(top+2*rise+start-(x-mid)*rise/(right-mid))+(2 if compact else 4)
-            point(x,y,ok);point(x+1,y,ok)
-    # A thin ice-blue pedestal visually continues the route from the wordmark.
-    offset=levels*height+(2 if compact else 4)
+        for x in range(math.ceil(mid-span)+2,math.floor(mid+span)-1,3):point(x,y,accent)
+    offset=levels*tier+(2 if compact else 3)
     line(0,top+rise+offset,mid,top+2*rise+offset,accent)
     line(mid,top+2*rise+offset,w-1,top+rise+offset,accent)
-    # The diamond top and three tiers share the same slanted edges.
     line(left,top+rise,mid,top,cream)
     line(mid,top,right,top+rise,cream)
     for n in range(levels+1):
-        offset=n*height
+        offset=n*tier
         line(left,top+rise+offset,mid,top+2*rise+offset,cream)
         line(mid,top+2*rise+offset,right,top+rise+offset,cream)
     for x,y in ((left,top+rise),(mid,top+2*rise),(right,top+rise)):
-        line(x,y,x,y+levels*height,cream)
-    out=Text(no_wrap=True)
+        end=y+levels*tier
+        line(x,y,x,end,cream)
+        # Solid line glyph through the full-height cell interior, braille only where a diagonal joins.
+        for r in range((y+3)//4,(end)//4):overlay[x//2,r]=("│",cream)
+    # Three miniature decorative LEDs per full-size tier, matching the
+    # actual overall tunnel status color (not claims about individual routes).
+    for n in range(levels):
+        start=n*tier
+        for c in range(1,columns//2-2):
+            x=2*c+1;y=round(top+rise+start+(x-left)*rise/(mid-left))+2
+            if compact:point(x,y,cream)
+            else:
+                for r in (y//4,(y+2)//4,(y+4)//4):
+                    if all(pixels.get((2*c+dx,4*r+dy))!=cream for dx in (0,1) for dy in range(4)):
+                        overlay[c,r]=("╎",cream);break
+        for c in ((columns//2+2,columns//2+3,columns//2+4) if not compact else (columns//2+1,columns//2+2)):
+            x=2*c+1;y=round(top+2*rise+start-(x-mid)*rise/(right-mid))+4
+            overlay[c,y//4]=("•",led)
+    result=[]
+    scan=("▔","─","─","▁")
     for row in range(rows):
-        if row:out.append("\n")
+        out=Text(no_wrap=True)
         for col in range(columns):
-            bits=0;colors=[]
+            bits=0;colors=[];cream_dots=[]
             for dx,weights in ((0,(1,2,4,64)),(1,(8,16,32,128))):
                 for dy,weight in enumerate(weights):
-                    color=pixel.get((2*col+dx,4*row+dy))
-                    if color is not None:bits|=weight;colors.append(color)
-            tone=cream if cream in colors else ok if ok in colors else accent
-            out.append(chr(0x2800+bits) if bits else " ",style=tone)
-    return out
+                    color=pixels.get((2*col+dx,4*row+dy))
+                    if color is not None:
+                        bits|=weight;colors.append(color)
+                        if color==cream:cream_dots.append((dx,dy))
+            if (col,row) in overlay:
+                char,color=overlay[col,row]
+                if not cream_dots or char=="│":
+                    out.append(char,style=color);continue
+            if len(cream_dots)==2 and cream_dots[0][1]==cream_dots[1][1] and not compact:
+                out.append(scan[cream_dots[0][1]],style=cream)
+            else:
+                tone=cream if cream_dots else accent
+                out.append(chr(0x2800+bits) if bits else " ",style=tone)
+        result.append(out)
+    return result
+
+
+def server_art(accent, cream, ok, *, compact=False):
+    return Text("\n").join(_wire_rack(accent,cream,ok,compact=compact))
 
 
 def selected_style(console, warn):
     return f"bold {warn}"
 
 
-def brand_banner(console, version, status_line, *, accent, cream, muted, compact=False, ok="green"):
-    top=Text.assemble((glyph(console,"●","*")+" ",ok),(f"KEROV Linux {version}",cream))
-    top.append("  |  ",style=muted); top.append_text(status_line)
-    if ascii_mode(console) or console.height<28 or console.width<32:
-        return top
-    if compact and console.width>=52:
-        return top
-    if console.width<52 or console.height<38:
-        word=block_text(console,"KEROV",tone=cream)
-        logo=Group(word,Text("        L i n u x",style=cream))
-        if console.width>=39:
-            grid=Table.grid(padding=(0,1))
-            grid.add_column(width=29)
-            grid.add_column(width=9)
-            grid.add_row(Align(logo,vertical="middle"),server_art(accent,cream,ok,compact=True))
-            return Group(top,grid)
-        if console.height>=34:
-            return Group(top,logo,server_art(accent,cream,ok,compact=True))
-        return Group(top,logo)
-    word=block_text(console,"KEROV",tone=cream)
-    subtitle=Text("        L i n u x",style=cream)
-    circuit=Text("·  ·  ●──────╲\n              ╲────────□─────",style=accent)
-    body=Table.grid(padding=(0,2))
-    body.add_column(width=29)
-    body.add_column(width=22)
-    body.add_row(Align(Group(word,subtitle,Text(""),circuit),vertical="middle"),server_art(accent,cream,ok))
-    return Group(top,body)
+def status_banner(console,version,status_line,*,cream,muted,ok):
+    top=Text.assemble((glyph(console,"●","*")+"  ",ok),(f"KEROV Linux {version}",cream))
+    top.append("  |  ",style=muted);top.append_text(status_line)
+    if top.cell_len>console.width:
+        top=Text.assemble((glyph(console,"●","*")+" ",ok),(f"KEROV {version} | ",cream))
+        top.append_text(Text(" | ",style=muted).join(status_line.split("  |  ")))
+    if top.cell_len>console.width:
+        top=Text.assemble((f"KEROV {version} | ",cream))
+        top.append_text(Text("|",style=muted).join(status_line.split("  |  ")))
+    return top
 
+
+def brand_banner(console, version, status_line, *, accent, cream, muted, compact=False, ok="green", rack_color=None):
+    top=status_banner(console,version,status_line,cream=cream,muted=muted,ok=ok)
+    if ascii_mode(console) or console.height<27 or console.width<32:
+        return top
+    if compact and console.width>=52:return top
+    narrow=console.width<52 or console.height<35
+    rack=_wire_rack(accent,cream,rack_color or muted,compact=narrow)
+    word=block_text(console,"KEROV",tone=cream,logo=True)
+    # The first upper-left cell in the approved wordmark is cyan.
+    if word.plain and word.plain[0] in "█▀▄":word.stylize(accent,0,1)
+    wordlines=word.split("\n",allow_blank=True)
+    if narrow and console.width<37:return Group(top,*wordlines,Text("        L i n u x",style=cream))
+    indent=1 if narrow else 4
+    rack_x=27 if narrow else 33
+    logo_y=1 if narrow else 2
+    subtitle_y=logo_y+3
+    cable_y=subtitle_y+2
+    rows=[]
+    for y,line in enumerate(rack):
+        left=Text()
+        if logo_y<=y<logo_y+len(wordlines):
+            left=Text(" "*indent);left.append_text(wordlines[y-logo_y])
+        elif y==subtitle_y:
+            left=Text(" "*(indent+8)+"L i n u x",style=cream)
+        elif not narrow and y==cable_y:
+            left=Text(" "*indent+"· · · ●─────╲             ╱──",style=accent)
+        elif not narrow and y==cable_y+1:
+            left=Text(" "*(indent+13)+"╲─────□────╱",style=accent)
+        left.pad_right(max(0,rack_x-left.cell_len))
+        left.append_text(line)
+        rows.append(left)
+    return Group(top,Text(""),*rows)
 
 def gauge(console, label, value, *, accent, cream, muted, width=8):
     line = Text(label, style=f"bold {muted}")
@@ -319,26 +360,31 @@ def gauge(console, label, value, *, accent, cream, muted, width=8):
 
 def dashboard_header(console, version, status_line, *, uptime, cpu, memory, disk, tunnels,
                      rx, tx, metadata, accent, divider, cream, muted, ok, bad, warn, down, up, compact=False):
-    return brand_banner(console,version,status_line,accent=accent,cream=cream,muted=muted,compact=compact,ok=ok)
+    return brand_banner(console,version,status_line,accent=accent,cream=cream,muted=muted,compact=compact,ok=ok,rack_color=ok)
 
 
-def system_line(console, *, cpu, memory, disk, uptime, free_gb, cream, muted, accent):
-    line=Text("System: ",style=cream)
+def system_line(console, *, cpu, memory, disk, uptime, free_gb, cream, muted, accent, health=None, ok="green", warn="yellow"):
+    line=Text()
+    if health is not None and console.width>=44:
+        line.append(glyph(console,"●","*")+"  ",style=ok if health=="healthy" else warn)
+        line.append("System: ",style=cream)
+        line.append(health,style=ok if health=="healthy" else warn)
+        line.append("  |  ",style=accent)
+    else:
+        line.append("System: ",style=cream)
     line.append(f"CPU {fmt(cpu,0)}%  MEM {fmt(memory,0)}%",style=cream)
-    if console.width>=44:
-        line.append(f"  |  {fmt(free_gb,1)} GB free RAM",style=muted)
+    if console.width>=53:
+        line.append(f"  |  {fmt(free_gb,1)} GB free",style=cream)
     elif console.height>=24:
         line.append(f"\n  {fmt(free_gb,1)} GB free RAM",style=muted)
-    if console.width>=72:
-        line.append(f"  |  Disk {fmt(disk,0)}%  UP {uptime or '--'}",style=muted)
     return line
 
 
-def navigation_line(console, code, name, desc, *, selected, accent, cream, muted, warn, width=None, show_hotkey=True):
+def navigation_line(console, code, name, desc, *, selected, accent, cream, muted, warn, width=None, show_hotkey=False):
     icon=glyph(console,*MENU_ICONS.get(code,("›",">")))
     mark=glyph(console,"▶",">") if selected else " "
     style=selected_style(console,warn) if selected else cream
-    prefix=f"{mark} {icon:<2}  {code}  "
+    prefix=f"{mark}  {icon:<2}  {code}  "
     raw=prefix+name
     line=Text(raw,style=style,no_wrap=True,overflow="ellipsis")
     if show_hotkey and MENU_HOTKEYS.get(code) and width and cell_len(raw)+5<=width:
@@ -352,10 +398,14 @@ def main_navigation(console, items, *, selected, accent, divider, cream, muted, 
     if console.height>=25:count=len(items)
     index=next((i for i,item in enumerate(items) if item[0]==selected),0)
     start=max(0,min(index-count//2,len(items)-count))
-    title="MAIN MENU" if count==len(items) else f"MAIN MENU {start+1}-{start+count}/{len(items)}"
+    title="M A I N  M E N U" if count==len(items) else f"MAIN MENU {start+1}-{start+count}/{len(items)}"
     head=heading(console,Text(title,style=f"bold {cream}"),accent=accent)
-    return Group(head,*(navigation_line(console,*item,selected=item[0]==selected,accent=accent,cream=cream,
-                                        muted=muted,warn=warn,width=console.width) for item in items[start:start+count]))
+    out=[head]
+    if console.height>=27:out.append(Text(""))
+    out.extend(navigation_line(console,*item,selected=item[0]==selected,accent=accent,cream=cream,
+                               muted=muted,warn=warn,width=console.width) for item in items[start:start+count])
+    if console.height>=35:out.append(Text(""))
+    return Group(*out)
 
 
 def _valid(value):
@@ -363,25 +413,24 @@ def _valid(value):
 
 
 def chart(console, samples, *, tone, muted, width=34, height=3, times=None, unit="Mb/s", peak=None):
-    """Plot sampled points as filled braille columns; no fabricated interpolated values."""
+    """Real rate samples held to nearest measured value, with actual elapsed time ticks."""
     pairs=[(i,float(v)) for i,v in enumerate(samples) if _valid(v)]
     if not pairs:return Text("Awaiting samples",style=muted)
     peak=max(peak or 0,max(v for _,v in pairs))
     if peak<=0:peak=1
-    # Round up the plotted axis to a useful number; never hide a measured peak.
-    step=10**math.floor(math.log10(peak/max(1,height)))
-    step=next(scale*step for scale in (1,2,2.5,3,4,5,10) if scale*step>=peak/max(1,height))
+    height=max(1,height)
+    step=10**math.floor(math.log10(peak/height))
+    step=next(scale*step for scale in (1,2,2.5,3,4,5,10) if scale*step>=peak/height)
     peak=step*height
-    width=max(6,width-8); height=max(1,height)
+    width=max(6,width-6)
     dots_w=width*2;dots_h=height*4
-    valid_times=times is not None and len(times)==len(samples) and all(_valid(t) for t in times)
+    valid_times=times is not None and len(times)==len(samples) and all(_valid(t) for t in times) and all(a<=b for a,b in zip(times,times[1:]))
     positions=[(float(times[i]-times[0]) if valid_times else float(i),v) for i,v in pairs]
     extent=max(p for p,_ in positions)
     bins={}
     for pos,val in positions:
         x=round(pos/max(extent,1e-12)*(dots_w-1)) if extent else 0
         bins[x]=max(val,bins.get(x,0))
-    # Adjacent dots share the nearest actual sample; no interpolation of rates.
     if len(bins)>1:
         observed=sorted(bins.items())
         bins={x:min(observed,key=lambda item:abs(item[0]-x))[1] for x in range(observed[0][0],observed[-1][0]+1)}
@@ -391,7 +440,7 @@ def chart(console, samples, *, tone, muted, width=34, height=3, times=None, unit
     ascii=ascii_mode(console)
     for row in range(height):
         level=peak*(height-row)/height
-        out.append(f"{label(level):>6} {glyph(console,'│','|')}",style=muted)
+        out.append(f"{label(level):>4} {glyph(console,'┤','|')}",style=muted)
         for cx in range(width):
             char=0
             for dx,weights in ((0,(1,2,4,64)),(1,(8,16,32,128))):
@@ -402,93 +451,182 @@ def chart(console, samples, *, tone, muted, width=34, height=3, times=None, unit
                     if dots_h-(row*4+dy)<=filled:char|=weight
             out.append(("#" if char else " ") if ascii else chr(0x2800+char) if char else " ",style=tone)
         out.append("\n")
-    out.append(f"{'0':>6} {glyph(console,'└','+')}{glyph(console,'─','-')*width}\n",style=muted)
-    end=(f"{extent:.1f}s" if valid_times else "sample "+str(int(extent)+1))
-    out.append(" "*8+"0"+(" "*max(1,width-len(end)-1))+end,style=muted)
+    ticks=min(6,max(2,width//8))
+    marks=[round(i*(width-1)/ticks) for i in range(ticks+1)] if extent else [0]
+    axis=["-" if ascii else "─"]*width
+    labels=[" "]*width
+    for i,x in enumerate(marks):
+        axis[x]="+" if ascii else "┬"
+        val=extent*x/max(1,width-1)
+        text=(f"{val:.1f}s" if i==len(marks)-1 else f"{val:.0f}s") if valid_times else str(round(val)+1)
+        start=max(0,min(width-len(text),x-len(text)//2))
+        if all(c==" " for c in labels[start:start+len(text)]):labels[start:start+len(text)]=text
+    out.append(f"{'0':>4} {glyph(console,'└','+')}"+ "".join(axis)+"\n",style=muted)
+    out.append(" "*6+"".join(labels),style=muted)
     return out
 
 
-def comparison_rows(console, entries, *, accent, cream, muted, ok, bad, warn, down, up):
+def _comparison_bar(console, value, total, width, tone, muted):
+    ratio=max(0,min(1,value/total)) if total else 0
+    count=round(width*ratio)
+    line=Text(glyph(console,"▮","#")*count,style=tone)
+    line.append(glyph(console,"▮" if console.color_system else "░",".")*(width-count),style="#30353a" if console.color_system in ("truecolor","256") else "bright_black")
+    return line
+
+
+def comparison_rows(console, entries, *, accent, cream, muted, ok, bad, warn, down, up, include_detail=True):
     entries=list(entries)
     peaks=[v for _,r in entries for key in ("mbps","ul_mbps") if _valid(v:=r.get(key))]
     peak=max(peaks,default=1) or 1
     color=dict(accent=accent,muted=muted,ok=ok,bad=bad,warn=warn,down=down,up=up)
     output=[]
+    wide=console.width>=49
+    name_w=min(27,max(17,console.width//3))
+    bar_w=max(5,min(38,console.width-name_w-17))
     for name,row in entries:
         status=row.get("display_status",row.get("status","QUEUED"))
-        line=Text(name+"  ",style=f"bold {cream}");line.append_text(badge(console,status,**color))
-        output.append(line)
-        for key,direction,tone in (("mbps","DL",down),("ul_mbps","UL",up)):
-            val=row.get(key)
-            line=Text("  "+direction+" ",style=tone)
-            if _valid(val) and status not in {"START FAIL","SKIPPED","NO ECHO"}:
-                line.append_text(progress(console,val,peak,accent=tone,muted=muted,width=max(5,min(32,console.width-22))))
-                line.append(" "+fmt(val)+" Mb/s",style=cream)
+        measured=status not in {"START FAIL","SKIPPED","NO ECHO"}
+        dl=row.get("mbps") if measured else None
+        ul=row.get("ul_mbps") if measured else None
+        marker,tone=(("●",ok) if status=="OK" else ("●",warn) if status in {"UNSTABLE","TCP ONLY","UDP ONLY"} else ("○",bad))
+        lead=Text(glyph(console,marker,"*" if marker=="●" else "o")+" ",style=tone)
+        lead.append(name,style=cream)
+        if wide and lead.cell_len<=name_w and _valid(dl):
+            lead.pad_right(name_w-lead.cell_len)
+            lead.append_text(_comparison_bar(console,dl,peak,bar_w,down,muted))
+            lead.append(f"  {fmt(dl)} Mb/s",style=cream)
+            output.append(lead)
+        else:
+            if status!="OK":lead.append(" "+status,style=tone)
+            output.append(lead)
+            line=Text("  DL ",style=down)
+            if _valid(dl):
+                line.append_text(_comparison_bar(console,dl,peak,min(30,max(4,console.width-19)),down,muted))
+                line.append(" "+fmt(dl)+" Mb/s",style=cream)
             else:line.append("--",style=muted)
             output.append(line)
-        quality=Text("  RTT "+fmt(row.get("rtt"))+" ms  |  Loss "+fmt(row.get("loss"),2)+"%",style=muted)
-        if row.get("jitter") is not None:quality.append("  |  Jitter "+fmt(row["jitter"])+" ms")
+        quality=Text(" "* (name_w if wide else 2),style=muted)
+        quality.append("RTT "+fmt(row.get("rtt") if measured else None)+" ms  |  Loss "+fmt(row.get("loss") if measured else None,2)+"%",style=muted)
+        if status!="OK" and wide and _valid(dl):quality.append("  "+status,style=tone)
         output.append(quality)
-        if row.get("p95") is not None:
-            output.append(Text(f"  P95 {fmt(row['p95'])} ms  {row.get('replies',0)}/{row.get('attempts',0)} replies",style=muted))
-        if row.get("reason"):output.append(Text("  "+str(row["reason"]),style=muted))
+        if include_detail:
+            detail=Text("  UL "+fmt(ul)+" Mb/s",style=up)
+            if row.get("jitter") is not None:detail.append("  |  Jitter "+fmt(row["jitter"])+" ms",style=muted)
+            if row.get("p95") is not None:detail.append(f"  |  P95 {fmt(row['p95'])} ms  {row.get('replies',0)}/{row.get('attempts',0)} replies",style=muted)
+            output.append(detail)
+        elif _valid(ul):
+            # Keep upload visible, but compact it onto the quality line when it fits.
+            # At narrower widths the separate result view retains the full details.
+            suffix="  UL "+fmt(ul)
+            if quality.cell_len+len(suffix)<=console.width:quality.append(suffix,style=up)
+        if row.get("reason") and include_detail:output.append(Text("  "+str(row["reason"]),style=muted))
     return Group(*output) if output else Text("No completed tests yet",style=muted)
+
+
+def _rate_readout(console,value,quality,*,cream,accent,muted,wide):
+    number=block_text(console,fmt(value),tone=cream,width=console.width-20 if wide else console.width)
+    if not wide:return Group(number,Text("Mb/s",style=cream),quality)
+    digits=number.split("\n",allow_blank=True)
+    stats=quality.split("\n",allow_blank=True)
+    left_w=max(d.cell_len for d in digits)+6
+    if left_w+max(s.cell_len for s in stats)+3>console.width:
+        return Group(number,Text("Mb/s",style=cream),quality)
+    result=[]
+    for i in range(max(len(digits),len(stats))):
+        line=digits[i].copy() if i<len(digits) else Text()
+        if i==len(digits)-1:line.append(" Mb/s",style=cream)
+        line.pad_right(max(0,left_w-line.cell_len))
+        line.append(glyph(console,"│","|")+"  ",style=accent)
+        if i<len(stats):line.append_text(stats[i])
+        result.append(line)
+    return Group(*result)
 
 
 def benchmark_board(console, title, cases, rows, current, completed, terminal_states, *,
                     version, accent, divider, cream, muted, ok, bad, warn, down, up, compact=False, recent_indices=None):
     colors=dict(accent=accent,cream=cream,muted=muted,ok=ok,bad=bad,warn=warn,down=down,up=up)
     total=len(rows)
-    heading_title=title.replace("·","-") if ascii_mode(console) else title
-    head=heading(console,Text(glyph(console,"◴ ","~ ")+heading_title,style=f"bold {cream}"),accent=accent)
-    if not total:return Group(head,Text("No benchmark cases selected",style=muted))
+    matrix="CONNECTION TEST" in title.upper() or "SMART BENCHMARK" in title.upper()
+    head_title="SMART BENCHMARK" if matrix else title.split("·",1)[0].strip()
+    if not total:return Group(heading(console,head_title,accent=accent),Text("No benchmark cases selected",style=muted))
     row=rows[current];status=row["status"]
     phase=row.get("livePhase") if status not in terminal_states else None
     dl=row.get("liveRate") if phase=="DOWNLOAD" else row.get("mbps")
     ul=row.get("liveRate") if phase=="UPLOAD" else row.get("ul_mbps")
     engine,transport,direction=cases[current]
-    active=Text(f"{engine} / {transport}  {direction} ",style=cream)
+    active=Text(f"{engine} / {transport}  {direction} ",style=muted)
     active.append_text(badge(console,status,accent=accent,muted=muted,ok=ok,bad=bad,warn=warn,down=down,up=up))
     if row.get("round"):active.append(f"  Round {row['round']}",style=muted)
     if row.get("echo"):active.append(f"  Echo {row['echo']}",style=muted)
-    cnt=Text(f"{completed}/{total} complete  {round(100*completed/total)}% ",style=cream)
-    if console.width>=40:cnt.append_text(progress(console,completed,total,accent=accent,muted=muted,width=min(30,max(4,console.width-26))))
-    if phase:cnt.append(f"\n{phase} {fmt(100*row.get('liveProgress',0),0)}% live",style=muted)
-    quality=Text(f"RTT {fmt(row.get('rtt'))} ms  |  Loss {fmt(row.get('loss'),2)}%  |  Jitter {fmt(row.get('jitter'))} ms",style=muted)
+    mode=title.split("·",1)[1].strip().title() if "·" in title and matrix else "Smart" if matrix else head_title.title()
+    live_percent=round(100*row.get("liveProgress",0)) if phase else None
+    percent=live_percent if live_percent is not None else round(100*completed/total)
+    title_line=Text(glyph(console,"╭─╮  ","/-\\  "),style=accent)
+    title_line.append("S M A R T  B E N C H M A R K" if matrix and console.width>=40 else head_title,style=f"bold {cream}")
+    subtitle=Text(glyph(console,"╵↗╵  ","|^|  "),style=accent)
+    subtitle.append("Intelligent multi-route performance test" if matrix and console.width>=46 else "Multi-route performance test" if matrix else "Tunnel performance test",style=muted)
+    quality=Text("RTT:  ",style=cream);quality.append(fmt(row.get("rtt"))+" ms",style=down)
+    quality.append("\nLoss: ",style=cream);quality.append(fmt(row.get("loss"),2)+"%",style=ok if row.get("loss")==0 else muted)
+    quality.append("\nMode: ",style=cream);quality.append(mode,style=accent)
     rates=Text.assemble(("DL "+fmt(dl),down),("  UL "+fmt(ul),up),(" Mb/s",cream))
-    parts=[Text(f"KEROV Linux {version}",style=muted),head,active,rates,quality,cnt]
-    if console.height>=28:
-        value=ul if phase=="UPLOAD" else dl if dl is not None else ul
-        tone=up if phase=="UPLOAD" or dl is None else down
-        if _valid(value):
-            parts.insert(3,Group(Text(("UPLOAD" if tone==up else "DOWNLOAD")+"  Mb/s",style=tone),
-                                 block_text(console,fmt(value),tone=cream,width=console.width)))
-        series=[(key,tone,label) for key,tone,label in (("downloadSamples",down,"Download"),("uploadSamples",up,"Upload")) if row.get(key)]
-        remaining=console.height-17
-        for key,col,label in series:
-            # At short heights keep the live direction and leave room for the result list.
-            if remaining<6:break
-            if len(series)>1 and console.height<38 and label.upper()!=phase:continue
-            parts.append(chart(console,row[key],tone=col,muted=muted,width=console.width-1,
-                               height=3 if console.height<40 else 4,times=row.get(key+"Times"),unit=label+" Mb/s"))
-            remaining-=7
-        ordered=recent_indices if recent_indices is not None else [i for i,r in enumerate(rows) if r["status"] in terminal_states]
-        last=[i for i in ordered if 0<=i<total and rows[i]["status"] in terminal_states]
-        if remaining>=7:
-            parts.extend([heading(console,Text("COMPARISON RESULTS",style=f"bold {cream}"),accent=accent),
-                          comparison_rows(console,[(f"{cases[i][0]} / {cases[i][1]}",rows[i]) for i in last[-max(1,(remaining-2)//5):]],**colors)])
-    parts.append(Text("Ctrl+C Cancel safely",style=muted))
+    test_status=Text(glyph(console,"●","*")+" testing",style=ok if status not in terminal_states else muted)
+    test_status.append("  |  Benchmark",style=cream)
+    top=status_banner(console,version,test_status,cream=cream,muted=muted,ok=ok)
+    # A compact mode preserves the real measurements on short terminals.
+    if console.height<26:
+        part=Text(f"{completed}/{total} complete  {round(100*completed/total)}%",style=cream)
+        if phase:part.append(f"  {phase} {percent}%",style=accent)
+        return Group(top,title_line,active,rates,quality,part,Text("Ctrl+C Cancel safely",style=muted))
+    parts=[top,title_line,subtitle,Text(glyph(console,"━━━━","----"),style=accent)]
+    value=ul if phase=="UPLOAD" else dl if dl is not None else ul
+    if _valid(value):
+        parts.append(_rate_readout(console,value,quality,cream=cream,accent=accent,muted=muted,wide=console.width>=49))
+    else:parts.append(quality)
+    # Show the actual current direction, other measured rate, and case.
+    key="uploadSamples" if phase=="UPLOAD" else "downloadSamples"
+    if not row.get(key):key="uploadSamples" if row.get("uploadSamples") else "downloadSamples"
+    if row.get(key):
+        chart_tone=up if key=="uploadSamples" else down
+        graph=chart(console,row[key],tone=chart_tone,muted=cream,width=console.width-1,
+                    height=6 if console.height>=42 else 3,times=row.get(key+"Times"),unit="Mb/s")
+        if sum(len(console.render_lines(p,pad=False)) for p in parts)+len(console.render_lines(graph,pad=False))+5<=console.height:parts.append(graph)
+    else:parts.append(Text("Awaiting speed samples",style=muted))
+    count=Text("Testing routes... " if matrix else "Testing tunnel... ",style=cream)
+    if console.width>=40:
+        count.append_text(progress(console,percent,100,accent=accent,muted=muted,width=max(5,min(35,console.width-count.cell_len-8))))
+    count.append(f"  {percent}%",style=cream)
+    count.append(f"  {completed}/{total} complete ({round(100*completed/total)}%)",style=muted)
+    parts.append(count)
+    parts.append(active)
+    parts.append(rates)
+    # Exactly two compact lines for successful routes at reference width.
+    ordered=recent_indices if recent_indices is not None else [i for i,r in enumerate(rows) if r["status"] in terminal_states]
+    last=[i for i in ordered if 0<=i<total and rows[i]["status"] in terminal_states]
+    footer=Group(Text(glyph(console,"─","-")*min(console.width,68),style=accent),Text("Ctrl+C Cancel safely",style=muted))
+    left=console.height-sum(len(console.render_lines(p,pad=False)) for p in parts)-3
+    if left>=5:
+        sub=heading(console,Text("C O M P A R I S O N  R E S U L T S" if console.width>=40 else "COMPARISON RESULTS",style=f"bold {cream}"),accent=accent)
+        parts.append(sub);left-=2
+        chosen=[]
+        for i in reversed(last):
+            candidate=(f"{cases[i][0]} / {cases[i][1]}",rows[i])
+            trial=comparison_rows(console,[candidate,*chosen],**colors,include_detail=False)
+            if len(console.render_lines(trial,pad=False))>left:break
+            chosen.insert(0,candidate)
+            if len(chosen)>=5:break
+        parts.append(comparison_rows(console,chosen,**colors,include_detail=False))
+    parts.append(footer)
     return Group(*parts)
 
 
 def monitor_view(console, *, version, window, cpu, memory, connections, rx, tx, rx_hist, tx_hist,
                  cpu_hist, mem_hist, times, tunnels, tunnel_samples, accent, cream, muted, ok, bad,warn,down,up,page=0):
     head=heading(console,Text("LIVE MONITOR",style=f"bold {cream}"),accent=accent)
-    host=Text(f"KEROV Linux {version}  |  {connections} conns",style=muted)
+    host=status_banner(console,version,Text(f"Monitor  |  {connections} conns",style=cream),cream=cream,muted=muted,ok=ok)
     rates=Text.assemble(("DL "+fmt(rx,2),down),("  UL "+fmt(tx,2),up),(" Mb/s",cream))
     cpu_mem=Text(f"CPU {fmt(cpu,0)}%   MEM {fmt(memory,0)}%",style=cream)
     width=min(console.width-1,70)
-    parts=[head,host,rates,cpu_mem]
+    parts=[host,head,rates,cpu_mem]
     if console.height>=25:
         for label,hist,col in (("Download",rx_hist,down),("Upload",tx_hist,up)):
             parts.append(chart(console,hist,tone=col,muted=muted,width=width,height=2 if console.height<34 else 4,times=times,unit=label+" Mb/s"))

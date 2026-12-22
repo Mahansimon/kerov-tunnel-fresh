@@ -105,7 +105,7 @@ def test_control_center_navigation_width_and_selection(width,height):
     assert all(cell_len(line)<=width for line in out.splitlines())
     assert "08" in out and "Uninstall" in out
     if height>=23:
-        for name in ("MAIN MENU","Create Tunnel","Load Balancing","Doctor / Tools","Speed Test"):
+        for name in ("M A I N  M E N U","Create tunnel","Load balancing","Doctor / tools","Speed test"):
             assert name in out
 
 
@@ -113,7 +113,8 @@ def test_selected_navigation_uses_truecolor_orange():
     console=Console(file=io.StringIO(),width=80,color_system="truecolor",force_terminal=True)
     line=ui.navigation_line(console,"01","Create Tunnel","",selected=True,accent="#46f1d8",cream="white",muted="cyan",warn="#ffae46",width=76)
     assert line.cell_len<76 and line.style=="bold #ffae46"
-    assert "[C]" in line.plain
+    assert "[C]" not in line.plain
+    assert "[C]" in ui.navigation_line(console,"01","Create Tunnel","",selected=True,accent="#46f1d8",cream="white",muted="cyan",warn="#ffae46",width=76,show_hotkey=True).plain
 
 
 def test_main_arrow_opens_selected_and_restores_terminal():
@@ -198,3 +199,19 @@ def test_main_full_vertical_screen(width,height,ascii_mode):
     if ascii_mode: assert all(line.isascii() for line in lines)
     elif width>=40 and height>=34:
         assert any(0x2800<ord(c)<=0x28ff for line in lines for c in line)
+
+def test_reference_status_and_benchmark_ticks():
+    from rich.text import Text
+    console=Console(file=io.StringIO(),width=40,height=34,color_system=None,force_terminal=True)
+    with patch.dict("os.environ",{"TERM":"xterm-256color","KEROV_ASCII":"0"}):
+        line=ui.status_banner(console,k.KEROV_VERSION,Text("● online  |  4 tunnels"),cream="white",muted="white",ok="green")
+        assert line.cell_len<=40 and "4 tunnels" in line.plain
+        c=Console(file=io.StringIO(),width=56,height=42,color_system=None,force_terminal=True)
+        graph=ui.chart(c,[250,600,1100,958.4],tone="cyan",muted="white",width=55,height=6,times=[100,110,120,130])
+        assert all(cell_len(l)<=56 for l in graph.plain.splitlines())
+        assert "1200" in graph.plain and "200" in graph.plain and "30.0s" in graph.plain
+        board=k.BenchmarkBoard("SMART BENCHMARK",[CASES[0]])
+        board.record(0,"DOWNLOAD")
+        board._collect_speed_sample("DOWNLOAD",55,.25)
+        assert board.rows[0]["liveRate"]==55 and board.rows[0]["liveProgress"]==.25
+        assert "mbps" not in board.rows[0]

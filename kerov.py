@@ -613,12 +613,10 @@ def render_footer_bar(hints: str = None):
         console.print(Text(hints, style=MUTED))
         return
     if _main_system_line is not None:
-        console.print(_main_system_line)
+        console.print(_main_system_line() if callable(_main_system_line) else _main_system_line)
     console.print(ui.glyph(console,"─","-") * min(console.width,68),style=ACCENT)
     arrows=ui.glyph(console,"↑↓","^v")
-    console.print(Text.assemble((f"[{arrows}] ",ACCENT),("Select  ",CREAM),("[Enter] ",ACCENT),("Run  ",CREAM),("[Q] ",ACCENT),("Quit",CREAM)))
-    if console.height>=25:
-        console.print(Text("1–12 · / Search · ? Help · H Theme · A Picker" if not ui.ascii_mode(console) else "1-12 / Search ? Help H Theme A Picker",style=MUTED))
+    console.print(Text.assemble((f"[{arrows}] ",ACCENT),("Select  ",CREAM),("[Enter] ",ACCENT),("Run  ",CREAM),("[q] ",ACCENT),("Quit",CREAM)))
 
 
 _main_header_cache = None
@@ -642,19 +640,26 @@ def render_header(*, main_menu=False):
     active=sum(t["status"]=="active" for t in tunnels)
     stopped=sum(t["status"] in ("inactive","failed","dead","stopped") for t in tunnels)
     other=len(tunnels)-active-stopped
-    status=Text(f"{active}/{len(tunnels)} active",style=OK_C if active else MUTED)
-    if other:status.append(f"  |  {other} unknown",style=WARN_C)
-    if stopped:status.append(f"  |  {stopped} stopped",style=MUTED)
+    status=Text()
+    healthy_tunnels=bool(tunnels) and active==len(tunnels)
+    dot=ui.glyph(console,"●","*")
+    if healthy_tunnels:
+        status.append(dot+" online",style=OK_C)
+    else:
+        status.append(f"{active}/{len(tunnels)} active",style=OK_C if active else MUTED)
+    status.append(f"  |  {len(tunnels)} tunnels",style=CREAM)
     if main_menu:
         cpu=psutil.cpu_percent();memory=psutil.virtual_memory()
         try:disk=psutil.disk_usage("/").percent
         except (OSError,psutil.Error):disk=None
         uptime=_uptime_label()
         _main_header_cache=lambda:ui.brand_banner(console,KEROV_VERSION,status,accent=ACCENT,cream=CREAM,
-                                                   muted=MUTED,compact=os.environ.get("KEROV_COMPACT")=="1",ok=OK_C)
+                                                   muted=MUTED,compact=os.environ.get("KEROV_COMPACT")=="1",ok=OK_C,rack_color=OK_C if healthy_tunnels else MUTED)
         view=_main_header_cache()
-        _main_system_line=ui.system_line(console,cpu=cpu,memory=memory.percent,disk=disk,uptime=uptime,
-                                         free_gb=memory.available/1e9,cream=CREAM,muted=MUTED,accent=ACCENT)
+        _main_system_line=lambda:ui.system_line(console,cpu=cpu,memory=memory.percent,disk=disk,uptime=uptime,
+                                         free_gb=memory.available/1e9,cream=CREAM,muted=MUTED,accent=ACCENT,
+                                         health="healthy" if not (stopped or other) and cpu<85 and memory.percent<90 and disk is not None and disk<90 else "attention" if (stopped or other or cpu>=85 or memory.percent>=90 or disk is not None and disk>=90) else "unknown",
+                                         ok=OK_C,warn=WARN_C)
     else:
         view=Text.assemble((ui.glyph(console,"●","*")+" ",OK_C),(f"KEROV Linux {KEROV_VERSION}  |  ",CREAM),status)
     console.print(view)
@@ -4624,7 +4629,9 @@ class BenchmarkBoard:
         self.current = 0
         self.completed = 0
         self.recent_indices = []
-        self.live = Live(console=console, auto_refresh=False, transient=True, redirect_stdout=False, redirect_stderr=False)
+        self._view_lock=threading.RLock()
+        self.live = Live(console=console, auto_refresh=console.is_terminal, refresh_per_second=2,
+                         get_renderable=self.render, transient=True, redirect_stdout=False, redirect_stderr=False)
 
     def __enter__(self):
         self.live.update(self.render())
@@ -4639,18 +4646,19 @@ class BenchmarkBoard:
         self.live.update(self.render(), refresh=True)
 
     def record(self, index, status, **data):
-        self.current = index
-        # A re-run must never present the previous round's measurements as its current values.
-        if status == "SETUP" and data.get("round"):
-            self.rows[index].clear()
-        elif self.rows[index].get("status") != status:
-            for field in ("livePhase", "liveRate", "liveProgress", "warming"):
-                self.rows[index].pop(field, None)
-        self.rows[index].update(status=status, **data)
-        self.completed = sum(row["status"] in BENCH_TERMINAL_STATES for row in self.rows)
-        if status in BENCH_TERMINAL_STATES:
-            if index in self.recent_indices:self.recent_indices.remove(index)
-            self.recent_indices.append(index)
+        with self._view_lock:
+            self.current = index
+            # A re-run must never present the previous round's measurements as its current values.
+            if status == "SETUP" and data.get("round"):
+                self.rows[index].clear()
+            elif self.rows[index].get("status") != status:
+                for field in ("livePhase", "liveRate", "liveProgress", "warming"):
+                    self.rows[index].pop(field, None)
+            self.rows[index].update(status=status, **data)
+            self.completed = sum(row["status"] in BENCH_TERMINAL_STATES for row in self.rows)
+            if status in BENCH_TERMINAL_STATES:
+                if index in self.recent_indices:self.recent_indices.remove(index)
+                self.recent_indices.append(index)
 
     def probe(self, index, phase, echoes, down=None):
         current_round = self.rows[index].get("round",1)
@@ -4671,17 +4679,24 @@ class BenchmarkBoard:
         """Collect existing probe samples without rendering in a timed transfer."""
         if phase not in ("DOWNLOAD","UPLOAD") or not isinstance(mbps,(int,float)) or not math.isfinite(mbps) or mbps<0:return
         key="downloadSamples" if phase=="DOWNLOAD" else "uploadSamples"
-        row=self.rows[self.current]
-        series=row.setdefault(key,[]);series.append(mbps)
-        times=row.setdefault(key+"Times",[]);times.append(time.monotonic())
-        del series[:-120];del times[:-120]
+        with self._view_lock:
+            row=self.rows[self.current]
+            series=row.setdefault(key,[]);series.append(mbps)
+            times=row.setdefault(key+"Times",[]);times.append(time.monotonic())
+            del series[:-120];del times[:-120]
+            # Updating plain in-memory display fields is cheap; the Live
+            # renderer refreshes independently, not within the measured transfer.
+            row.update(livePhase=phase,liveRate=mbps,liveProgress=max(0.0,min(1.0,progress)),warming=warming)
 
     def render(self):
-        return ui.benchmark_board(console, self.title, self.cases, self.rows, self.current,
-                                  self.completed, BENCH_TERMINAL_STATES, version=KEROV_VERSION,
+        with self._view_lock:
+            rows=[{key:(value.copy() if isinstance(value,list) else value) for key,value in row.items()} for row in self.rows]
+            current,completed,recent=self.current,self.completed,self.recent_indices.copy()
+        return ui.benchmark_board(console, self.title, self.cases, rows, current,
+                                  completed, BENCH_TERMINAL_STATES, version=KEROV_VERSION,
                                   accent=ACCENT, divider=DIVIDER, cream=CREAM, muted=MUTED,
                                   ok=OK_C, bad=BAD_C, warn=WARN_C, down=DOWN_C, up=UP_C,
-                                  compact=_compact(), recent_indices=self.recent_indices)
+                                  compact=_compact(), recent_indices=recent)
 
 
 def _render_bench_results(results, title="BENCHMARK RESULTS"):
@@ -7396,19 +7411,19 @@ def update_menu():
 
 
 MAIN_MENU_LEFT = (
-    ("01", "Create Tunnel", "Direct / Reverse"),
-    ("02", "Manage Tunnels", "Services, logs & sync"),
-    ("03", "Smart Benchmark", "Test & compare"),
-    ("04", "Live Monitor", "Traffic & resources"),
-    ("11", "Load Balancing", "TCP / UDP groups and path selection"),
-    ("12", "Speed Test", "Measure an existing tunnel or start the peer"),
+    ("01", "Create tunnel", "Direct / Reverse"),
+    ("02", "Manage tunnels", "Services, logs & sync"),
+    ("03", "Smart benchmark", "Test & compare"),
+    ("04", "Live monitor", "Traffic & resources"),
+    ("11", "Load balancing", "TCP / UDP groups and path selection"),
+    ("12", "Speed test", "Measure an existing tunnel or start the peer"),
 )
 MAIN_MENU_RIGHT = (
-    ("05", "Watchdog & Alerts", "Recovery & Telegram"),
-    ("06", "Doctor / Tools", "MTU, BBR, diagnostics & tuning"),
-    ("07", "Core Status", "Installed engines"),
-    ("09", "Web Panel", "Manage HTTPS access and password"),
-    ("10", "Update Kerov", "Get the latest version from GitHub"),
+    ("05", "Watchdog & alerts", "Recovery & Telegram"),
+    ("06", "Doctor / tools", "MTU, BBR, diagnostics & tuning"),
+    ("07", "Core status", "Installed engines"),
+    ("09", "Web panel", "Manage HTTPS access and password"),
+    ("10", "Update", "Get the latest version from GitHub"),
     ("08", "Uninstall", "Remove Kerov from this server"),
 )
 
