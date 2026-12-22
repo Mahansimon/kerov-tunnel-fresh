@@ -167,6 +167,18 @@ def install(mode, *, offline=False):
         write_atomic(ROOT / "profiles.json", json.dumps(sorted(modes | {mode})).encode(), 0o644)
 
 
+def prepare_backup_restore_engines(profiles):
+    """Recreate missing Direct runtime binaries from the installed offline assets, never download."""
+    engines = {engine for mode in profiles for engine in MODES[mode]}
+    if "tor" in engines and not tor_available():
+        raise ValueError("Tor and tor-geoipdb are missing. Install the matching full Kerov offline bundle before restoring.")
+    if engines:
+        RUNTIME.mkdir(mode=0o755, exist_ok=True)
+    for engine in sorted(engines - {"tor"}):
+        if not Path(executable(engine)).is_file() or engine == "psiphon" and not (RUNTIME / "psiphon.config").is_file():
+            copy_assets(engine)
+
+
 def configuration(entry):
     engine, country, socks, http = [entry[x] for x in ("engine","country","socks","http")]
     work = f"/var/lib/kerovdirect-{entry['key']}"
@@ -270,8 +282,8 @@ def add(engine, countries, *, http=False):
                 write_atomic(record,json.dumps(entry).encode(),0o644)
             if pending:
                 system("systemctl", "daemon-reload")
-            system("systemctl", "enable", "--now",
-                   *(paths(row["key"])[2].name for row in entries.values()), timeout=90)
+                system("systemctl", "enable", "--now",
+                       *(paths(row["key"])[2].name for row in pending), timeout=90)
         except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
             try:
                 for key in reversed(created):

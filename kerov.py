@@ -6306,26 +6306,85 @@ def backup_engine_configs(archive, tunnels):
                     archive.add(config, arcname=f"etc/ipsec.d/kerov/{config.name}")
 
 
+def _direct_service_state(unit):
+    active = run_cmd(["systemctl", "is-active", unit], timeout=15)
+    enabled = run_cmd(["systemctl", "is-enabled", unit], timeout=15)
+    active_state, enabled_state = active.stdout.strip(), enabled.stdout.strip()
+    if active_state not in ("active", "inactive", "failed") or enabled_state not in ("enabled", "enabled-runtime", "disabled"):
+        raise ValueError(f"Could not determine stable Direct-MultiTunnel state for {unit}. Try again after the service settles.")
+    return {"active": active_state == "active",
+            "enabled": enabled_state in ("enabled", "enabled-runtime")}
+
+
+def backup_direct_configs(archive):
+    """Include Direct's independent configuration and systemd state (not large runtime binaries)."""
+    import io
+    import kerov_direct as direct
+    profiles_path = direct.ROOT / "profiles.json"
+    if not profiles_path.exists():
+        return
+    if direct.ROOT.is_symlink() or profiles_path.is_symlink() or not profiles_path.is_file():
+        raise ValueError("Invalid Direct-MultiTunnel profile path.")
+    with direct.locked():
+        direct.read_profiles()
+        archive.add(profiles_path, arcname="etc/kerov-direct/profiles.json")
+        states = {}
+        for entry in direct.runtime_entries():
+            key = entry["key"]
+            record, config, unit = direct.paths(key)
+            if any(not p.is_file() or p.is_symlink() for p in (record, config, unit)) or not direct.owned(unit):
+                raise ValueError(f"Incomplete Direct-MultiTunnel location {key}. Repair it before backing up.")
+            archive.add(record, arcname=f"etc/kerov-direct/{key}.json")
+            archive.add(config, arcname=f"etc/kerov-direct/{key}.conf")
+            archive.add(unit, arcname=f"etc/systemd/system/{unit.name}")
+            states[key] = _direct_service_state(unit.name)
+        payload = json.dumps(states, sort_keys=True).encode()
+        info = tarfile.TarInfo("kerov-backup/direct-state.json")
+        info.size = len(payload)
+        info.mode = 0o600
+        archive.addfile(info, io.BytesIO(payload))
+
+
 @contextmanager
-def backup_output(path):
+def backup_output(path, *, passphrase=None):
     """Only publish complete private archives, without overwriting an existing backup."""
+    from kerov_backup import seal
     with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".kerov-save-", delete=False) as handle:
         pending = Path(handle.name)
         try:
-            with tarfile.open(fileobj=handle, mode="w:gz", dereference=False) as archive:
-                yield archive
+            if passphrase is None:
+                with tarfile.open(fileobj=handle, mode="w:gz", dereference=False) as archive:
+                    yield archive
+                handle.flush()
+                # Re-read all payloads before publishing an archive.
+                with tarfile.open(pending, "r:gz") as archive:
+                    _backup_plan(archive, Path("/"), False)
+            else:
+                # The plaintext lives in a private anonymous temporary file, not a named export.
+                with tempfile.TemporaryFile(dir=path.parent) as plaintext:
+                    with tarfile.open(fileobj=plaintext, mode="w:gz", dereference=False) as archive:
+                        yield archive
+                    plaintext.seek(0)
+                    with tarfile.open(fileobj=plaintext, mode="r:gz") as archive:
+                        _backup_plan(archive, Path("/"), False)
+                    plaintext.seek(0)
+                    seal(plaintext, handle, passphrase)
             handle.flush()
             os.fsync(handle.fileno())
-            # Re-read all payloads before publishing an archive.
-            with tarfile.open(pending, "r:gz") as archive:
-                _backup_plan(archive, Path("/"), False)
             os.link(pending, path)
         finally:
             pending.unlink(missing_ok=True)
 
 
 def _backup_plan(archive, root, panel):
+    import kerov_direct as direct
     files, seen = [], set()
+    states = None
+    direct_keys = {direct.key_for(engine, country) for engine, countries in direct.LOCATIONS.items() for country in countries}
+    direct_files = {"etc/kerov-direct/profiles.json"}
+    for key in direct_keys:
+        direct_files.update((f"etc/kerov-direct/{key}.json", f"etc/kerov-direct/{key}.conf",
+                             f"etc/systemd/system/kerovdirect-{key}.service"))
     total = 0
     for member in archive:
         total += member.size
@@ -6333,7 +6392,9 @@ def _backup_plan(archive, root, panel):
             raise ValueError("Backup exceeds the supported file or size limit.")
         relative = Path(member.name)
         valid = (
-            member.isdir() and member.name == "etc/kerov"
+            member.isdir() and member.name in ("etc/kerov", "etc/kerov-direct")
+            or member.name in direct_files
+            or member.name == "kerov-backup/direct-state.json"
             or re.fullmatch(
                 r"etc/(?:kerov/[A-Za-z0-9_./-]+|systemd/system/kerov-[A-Za-z0-9_@.-]+\.service"
                 r"|wireguard/kwg[A-Za-z0-9_-]{1,12}\.conf|ipsec\.d/kerov/[A-Za-z0-9_-]+\.(?:conf|secrets))",
@@ -6345,14 +6406,16 @@ def _backup_plan(archive, root, panel):
         if relative.is_absolute() or ".." in relative.parts or not valid:
             raise ValueError("Unexpected path in the backup.")
         if (relative.is_relative_to("etc/kerov/core-recovery") or any(relative.is_relative_to("etc/kerov/web/"+folder)
-                for folder in ("password-recovery","backups","backup-key","access.json"))
+                for folder in ("password-recovery","backups","backup-key","access.json",
+                               "audit.jsonl","audit.jsonl.1","otp-replay.json",".audit.lock",".access.lock"))
                 or panel and (relative.is_relative_to("etc/kerov/web") or relative.name == "kerov-web.service")):
             raise ValueError("Unexpected web credentials or service in the backup.")
         destination = root / relative
         if destination.resolve() != destination or not (member.isdir() or member.isfile()):
             raise ValueError("Unexpected file type in the backup.")
         if member.isdir():
-            if not relative.is_relative_to("etc/kerov") or destination.exists() and not destination.is_dir():
+            if (not (relative.is_relative_to("etc/kerov") or relative == Path("etc/kerov-direct"))
+                    or destination.exists() and not destination.is_dir()):
                 raise ValueError("Invalid backup directory.")
             continue
         if destination.exists() and not destination.is_file():
@@ -6361,25 +6424,61 @@ def _backup_plan(archive, root, panel):
             data = source.read()
         if len(data) != member.size:
             raise ValueError("Incomplete backup member.")
+        if member.name == "kerov-backup/direct-state.json":
+            states = json.loads(data)
+            if not isinstance(states, dict) or set(states) - direct_keys or any(
+                    not isinstance(state, dict) or set(state) != {"active", "enabled"}
+                    or any(type(v) is not bool for v in state.values()) for state in states.values()):
+                raise ValueError("Invalid Direct-MultiTunnel service state.")
+            continue
         if relative.parent == Path("etc/kerov/meta") and relative.suffix == ".json":
             meta = json.loads(data)
             if not isinstance(meta, dict) or meta.get("name",relative.stem) != relative.stem:
                 raise ValueError("Mismatched tunnel metadata.")
             if "service" in meta and not re.fullmatch(r"(?:kerov-|ctunnel(?:-engine)?@)[A-Za-z0-9_@.-]+",str(meta["service"])):
                 raise ValueError("Unexpected tunnel service.")
-        mode = 0o644 if destination.suffix == ".service" else 0o700 if member.mode & 0o100 else 0o600
+        # Direct uses DynamicUser and reads world-readable (non-secret) profiles / configs.
+        mode = 0o644 if destination.suffix == ".service" or member.name in direct_files else 0o700 if member.mode & 0o100 else 0o600
         files.append((destination,data,mode))
     if not files:
         raise ValueError("No configuration files in backup.")
     names = {dest for dest,_,_ in files}
     if any(ancestor in names for dest in names for ancestor in dest.parents):
         raise ValueError("Conflicting file and directory names.")
-    return files
+    direct_data = {dest.relative_to(root).as_posix(): data for dest,data,_ in files
+                   if dest.relative_to(root).as_posix() in direct_files}
+    profiles = []
+    if direct_data or states is not None:
+        if states is None or "etc/kerov-direct/profiles.json" not in direct_data:
+            raise ValueError("Incomplete Direct-MultiTunnel backup metadata.")
+        profiles = json.loads(direct_data["etc/kerov-direct/profiles.json"])
+        if (not isinstance(profiles, list) or any(not isinstance(mode,str) or mode not in direct.MODES for mode in profiles)
+                or len(profiles) != len(set(profiles))):
+            raise ValueError("Invalid Direct-MultiTunnel profiles.")
+        allowed_engines = {engine for mode in profiles for engine in direct.MODES[mode]}
+        expected = {"etc/kerov-direct/profiles.json"}
+        for key in states:
+            engine, country = key.split("-", 1)
+            if engine not in allowed_engines:
+                raise ValueError("Direct-MultiTunnel location has no enabled profile.")
+            rec, conf, unit = (f"etc/kerov-direct/{key}.json", f"etc/kerov-direct/{key}.conf",
+                               f"etc/systemd/system/kerovdirect-{key}.service")
+            expected.update((rec,conf,unit))
+            if any(name not in direct_data for name in (rec,conf,unit)):
+                raise ValueError("Incomplete Direct-MultiTunnel location.")
+            entry = json.loads(direct_data[rec])
+            if not isinstance(entry, dict) or entry != direct.specs(engine,country.upper(),entry.get("http") is not None):
+                raise ValueError("Invalid Direct-MultiTunnel location metadata.")
+            if direct.MARKER + f"{engine} {country.upper()}" not in direct_data[unit].decode("utf-8").split("[Service]",1)[0]:
+                raise ValueError("Mismatched Direct-MultiTunnel service ownership.")
+        if expected != set(direct_data):
+            raise ValueError("Unexpected Direct-MultiTunnel files.")
+    return files, states or {}, profiles
 
 
 def restore_backup_files(archive, *, root=Path("/"), panel=False, reload_units=False, review=None, inspect_only=False):
     from kerov_balance import write_atomic
-    files = _backup_plan(archive, root, panel)
+    files, direct_states, profiles = _backup_plan(archive, root, panel)
     # Read through the gzip trailer before replacing anything.
     while archive.fileobj.read(65536):
         if archive.fileobj.tell() > 192*1024**2:
@@ -6391,7 +6490,18 @@ def restore_backup_files(archive, *, root=Path("/"), panel=False, reload_units=F
             return summary
         if not review(summary):
             return None
-    undo, created = [], []
+    direct_before = {}
+    if reload_units and (direct_states or profiles):
+        import kerov_direct as direct
+        for key in direct_states:
+            unit = f"kerovdirect-{key}.service"
+            unit_path = root / "etc/systemd/system" / unit
+            if unit_path.exists() and not direct.owned(unit_path):
+                raise ValueError("A Direct-MultiTunnel service belongs to another application.")
+            direct_before[unit] = _direct_service_state(unit) if unit_path.exists() else None
+        # A fresh host already has the full Kerov installation; prepare assets only from that local bundle.
+        direct.prepare_backup_restore_engines(profiles)
+    undo, created, direct_changed = [], [], []
     with tempfile.TemporaryDirectory(prefix="kerov-rollback-") as temp:
         try:
             for index,(destination,data,mode) in enumerate(files):
@@ -6401,7 +6511,7 @@ def restore_backup_files(archive, *, root=Path("/"), panel=False, reload_units=F
                         break
                     missing.append(parent)
                 for parent in reversed(missing):
-                    parent.mkdir(mode=0o700)
+                    parent.mkdir(mode=0o755 if parent == root / "etc/kerov-direct" else 0o700)
                     created.append(parent)
                 original = None
                 if destination.exists():
@@ -6411,8 +6521,19 @@ def restore_backup_files(archive, *, root=Path("/"), panel=False, reload_units=F
                 undo.append((destination,original))
             if reload_units:
                 run_cmd(["systemctl","daemon-reload"],check=True)
+                for key,state in direct_states.items():
+                    unit = f"kerovdirect-{key}.service"
+                    direct_changed.append(unit)
+                    run_cmd(["systemctl", "enable" if state["enabled"] else "disable", unit], check=True, timeout=30)
+                    run_cmd(["systemctl", "restart" if state["active"] else "stop", unit], check=True, timeout=60)
         except BaseException as error:
             failures = []
+            for unit in direct_changed:
+                if direct_before[unit] is None:
+                    try:
+                        run_cmd(["systemctl","disable","--now",unit], check=True, timeout=60)
+                    except (OSError, RuntimeError, subprocess.SubprocessError):
+                        failures.append(unit)
             for destination,original in reversed(undo):
                 try:
                     if original is None:
@@ -6428,6 +6549,15 @@ def restore_backup_files(archive, *, root=Path("/"), panel=False, reload_units=F
                     pass
             if reload_units:
                 run_cmd(["systemctl","daemon-reload"])
+                for unit in direct_changed:
+                    previous = direct_before[unit]
+                    if previous is None:
+                        continue
+                    try:
+                        run_cmd(["systemctl", "enable" if previous["enabled"] else "disable", unit],check=True,timeout=30)
+                        run_cmd(["systemctl", "restart" if previous["active"] else "stop", unit],check=True,timeout=60)
+                    except (OSError, RuntimeError, subprocess.SubprocessError):
+                        failures.append(unit)
             if failures:
                 raise OSError("Rollback incomplete: "+", ".join(failures)) from error
             raise
@@ -6444,10 +6574,27 @@ def restore_message(summary):
             "and applying {units} service units?").format(**summary)
 
 
+def backup_portable_contents(archive):
+    """Portable tunnel configuration; panel credentials and host TLS identity never migrate."""
+    if KEROV_ETC.exists():
+        def include(member):
+            path = Path(member.name)
+            if (path.is_relative_to("etc/kerov/core-recovery") or path.is_relative_to("etc/kerov/web")
+                    or path.name.endswith(".lock") or not (member.isfile() or member.isdir())):
+                return None
+            return member
+        archive.add(KEROV_ETC, arcname="etc/kerov", filter=include)
+    for svc in SYSTEMD_DIR.glob("kerov-*.service"):
+        if svc.name != "kerov-web.service" and svc.is_file() and not svc.is_symlink():
+            archive.add(svc, arcname=f"etc/systemd/system/{svc.name}")
+    backup_engine_configs(archive, list_tunnels())
+    backup_direct_configs(archive)
+
+
 def _backup_restore_menu():
     render_header()
     _print_cli_options("BACKUP & RESTORE", (
-        ("1", "Create Full Backup", "Save configs and systemd units"),
+        ("1", "Create Encrypted Full Backup", "Save all tunnel configurations and units with a passphrase"),
         ("2", "Restore Backup", "Review files before restoring and restarting services"),
         ("3", "Verify Backup", "Check paths, metadata and archive integrity without writing"),
         ("0", "Back", ""),
@@ -6455,40 +6602,41 @@ def _backup_restore_menu():
     c = Prompt.ask("Select", choices=["0", "1", "2","3"], default="1")
     if c == "1":
         ts = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
-        out = Path(f"/root/kerov-backup-{ts}.tar.gz")
+        from kerov_backup import SUFFIX
+        out = Path(f"/root/kerov-backup-{ts}{SUFFIX}")
         try:
-            with backup_output(out) as tf:
-                if KEROV_ETC.exists():
-                    tf.add(KEROV_ETC, arcname="etc/kerov", filter=lambda member: None
-                           if (member.name in {"etc/kerov/core-recovery","etc/kerov/web/password-recovery", "etc/kerov/web/backup-key", "etc/kerov/web/access.json"}
-                               or Path(member.name).is_relative_to("etc/kerov/web/backups")
-                               or not (member.isfile() or member.isdir()))
-                           else member)
-                for svc in SYSTEMD_DIR.glob("kerov-*.service"):
-                    if svc.is_file() and not svc.is_symlink():
-                        tf.add(svc, arcname=f"etc/systemd/system/{svc.name}")
-                backup_engine_configs(tf, list_tunnels())
+            password = Prompt.ask("Backup passphrase (12–256 characters)", password=True)
+            if len(password) < 12 or len(password) > 256:
+                raise ValueError("Use a backup passphrase of 12–256 characters.")
+            if password != Prompt.ask("Repeat backup passphrase", password=True):
+                raise ValueError("Backup passphrases do not match.")
+            with backup_output(out, passphrase=password) as tf:
+                backup_portable_contents(tf)
         except (OSError,ValueError,tarfile.TarError) as error:
             console.print(Text(f"Backup failed: {error}",style=BAD_C))
             pause()
             return
         console.print(Text("SHA256 "+file_fingerprint(out),style=MUTED))
         console.print(f"[bold green]✔ Backup saved:[/] [white]{out}[/] ({out.stat().st_size // 1024} KB)")
+        console.print(Text("Keep the passphrase separately. Web panel login and TLS identity stay on the original host; configure the panel again after migration.",style=MUTED))
         pause()
     elif c in ("2","3"):
-        for file in sorted(Path("/root").glob("kerov-backup-*.tar.gz"),reverse=True)[:5]:
+        from kerov_backup import SUFFIX, encrypted, open_archive
+        candidates = [*Path("/root").glob("kerov-backup-*.tar.gz"), *Path("/root").glob(f"kerov-backup-*{SUFFIX}")]
+        for file in sorted(candidates, reverse=True)[:5]:
             console.print(Text(str(file),style=MUTED))
         console.print(Text("Only restore trusted Kerov backups. These include executable services.",style=BAD_C))
-        path_str = Prompt.ask("Path to backup .tar.gz file").strip()
+        path_str = Prompt.ask("Path to encrypted or legacy backup file").strip()
         p = Path(path_str)
-        if not p.exists():
-            console.print("[red]✗ File not found.[/]")
+        if not p.is_file() or p.is_symlink():
+            console.print("[red]✗ Select a regular backup file.[/]")
             pause()
             return
         try:
-            with tarfile.open(p, "r:gz") as tf:
+            password = Prompt.ask("Backup passphrase", password=True) if encrypted(p) else None
+            with open_archive(p, passphrase=password) as tf:
                 restored_names = restore_backup_files(tf, reload_units=True,inspect_only=c=="3",
-                        review=lambda summary:Confirm.ask(restore_message(summary),default=False))
+                        review=lambda summary:Confirm.ask("Trust this archive's source? " + restore_message(summary),default=False))
                 if c=="3":
                     console.print(Text("Archive verified · "+str(restored_names)))
                     console.print(Text("SHA256 "+file_fingerprint(p)))

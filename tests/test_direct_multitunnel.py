@@ -110,3 +110,17 @@ def test_uninstall_keeps_locations_when_package_purge_is_blocked(managed, monkey
         direct.action({"action": "uninstall", "confirm": "uninstall"})
     assert direct.paths("tor-nl")[2].is_file()
     assert direct.read_profiles() == {"ptor"}
+
+
+def test_add_existing_and_new_does_not_restart_stopped_location(managed):
+    direct.action({"action": "install", "mode": "psiphon", "offline": True})
+    direct.action({"action": "add", "engine": "psiphon", "countries": ["DE"]})
+    direct.action({"action": "stop", "engine": "psiphon", "country": "DE"})
+    managed.clear()
+    direct.action({"action": "add", "engine": "psiphon", "countries": ["DE", "US"]})
+    assert ("systemctl", "enable", "--now", "kerovdirect-psiphon-us.service") in managed
+    assert not any(call[:3] == ("systemctl", "enable", "--now") and "kerovdirect-psiphon-de.service" in call
+                   for call in managed)
+    managed.clear()
+    direct.action({"action": "add", "engine": "psiphon", "countries": ["DE", "US"]})
+    assert not any(call[:3] == ("systemctl", "enable", "--now") for call in managed)
