@@ -145,3 +145,24 @@ def test_setup_conflicting_or_missing_options_are_rejected(flags):
                                capture_output=True, text=True, timeout=5)
     assert completed.returncode == 2
     assert "Downloading" not in completed.stdout
+
+
+def test_runtime_only_source_offer_validated_and_preserved(tmp_path):
+    project = tmp_path / "source"
+    project.mkdir()
+    (project / "kerov.py").write_text('KEROV_VERSION = "v6.2.0"\n')
+    notice = project / "COMPONENT-SOURCES.md"
+    notice.write_text("https://github.com/Mahansimon/kerov-tunnel-fresh/releases/download/v6.2.0/Kerov-Component-Sources.zip\n")
+    (project / "SHA256SUMS").write_text(f"{sha(notice.read_bytes())}  ./COMPONENT-SOURCES.md\n")
+    helper = ROOT / "offline-source-offer.sh"
+    def validate():
+        return subprocess.run(
+            ["bash", "-ec", 'source "$1"; kerov_validate_source_offer "$2"; echo "$KEROV_COPY_SOURCE_NOTICE"', "bash", str(helper), str(project)],
+            capture_output=True, text=True, timeout=5)
+    completed = validate()
+    assert completed.returncode == 0
+    assert completed.stdout.strip() == "true"
+    notice.write_text(notice.read_text().replace("v6.2.0", "v6.1.0"))
+    assert validate().returncode != 0  # changed bytes cannot bypass checks
+    (project / "SHA256SUMS").write_text(f"{sha(notice.read_bytes())}  ./COMPONENT-SOURCES.md\n")
+    assert validate().returncode != 0  # valid checksum but wrong version
