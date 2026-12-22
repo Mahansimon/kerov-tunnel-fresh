@@ -58,6 +58,7 @@ ASSETS = {
     "/kerov-mobile-platform.webp": ("kerov-mobile-platform.webp", "image/webp"),
     "/kerov-roster-hero.webp": ("kerov-roster-hero.webp", "image/webp"),
     "/kerov-roster-node.webp": ("kerov-roster-node.webp", "image/webp"),
+    "/kerov-roster-platform.webp": ("kerov-roster-platform.webp", "image/webp"),
     "/velvet-grain.png": ("velvet-grain.png", "image/png"),
     "/cinzel-latin-wght-normal.woff2": ("cinzel-latin-wght-normal.woff2", "font/woff2"),
     "/cormorant-garamond-latin-wght-normal.woff2": ("cormorant-garamond-latin-wght-normal.woff2", "font/woff2"),

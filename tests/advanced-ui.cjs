@@ -32,7 +32,7 @@ async function serve(route){
   if(u.host!=="kerov.test")return route.abort();
   if(p.startsWith("/api/")){
     assert.equal(route.request().method(),"GET","Fixture must not mutate services");
-    const result=p==="/api/session"?{username:"admin",role:"admin",viewer:false,version:"v7.0.0"}:
+    const result=p==="/api/session"?{username:"admin",role:"admin",viewer:false,version:"v6.4.0"}:
       p==="/api/snapshot"?{metrics:{sample:now,cpu:12,ram:42,disk:92,memory:[2**30,4*2**30],storage:[20*2**30,50*2**30],uptime:1065600,rx:182.4,tx:96.2},tunnels:names.map((name,i)=>({name,engine:engines[i],transport:"tcp",status:i===3?"inactive":"active",throughput:[throughput[i],42],speedTest:true}))}:
       p==="/api/history"?{history}:p==="/api/doctor"?doctor:
       p==="/api/balance"||p==="/api/balance/status"?balance:
