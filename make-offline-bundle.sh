@@ -14,8 +14,6 @@ err()  { echo -e "${C_R}  [✗]${C_N} $*" >&2; exit 1; }
 
 SRC_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 CORES_DIR="$SRC_DIR/cores"
-source "$SRC_DIR/udp2raw-bundle.sh"
-source "$SRC_DIR/offline-apt.sh"
 . /etc/os-release
 host_arch=$(dpkg --print-architecture)
 target_os="$VERSION_ID"
@@ -44,6 +42,14 @@ elif [[ "$target_arch" != "$host_arch" ]]; then
   err "Cross-architecture builds use an Ubuntu target. Set --target-os to an Ubuntu version."
 fi
 
+# Verify the downloaded source tree before running helpers or collecting packages.
+[[ -f "$SRC_DIR/SHA256SUMS" && ! -L "$SRC_DIR/SHA256SUMS" ]] ||
+  err "Missing release checksum manifest. Extract a complete trusted archive."
+(cd "$SRC_DIR" && sha256sum --strict --quiet -c SHA256SUMS) ||
+  err "Release file verification failed."
+source "$SRC_DIR/udp2raw-bundle.sh"
+source "$SRC_DIR/offline-apt.sh"
+
 for tool in zip unzip curl dpkg-scanpackages; do
   command -v "$tool" >/dev/null || { apt-get update -qq && apt-get install -y -qq zip unzip curl dpkg-dev tar gzip; break; }
 done
@@ -64,6 +70,29 @@ STAGE=$(mktemp -d)
 trap 'rm -rf -- "$STAGE"' EXIT
 mkdir -p "$STAGE/kerov-tunnel"
 (cd "$SRC_DIR" && tar --exclude=__pycache__ -cf - kerov*.py *.sh README.md CHANGELOG.md web cores docs tests fonts .gitattributes .gitignore) | tar -xf - -C "$STAGE/kerov-tunnel"
+# Official releases provide corresponding GPL/AGPL source at the same release URL.
+# Self-built/local distributions keep the source archives because that offer is not
+# guaranteed for an arbitrary working tree. No source ZIP is required at install time.
+if [[ -n "${KEROV_RELEASE_SOURCE_TAG:-}" ]]; then
+  version=$(awk -F'"' '/^KEROV_VERSION = "/ {print $2}' "$SRC_DIR/kerov.py")
+  [[ "$KEROV_RELEASE_SOURCE_TAG" =~ ^v[0-9]+[.][0-9]+[.][0-9]+$ && "$KEROV_RELEASE_SOURCE_TAG" == "$version" ]] ||
+    err "Source release tag must match the runtime version."
+  for path in cores/ctunnel/C-Tunnel-v2.1.0-source.tar.gz cores/direct/psiphon-source-amd64.tar.gz cores/rakhsh/rakhsh-source.tar.gz cores/rakhsh/shabdiz-source.tar.gz; do
+    [[ -s "$STAGE/kerov-tunnel/$path" ]] || err "Corresponding source missing: $path"
+    rm -- "$STAGE/kerov-tunnel/$path"
+  done
+  cat > "$STAGE/kerov-tunnel/COMPONENT-SOURCES.md" <<EOF
+Component Corresponding Source — optional for installation
+
+The license notices are included in this binary archive. For C-Tunnel, Psiphon,
+Rakhsh and Shabdiz, obtain the corresponding source without additional charge
+from the same release:
+
+https://github.com/Mahansimon/kerov-tunnel-fresh/releases/download/$version/Kerov-Component-Sources.zip
+
+The source asset is not required on an offline target. Keep the release and its source asset available.
+EOF
+fi
 STAGED_CORES="$STAGE/kerov-tunnel/cores"
 if udp_binary=$(kerov_udp2raw_bundled "$CORES_DIR" "$ARCH"); then
   if [[ "$udp_binary" == "$CORES_DIR/udp2raw" ]]; then

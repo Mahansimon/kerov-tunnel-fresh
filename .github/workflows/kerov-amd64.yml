@@ -1,236 +1,58 @@
-name: Kerov AMD64 Release
+name: Kerov AMD64 CI and Release
 on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish a public GitHub Release after all tests pass
-        required: true
-        default: true
+        description: Publish a new version after all checks (main only)
         type: boolean
+        default: false
+      version:
+        description: Exact Kerov version (required when manually publishing)
+        type: string
+        default: ''
+
 permissions:
   contents: read
+
+concurrency:
+  group: kerov-amd64-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   prepare:
-    if: github.ref == 'refs/heads/main' && github.repository == 'Mahansimon/kerov-tunnel-fresh'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    permissions:
-      contents: write
     outputs:
-      revision: ${{ steps.save.outputs.revision }}
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Prepare AMD64 files
-        shell: bash
+      - name: Verify source and determine release version
+        id: version
         run: |
           set -euo pipefail
           sha256sum --strict --quiet -c SHA256SUMS
-          if grep -Fxq 'KEROV_VERSION = "v6.0.0"' kerov.py; then
-          python3 - <<'PY'
-          from pathlib import Path
-          import hashlib
-          def sha(name):
-              return hashlib.sha256(Path(name).read_bytes()).hexdigest()
-          def replace(name, old, new):
-              p=Path(name)
-              data=p.read_text()
-              if old not in data:
-                  raise SystemExit("Unexpected file: "+name)
-              p.write_text(data.replace(old,new))
-          if sha("SHA256SUMS") != "f39a1b430b117221a52aba52bf642dc96f8a3db91fff8ab61c33dffd76835a57":
-              raise SystemExit("Source changed since build 2.1. Review the migration first.")
-          for name in ["kerov.py","kerov-install.sh","web/app.js"]:
-              replace(name,"v6.0.0","v6.1.0")
-          replace("web/index.html","<small>v4.0.0</small>","<small>v6.1.0</small>")
-          replace("make-offline-bundle.sh","*.sh README.md web cores","*.sh README.md CHANGELOG.md web cores")
-          read=Path("README.md").read_text()
-          guide="# Kerov operator guide\n\n[Install, download or update](../README.md) · [راهنمای فارسی](Release-6.1.0-FA.md)\n\n"
-          guide+="""## Install and update
-
-          Use the [online install and offline build commands](../README.md) on an internet-connected Ubuntu AMD64 host. Both use the main branch. For another target release, append `--target-os 24.04 --target-arch amd64` to the build command, substituting the destination version.
-
-          For a release download, transfer the matching Offline ZIP and its SHA256SUMS file to the target, then run the offline block in the README. For your own build, compare `sha256sum kerov-tunnel-full-offline.zip` with the builder output. Extract into a fresh directory using unzip, enter `kerov-tunnel`, run `sudo bash kerov-install.sh --check-offline` and only on success run `sudo bash kerov-install.sh --offline`.
-
-          Back up configuration before updating. Use menu 10 for online updates or repeat offline installation with the new bundle. Keep both ends on the same release. The containers test installation without networking, not connectivity between hosts.
-
-          """
-          guide+=read[read.index("The CLI and web panel"):read.index("Run `python3 -m unittest")]
-          guide+="\n"+read[read.index("## What's new"):read.index("## Install this ZIP")]
-          guide+=read[read.index("## UDP core"):]
-          guide=guide.replace("Update both servers to v4.0.0.","Use the same Kerov release on both servers.").replace("update both ends to v4.0.0.","match versions on both ends.")
-          guide="\n".join(line.rstrip() for line in guide.splitlines())
-          Path("docs/Operator-guide.md").write_text(guide.rstrip()+"\n")
-          Path("README.md").write_text(r"""# Kerov Tunnel v6.1.0
-
-          ### نصب آنلاین | Online install
-
-          ```bash
-          curl -fsSL https://raw.githubusercontent.com/Mahansimon/kerov-tunnel-fresh/main/setup-kerov.sh | sudo bash
-          ```
-
-          ### ساخت بستهٔ آفلاین روی سرور متصل | Build offline ZIP
-
-          ```bash
-          curl -fsSL https://raw.githubusercontent.com/Mahansimon/kerov-tunnel-fresh/main/setup-kerov.sh | sudo bash -s -- --offline
-          ```
-
-          خروجی `kerov-tunnel-full-offline.zip` برای همان نسخهٔ اوبونتو ساخته می‌شود. [ساخت برای نسخهٔ دیگر](docs/Release-6.1.0-FA.md)
-
-          [![Build](https://github.com/Mahansimon/kerov-tunnel-fresh/actions/workflows/kerov-amd64.yml/badge.svg?branch=main)](https://github.com/Mahansimon/kerov-tunnel-fresh/actions/workflows/kerov-amd64.yml)
-          [![Release](https://img.shields.io/github/v/release/Mahansimon/kerov-tunnel-fresh?label=release)](https://github.com/Mahansimon/kerov-tunnel-fresh/releases/latest)
-          [![Online ZIP](https://img.shields.io/badge/Online_ZIP-~73_MB-167D68)](https://github.com/Mahansimon/kerov-tunnel-fresh/releases/latest/download/Kerov-Online-amd64.zip)
-
-          ## دانلود مستقیم | Ubuntu AMD64
-
-          | Ubuntu AMD64 | Download | حجم تقریبی / Approx. MB |
-          | --- | --- | ---: |
-          | 22.04 | [Offline 22.04](https://github.com/Mahansimon/kerov-tunnel-fresh/releases/latest/download/Kerov-Offline-Ubuntu-22.04-amd64.zip) | 157 |
-          | 24.04 | [Offline 24.04](https://github.com/Mahansimon/kerov-tunnel-fresh/releases/latest/download/Kerov-Offline-Ubuntu-24.04-amd64.zip) | 132 |
-          | 26.04 | [Offline 26.04](https://github.com/Mahansimon/kerov-tunnel-fresh/releases/latest/download/Kerov-Offline-Ubuntu-26.04-amd64.zip) | 134 |
-          | Online | [Online AMD64](https://github.com/Mahansimon/kerov-tunnel-fresh/releases/latest/download/Kerov-Online-amd64.zip) | 73 |
-          | All ZIPs | [SHA256SUMS](https://github.com/Mahansimon/kerov-tunnel-fresh/releases/latest/download/SHA256SUMS) | — |
-
-          ## نصب آفلاین | Offline install
-
-          فایل **Offline** متناسب با اوبونتوی مقصد و **SHA256SUMS** را در یک پوشه بگذارید. برای استخراج به `unzip` نیاز دارید.
-
-          ```bash
-          (
-            set -euo pipefail
-            . /etc/os-release
-            test "$ID" = ubuntu
-            test "$(dpkg --print-architecture)" = amd64
-            zip="Kerov-Offline-Ubuntu-$VERSION_ID-amd64.zip"
-            awk -v file="$zip" '$2 == "./" file || $2 == file' SHA256SUMS | sha256sum --strict -c -
-            dir=$(mktemp -d)
-            unzip -q "$zip" -d "$dir"
-            cd "$dir/kerov-tunnel"
-            sudo bash kerov-install.sh --check-offline
-            sudo bash kerov-install.sh --offline
-          )
-          ```
-
-          [نصب فایل ساخته‌شده با دستور بالا](docs/Release-6.1.0-FA.md#نصب-بسته-دستی)
-
-          ## اجرا | Launch
-
-          ```bash
-          sudo kerov
-          ```
-
-          [راهنمای فارسی و آپدیت](docs/Release-6.1.0-FA.md) · [English guide](docs/Operator-guide.md) · [Changelog](CHANGELOG.md) · [Releases](https://github.com/Mahansimon/kerov-tunnel-fresh/releases)
-          """)
-          Path("docs/Release-6.1.0-FA.md").write_text(r"""# راهنمای Kerov Tunnel v6.1.0
-
-          [دستور نصب و ساخت بسته](../README.md) · [دانلود آخرین انتشار](https://github.com/Mahansimon/kerov-tunnel-fresh/releases/latest)
-
-          ## انتخاب فایل برای سرور ایران
-
-          روی سرور مقصد این دستورها را بزنید.
-
-          ```bash
-          . /etc/os-release
-          echo "$ID $VERSION_ID"
-          dpkg --print-architecture
-          command -v unzip
-          ```
-
-          اگر نتیجه `ubuntu 24.04` و `amd64` است، فایل `Kerov-Offline-Ubuntu-24.04-amd64.zip` و `SHA256SUMS` همان انتشار را بگیرید. برای 22.04 یا 26.04 فایل متناظر را انتخاب کنید. اگر دستور آخر مسیری نشان نداد، پیش از قطع دسترسی ابزار استخراج را آماده کنید.
-
-          ## ساخت با گوشی
-
-          ۱. از برگهٔ **Actions** گردش کار **Kerov AMD64 Release** را باز کنید.
-
-          ۲. **Run workflow** را بزنید و شاخهٔ **main** را انتخاب کنید. برای انتشار عمومی تیک **Publish** را روشن بگذارید. اگر تیک را بردارید بسته‌های آزمایشی فقط در بخش **Artifacts** همان اجرا در دسترس خواهند بود.
-
-          ۳. صبر کنید تا نصب در کانتینر هر سه نسخهٔ اوبونتو با شبکهٔ قطع‌شده موفق شود. این آزمون اتصال واقعی بین دو سرور یا راه‌اندازی کامل سرویس‌ها پس از ریبوت را بررسی نمی‌کند.
-
-          ۴. برای دریافت خروجی عمومی وارد **Releases** شوید. در بخش **Assets** فایل‌های موردنیاز را بردارید. اگر تغییرات روی شاخهٔ جدا آماده شده‌اند، لینک **Compare and open pull request** در خلاصهٔ اجرا را باز کرده و پس از بررسی، تغییرات را ادغام کنید.
-
-          ## ساخت روی سرور متصل
-
-          اگر مثلاً سرور سازنده اوبونتو ۲۲ و مقصد اوبونتو ۲۴ است، نسخهٔ مقصد را صریح تعیین کنید.
-
-          ```bash
-          curl -fsSL https://raw.githubusercontent.com/Mahansimon/kerov-tunnel-fresh/main/setup-kerov.sh | sudo bash -s -- --offline --target-os 24.04 --target-arch amd64
-          ```
-
-          بستهٔ ساخته‌شده و مقدار SHA256 چاپ‌شده را نگه دارید. فایل را به پوشه‌ای خالی روی سرور مقصد منتقل کنید.
-
-          ## نصب بسته دستی
-
-          روی مقصد دستور زیر را اجرا کنید و مقدار آن را با خروجی سرور سازنده مقایسه کنید.
-
-          ```bash
-          sha256sum kerov-tunnel-full-offline.zip
-          ```
-
-          فقط اگر دو مقدار یکسان بودند، نصب را ادامه دهید.
-
-          ```bash
-          unzip kerov-tunnel-full-offline.zip && cd kerov-tunnel && sudo bash kerov-install.sh --check-offline && sudo bash kerov-install.sh --offline
-          ```
-
-          حجم‌های تقریبی جدول بر اساس انتشار ۲.۱ هستند. حجم دقیق فایل‌ها در صفحهٔ انتشار دیده می‌شود.
-
-          ## به‌روزرسانی
-
-          پیش از تغییر، تنظیمات و اطلاعات بازیابی را در محل امن نگه دارید. روی سرور متصل از منوی ۱۰ استفاده کنید. روی سرور بدون اینترنت فایل جدید را در پوشهٔ خالی استخراج کنید و ابتدا `--check-offline` را اجرا کنید. در صورت خطای نسخهٔ اوبونتو یا هش، نصب را متوقف کنید. بعد از نصب با `sudo kerov` نسخه و وضعیت تونل‌ها را بررسی کنید. برای بارگذاری هستهٔ جدید، تونل مربوط را در زمان مناسب دوباره راه‌اندازی کنید.
-          """)
-          Path("CHANGELOG.md").write_text("""# Kerov Tunnel changelog
-
-          ## v6.1.0
-
-          - Put online installation and offline bundle creation at the top of the README. Added Persian and English instructions and direct downloads.
-          - Aligned the CLI, installer, web panel and release title. Release tags start with the Kerov version.
-          - Continued the AMD64 packaging introduced in [build 2.1](https://github.com/Mahansimon/kerov-tunnel-fresh/releases/tag/amd64-51172521611-1). Full offline ZIPs include local APT packages for Ubuntu 22.04, 24.04 and 26.04.
-          - Preserved the fix for inaccessible legacy core paths and the network-disabled installation checks.
-
-          ## Previous releases
-
-          - [v6.0.0 · Direct-MultiTunnel](docs/Release-6.0.0-FA.md)
-          - [v5.1.0](docs/Release-5.1.0-FA.md)
-          """)
-          paths={line.split("  ",1)[1] for line in Path("SHA256SUMS").read_text().splitlines()}
-          paths.update(["./CHANGELOG.md","./docs/Operator-guide.md","./docs/Release-6.1.0-FA.md"])
-          Path("SHA256SUMS").write_text("".join(sha(s)+"  "+s+"\n" for s in sorted(paths)))
-          PY
-          fi
-          sha256sum --strict --quiet -c SHA256SUMS
           for script in *.sh; do bash -n "$script"; done
-          (cd cores && sha256sum --strict --quiet -c paqet-plus-SHA256SUMS udp2raw-SHA256SUMS)
-          (cd cores/direct && sha256sum --strict --quiet -c ASSETS-SHA256SUMS)
-          (cd cores/overal && sha256sum --strict --quiet -c SHA256SUMS)
+          node --check web/app.js
+          version=$(awk -F'"' '/^KEROV_VERSION = "/ {print $2}' kerov.py)
+          [[ "$version" =~ ^v[0-9]+[.][0-9]+[.][0-9]+$ ]]
+          echo "version=$version" >> "$GITHUB_OUTPUT"
           test -z "$(find cores -type f -iname '*arm*')"
-          git add -- kerov.py README.md SHA256SUMS kerov-install.sh make-offline-bundle.sh web/app.js web/index.html CHANGELOG.md docs/Operator-guide.md docs/Release-6.1.0-FA.md
-          git diff --cached --check
-          git diff --cached --stat
-      - name: Run project tests
+      - name: Run project tests and read-only installer preflight
         run: |
+          set -euo pipefail
           python3 -m venv "$RUNNER_TEMP/venv"
           source "$RUNNER_TEMP/venv/bin/activate"
           pip install -q pytest rich psutil pyyaml cryptography
           python -m pytest -q
           bash kerov-install.sh --check-offline
           git diff --exit-code
-      - name: Save to a separate branch
-        id: save
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          if ! git diff --cached --quiet; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git commit -m "Prepare Kerov v6.1.0 with bilingual installation and release guides"
-            gh auth setup-git
-            branch="kerov-amd64-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-            git push origin "HEAD:refs/heads/$branch"
-            echo "[Compare and open pull request](https://github.com/$GITHUB_REPOSITORY/compare/main...$branch?expand=1)" >> "$GITHUB_STEP_SUMMARY"
-          fi
-          echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
   offline:
     needs: prepare
     runs-on: ubuntu-24.04
@@ -241,17 +63,17 @@ jobs:
         ubuntu: ['22.04', '24.04', '26.04']
     env:
       TARGET: ${{ matrix.ubuntu }}
+      VERSION: ${{ needs.prepare.outputs.version }}
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ needs.prepare.outputs.revision }}
           persist-credentials: false
-      - name: Build full ZIP on an online runner
+      - name: Build a complete single-file offline ZIP
         run: |
           set -euo pipefail
           case "$TARGET" in 22.04|24.04|26.04) ;; *) exit 2 ;; esac
           sha256sum --strict --quiet -c SHA256SUMS
-          sudo env KEROV_OUT_DIR="$RUNNER_TEMP" bash make-offline-bundle.sh --target-arch amd64 --target-os "$TARGET"
+          sudo env KEROV_OUT_DIR="$RUNNER_TEMP" KEROV_RELEASE_SOURCE_TAG="$VERSION" bash make-offline-bundle.sh --target-arch amd64 --target-os "$TARGET"
           mkdir output
           sudo install -m 0644 "$RUNNER_TEMP/kerov-tunnel-full-offline.zip" output/
           cd output
@@ -265,10 +87,14 @@ jobs:
           docker run --rm --network none -v "$RUNNER_TEMP/test/kerov-tunnel:/src:ro" -w /src "ubuntu:$TARGET" bash -ec '
             test -s offline-debs/Packages
             test -s cores/ICMPTunnel-linux-amd64
+            test -s COMPONENT-SOURCES.md
+            sha256sum --strict --quiet -c SHA256SUMS
             bash kerov-install.sh --check-offline
             bash kerov-install.sh --offline
             test -x /usr/local/bin/kerov
             test -s /opt/kerov/web/app.js
+            test ! -e /etc/sysctl.d/99-kerov.conf
+            for source in kerov*.py; do cmp -s "$source" "/opt/kerov/$source"; done
             python3 -c "import rich, psutil, yaml, cryptography"
           '
           mv output/kerov-tunnel-full-offline.zip "output/Kerov-Offline-Ubuntu-$TARGET-amd64.zip"
@@ -280,51 +106,160 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  release:
-    needs: [prepare, offline]
-    if: inputs.publish && github.ref == 'refs/heads/main'
+  assets:
+    needs: prepare
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    permissions:
-      contents: write
+    timeout-minutes: 25
     env:
-      REV: ${{ needs.prepare.outputs.revision }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ needs.prepare.outputs.revision }}
           persist-credentials: false
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: Kerov-AMD64-Ubuntu-*
-          merge-multiple: true
-          path: dist
-      - name: Verify the four archives
+      - name: Discover previous stable tag
+        id: previous
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$REV"
+          git ls-remote --refs --tags origin > "$RUNNER_TEMP/tags"
+          base=$(python3 - "$VERSION" "$RUNNER_TEMP/tags" <<'PY'
+          import re, sys
+          from pathlib import Path
+          def key(v): return tuple(map(int, v[1:].split(".")))
+          tags = [line.rsplit("/", 1)[-1] for line in Path(sys.argv[2]).read_text().splitlines()]
+          candidates = [s for s in tags if re.fullmatch(r"v\d+\.\d+\.\d+", s) and key(s) < key(sys.argv[1])]
+          print(max(candidates, key=key, default=""))
+          PY
+          )
+          if [[ -n "$base" ]]; then
+            git fetch --depth 1 origin "refs/tags/$base:refs/tags/$base"
+          fi
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+      - name: Build runtime ZIP, source offer and compatible delta
+        env:
+          BASE: ${{ steps.previous.outputs.base }}
+        run: |
+          set -euo pipefail
           sha256sum --strict --quiet -c SHA256SUMS
-          git archive --format=zip -9 --prefix=kerov-tunnel/ -o dist/Kerov-Online-amd64.zip "$REV"
+          args=()
+          [[ -z "$BASE" ]] || args+=(--base "$BASE")
+          python3 make-release-assets.py --output "$RUNNER_TEMP/assets" "${args[@]}"
+          for archive in "$RUNNER_TEMP/assets"/*.zip; do unzip -tq "$archive"; done
+          du -h "$RUNNER_TEMP/assets"/*.zip >> "$GITHUB_STEP_SUMMARY"
+      - name: Install previous release and apply delta offline
+        env:
+          BASE: ${{ steps.previous.outputs.base }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          deltas=("$RUNNER_TEMP/assets"/Kerov-Offline-Update-*.zip)
+          if (( ${#deltas[@]} == 0 )); then
+            echo "No compatible app-only delta; the full one-file release is required."
+            exit 0
+          fi
+          test "${#deltas[@]}" -eq 1
+          mkdir -p "$RUNNER_TEMP/old" "$RUNNER_TEMP/delta"
+          (
+            cd "$RUNNER_TEMP/old"
+            gh release download "$BASE" --repo "$GITHUB_REPOSITORY" --pattern 'Kerov-Offline-Ubuntu-24.04-amd64.zip' --pattern SHA256SUMS
+            awk '$2 == "./Kerov-Offline-Ubuntu-24.04-amd64.zip" || $2 == "Kerov-Offline-Ubuntu-24.04-amd64.zip"' SHA256SUMS | sha256sum --strict -c -
+            unzip -q Kerov-Offline-Ubuntu-24.04-amd64.zip
+          )
+          unzip -q "${deltas[0]}" -d "$RUNNER_TEMP/delta"
+          docker pull ubuntu:24.04
+          docker run --rm --network none \
+            -v "$RUNNER_TEMP/old/kerov-tunnel:/src:ro" \
+            -v "$RUNNER_TEMP/delta/kerov-update:/update:ro" \
+            -w /src ubuntu:24.04 bash -ec '
+              bash kerov-install.sh --offline
+              python3 /update/apply-update.py --check
+              python3 /update/apply-update.py
+              grep -Fxq "KEROV_VERSION = \"$1\"" /opt/kerov/kerov.py
+              PYTHONPATH=/opt/kerov python3 -c "import kerov, kerov_web"
+            ' bash "$VERSION"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Kerov-Release-Assets
+          path: ${{ runner.temp }}/assets/*.zip
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    needs: [prepare, offline, assets]
+    if: >-
+      github.repository == 'Mahansimon/kerov-tunnel-fresh' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    concurrency:
+      group: kerov-publish-stable
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      REQUESTED: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Confirm exact new version before publishing
+        id: publish
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          [[ "$VERSION" =~ ^v[0-9]+[.][0-9]+[.][0-9]+$ ]]
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$REQUESTED" != "$VERSION" ]]; then
+            echo "Manual publication requires exact version $VERSION" >&2
+            exit 2
+          fi
+          tag=$(git ls-remote --refs --tags origin "refs/tags/$VERSION")
+          if [[ -n "$tag" ]]; then
+            echo "Tag $VERSION already exists. Previous releases will never be overwritten."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/download-artifact@v8
+        if: steps.publish.outputs.ready == 'true'
+        with:
+          pattern: Kerov-*
+          merge-multiple: true
+          path: dist
+      - name: Verify every release file
+        if: steps.publish.outputs.ready == 'true'
+        run: |
+          set -euo pipefail
           cd dist
-          unzip -tq Kerov-Online-amd64.zip
+          test -s Kerov-Online-amd64.zip
+          test -s Kerov-Component-Sources.zip
           for os in 22.04 24.04 26.04; do
             file="Kerov-Offline-Ubuntu-$os-amd64.zip"
-            unzip -tq "$file"
             test "$(unzip -p "$file" kerov-tunnel/offline-debs/platform)" = "ubuntu-$os-amd64"
           done
-          test "$(find . -type f | wc -l)" -eq 4
+          for zip in *.zip; do unzip -tq "$zip"; done
           sha256sum ./*.zip > SHA256SUMS
           sha256sum --strict -c SHA256SUMS
           du -h *.zip >> "$GITHUB_STEP_SUMMARY"
-      - name: Publish new public release
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Publish new public release (never overwrite)
+        if: steps.publish.outputs.ready == 'true'
         run: |
           set -euo pipefail
-          version=$(awk -F'"' '/^KEROV_VERSION = "/ {print $2}' kerov.py)
-          [[ "$version" =~ ^v[0-9]+[.][0-9]+[.][0-9]+$ ]]
-          tag="$version"
-          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            tag="$version-build.$GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT"
-          fi
-          gh release create "$tag" dist/*.zip dist/SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$REV" --title "Kerov Tunnel $tag · AMD64" --notes "Linux AMD64. For offline installation, choose the Offline ZIP matching your Ubuntu version. The Online ZIP and source archives require internet for dependencies. Offline installation tested in containers with networking disabled. Revision $REV." >> "$GITHUB_STEP_SUMMARY"
+          test -z "$(git ls-remote --refs --tags origin "refs/tags/$VERSION")"
+          notes="$RUNNER_TEMP/release-notes.md"
+          cat > "$notes" <<EOF
+          ## Kerov Tunnel $VERSION · AMD64
+
+          For a new offline install transfer **one** Offline ZIP matching Ubuntu 22.04, 24.04 or 26.04. Each contains the existing bundled runtime engines, local APT packages and an internal checksum manifest. The online ZIP needs internet for dependencies.
+          Full offline installation was tested in network-disabled containers; peer connectivity, external service enrollment (including Tailscale), reboot and live production operation are separate tests.
+
+          If a compatible incremental update is present, it is strictly for the base version named in its filename. Otherwise use the full offline ZIP. The checksum asset is optional on the target but provides trusted outer file hashes.
+
+          Corresponding source for C-Tunnel, Psiphon, Rakhsh and Shabdiz is available without additional charge in [Kerov-Component-Sources.zip](https://github.com/$GITHUB_REPOSITORY/releases/download/$VERSION/Kerov-Component-Sources.zip), beside the runtime ZIPs in this same release. It is not required for installation. License notices remain in the binary distributions.
+
+          Revision: $GITHUB_SHA
+          EOF
+          gh release create "$VERSION" dist/*.zip dist/SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Kerov Tunnel $VERSION · AMD64" --notes-file "$notes" >> "$GITHUB_STEP_SUMMARY"

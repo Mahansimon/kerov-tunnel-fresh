@@ -19,7 +19,6 @@ if [ -r /etc/os-release ]; then
 fi
 SRC_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 CORES_DIR="$SRC_DIR/cores"
-source "$SRC_DIR/udp2raw-bundle.sh"
 KEROV_DIR="/opt/kerov"
 KEROV_ETC="/etc/kerov"
 
@@ -30,13 +29,15 @@ strict_offline=false
 repair_dependencies=false
 check_only=false
 upgrade=false
+apply_network_tuning=false
 icmp_core=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --cli-only) cli_only=true ;;
     --offline) offline=true; strict_offline=true ;;
     --check-offline) offline=true; check_only=true ;;
-    --upgrade) upgrade=true; offline=true ;;
+    --upgrade) upgrade=true; offline=true; strict_offline=true ;;
+    --apply-network-tuning) apply_network_tuning=true ;;
     --repair-dependencies) repair_dependencies=true ;;
     --ctunnel-core-only) ctunnel_core_only=true ; offline=true ;;
     --icmp-core)
@@ -44,12 +45,43 @@ while [ "$#" -gt 0 ]; do
       icmp_core="$2"
       shift
       ;;
+    --help|-h) echo "Usage: sudo bash kerov-install.sh [--offline | --check-offline | --cli-only | --repair-dependencies | --ctunnel-core-only] [--apply-network-tuning] [--icmp-core FILE]"; exit 0 ;;
     *) err "Usage: sudo bash kerov-install.sh [--cli-only | --offline | --check-offline | --upgrade | --repair-dependencies | --ctunnel-core-only] [--icmp-core /path/to/ICMPTunnel-linux-amd64]" ;;
   esac
   shift
 done
 if [ -n "$icmp_core" ] && [ ! -f "$icmp_core" ]; then
   err "ICMP core file not found: $icmp_core"
+fi
+
+if [[ "$apply_network_tuning" == true && ( "$check_only" == true || "$upgrade" == true || "$repair_dependencies" == true || "$ctunnel_core_only" == true ) ]]; then
+  err "--apply-network-tuning is only for installation."
+fi
+if [[ "$check_only" == true && ( "$upgrade" == true || "$cli_only" == true || "$ctunnel_core_only" == true || "$repair_dependencies" == true ) ]]; then
+  err "Conflicting installer modes."
+fi
+
+# Fail closed on missing/corrupt checksums before sourcing shell helpers or changing the host.
+[[ -f "$SRC_DIR/SHA256SUMS" && ! -L "$SRC_DIR/SHA256SUMS" ]] ||
+  err "Missing release checksum manifest. Extract a complete trusted Kerov archive."
+(cd "$SRC_DIR" && sha256sum --strict --quiet -c SHA256SUMS) ||
+  err "Release file verification failed. Extract a clean ZIP."
+for runtime_file in "$SRC_DIR"/*.sh "$SRC_DIR"/kerov*.py "$SRC_DIR"/web/*; do
+  [[ -f "$runtime_file" && ! -L "$runtime_file" ]] || err "Invalid runtime file: $runtime_file"
+  runtime_path="./${runtime_file#"$SRC_DIR/"}"
+  awk -v file="$runtime_path" '$2==file{found=1} END{exit !found}' "$SRC_DIR/SHA256SUMS" ||
+    err "Unlisted runtime file: $runtime_path"
+done
+source "$SRC_DIR/udp2raw-bundle.sh"
+
+# Reinstalling a full offline release on an existing host uses the same file rollback
+# and service restart transaction as the online updater. No network is used.
+if [[ "$offline" == true && "$upgrade" == false && "$check_only" == false && "$cli_only" == false &&
+      "$ctunnel_core_only" == false && "$repair_dependencies" == false && -d "$SRC_DIR/offline-debs" &&
+      -f "$KEROV_DIR/kerov.py" ]]; then
+  [[ "$apply_network_tuning" == false && -z "$icmp_core" ]] ||
+    err "Apply optional tuning or custom ICMP changes separately from a full offline upgrade."
+  exec bash "$SRC_DIR/setup-kerov.sh" --local-update "$SRC_DIR"
 fi
 
 run_dependency_step() {
@@ -487,11 +519,12 @@ install_cli() {
   install_overal_core
   install -d "$KEROV_DIR"
   install_direct_assets
-  install_release_file 0644 "$SRC_DIR/kerov_health.py" "$KEROV_DIR/kerov_health.py"
-  install_release_file 0755 "$SRC_DIR/kerov.py" "$KEROV_DIR/kerov.py"
-  local file
-  for file in kerov_web.py kerov_web_worker.py kerov_web_form.py kerov_balance.py kerov_balance_auto.py kerov_balance_gre.py kerov_tailscale.py kerov_rakhsh.py kerov_overal.py kerov_overal_shield.py kerov_overal_ops.py kerov_overal_gateway.py kerov_overal_ssh.py kerov_overal_smart.py kerov_direct.py setup-kerov.sh; do
-    install_release_file 0644 "$SRC_DIR/$file" "$KEROV_DIR/$file"
+  local file mode
+  # The manifest above verifies every module, including future UI/doctor/backup modules.
+  for file in "$SRC_DIR"/kerov*.py "$SRC_DIR/setup-kerov.sh"; do
+    mode=0644
+    [[ "${file##*/}" != kerov.py ]] || mode=0755
+    install_release_file "$mode" "$file" "$KEROV_DIR/${file##*/}"
   done
   install -d -m 0755 "$KEROV_DIR/web"
   for file in "$SRC_DIR"/web/*; do
@@ -529,20 +562,41 @@ PYFONT
   fi
 }
 
+# Whole-host kernel settings are opt-in, identically for online and offline installation.
+# Do not reload unrelated sysctl configuration.
+maybe_apply_network_tuning() {
+  if [[ "$apply_network_tuning" == false ]]; then
+    info "Global kernel/network tuning left unchanged. To opt in use --apply-network-tuning."
+    return
+  fi
+  modprobe tcp_bbr 2>/dev/null || warn "BBR module unavailable."
+  cat > /etc/sysctl.d/99-kerov.conf <<'EOF'
+net.ipv4.ip_forward = 1
+net.core.default_qdisc = fq
+net.ipv4.tcp_congestion_control = bbr
+net.core.rmem_max = 67108864
+net.core.wmem_max = 67108864
+net.core.rmem_default = 33554432
+net.core.wmem_default = 33554432
+net.ipv4.tcp_rmem = 4096 87380 33554432
+net.ipv4.tcp_wmem = 4096 65536 33554432
+net.core.netdev_max_backlog = 16384
+net.ipv4.tcp_mtu_probing = 1
+EOF
+  if ! sysctl -p /etc/sysctl.d/99-kerov.conf; then
+    warn "Some optional tuning settings could not be applied. Review /etc/sysctl.d/99-kerov.conf."
+  fi
+}
+
 if [ "$ctunnel_core_only" = true ]; then
   command -v systemctl >/dev/null 2>&1 || err "Required command not found: systemctl"
   install_ctunnel_core
   exit 0
 fi
 
-if [[ "$offline" == true && "$upgrade" == false ]]; then
+if [[ "$offline" == true ]]; then
   arch=$(kerov_udp2raw_arch) || err "Unsupported CPU."
   info "Offline checks for $ID $VERSION_ID / $arch"
-  if [[ -f "$SRC_DIR/SHA256SUMS" ]]; then
-    (cd "$SRC_DIR" && sha256sum -c --quiet --strict SHA256SUMS) || err "Release file verification failed. Extract a clean ZIP."
-  else
-    warn "No top-level checksum file. Checking individual assets."
-  fi
   for file in kerov.py kerov_{health,web,web_form,web_worker,rakhsh,overal,overal_shield,overal_ops,overal_gateway,overal_ssh,overal_smart,direct,balance,balance_auto,balance_gre,tailscale}.py setup-kerov.sh web/app.js; do
     [[ -s "$SRC_DIR/$file" ]] || err "Missing release file: $file"
   done
@@ -576,8 +630,13 @@ if [[ "$offline" == true && "$upgrade" == false ]]; then
     cd "$CORES_DIR/direct"
     sha256sum --strict --status -c ASSETS-SHA256SUMS
   ) || err "Missing or invalid Direct-MultiTunnel binaries."
-  kerov_udp2raw_bundled "$CORES_DIR" "$arch" >/dev/null || warn "No compatible udp2raw in bundle."
-  [[ -d "$SRC_DIR/offline-debs" ]] || warn "Base ZIP only. System packages must already be installed."
+  if [[ -d "$SRC_DIR/offline-debs" ]]; then
+    kerov_udp2raw_bundled "$CORES_DIR" "$arch" >/dev/null || err "Complete offline bundle lacks verified udp2raw."
+    [[ -s "$CORES_DIR/ICMPTunnel-linux-amd64" ]] || err "Complete offline bundle lacks the ICMP core."
+  else
+    kerov_udp2raw_bundled "$CORES_DIR" "$arch" >/dev/null || warn "No compatible udp2raw in bundle."
+    warn "Base ZIP only. System packages must already be installed."
+  fi
 fi
 if [ "$cli_only" = true ] || [ "$offline" = true ]; then
   if [[ "$offline" == true && "$cli_only" == false && -d "$SRC_DIR/offline-debs" ]]; then
@@ -612,9 +671,6 @@ if [ "$cli_only" = true ] || [ "$offline" = true ]; then
   PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$KEROV_DIR" python3 -c 'import rich, yaml, psutil' 2>/dev/null ||
     err "Missing Python dependencies. Build the offline ZIP on a matching online server with make-offline-bundle.sh or install python3-rich python3-yaml python3-psutil."
   python3 -B -c 'import cryptography' 2>/dev/null || warn "Install python3-cryptography to enable encrypted CLI links and password recovery."
-  if [[ "$upgrade" == true && "$strict_offline" == false ]]; then
-    install_feature_dependencies true
-  fi
   for tool in openssl ss wg wg-quick iptables ipsec swanctl socat nginx; do
     command -v "$tool" >/dev/null || warn "Missing dependency: $tool. Related features may be unavailable."
   done
@@ -631,6 +687,7 @@ if [ "$cli_only" = true ] || [ "$offline" = true ]; then
   install_local_udp2raw || warn "For Kerov-UDP, install udp2raw or include it in cores/udp2raw before running --offline."
   install_added_cores
   install_cli
+  maybe_apply_network_tuning
   exit 0
 fi
 command -v apt-get >/dev/null 2>&1 || err "apt-get not found. Ubuntu/Debian is required."
@@ -651,35 +708,22 @@ echo -e "${C_N}"
 
 info "Installing system dependencies..."
 export DEBIAN_FRONTEND=noninteractive
-info "Preparing noninteractive firewall settings for APT."
-echo "iptables-persistent iptables-persistent/autosave_v4 boolean true" | debconf-set-selections 2>/dev/null || true
-echo "iptables-persistent iptables-persistent/autosave_v6 boolean true" | debconf-set-selections 2>/dev/null || true
 
 run_dependency_step "Refreshing APT package lists from configured repositories" apt-get update ||
   err "APT could not refresh package lists. Review the repository errors above."
 
-base_packages=(python3 python3-cryptography python3-pip curl wget jq tar gzip unzip ca-certificates openssl
-  iproute2 iputils-ping iptables libpcap-dev strongswan wireguard-tools socat nano)
-extra_packages=(python3-rich python3-yaml python3-psutil iptables-persistent libpcap0.8 strongswan-pki)
+# Same runtime dependencies as the complete offline package; do not install
+# iptables-persistent or save the server's firewall policy as a side effect.
+base_packages=(python3 python3-rich python3-psutil python3-yaml python3-cryptography iproute2 openssl ca-certificates iputils-ping iptables libpcap-dev strongswan strongswan-swanctl wireguard-tools socat tar gzip curl wget jq unzip procps kmod systemd xz-utils strongswan-pki nginx certbot openssh-client tor tor-geoipdb)
 info "APT can wait up to 300 seconds for another package operation to release the dpkg lock."
-info "Requested packages: ${base_packages[*]} ${extra_packages[*]}"
-if ! run_dependency_step "Downloading and installing system packages" \
-  apt-get -o DPkg::Lock::Timeout=300 install -y "${base_packages[@]}" "${extra_packages[@]}"; then
-  warn "Retrying with the base packages: ${base_packages[*]}"
-  run_dependency_step "Downloading and installing base packages" \
-    apt-get -o DPkg::Lock::Timeout=300 install -y "${base_packages[@]}" ||
-    err "APT could not install the base packages. Review the package errors above."
-fi
+info "Requested packages: ${base_packages[*]}"
+run_dependency_step "Downloading and installing system packages" \
+  install_apt_packages -o DPkg::Lock::Timeout=300 --no-remove --no-install-recommends install -y "${base_packages[@]}" ||
+  err "APT could not install required dependencies. Review the package errors above."
 install_feature_dependencies false
-
-info "Checking Python dependencies: rich, yaml, psutil."
-if ! python3 -c "import rich, yaml, psutil" >/dev/null 2>&1; then
-  run_dependency_step "Installing Python modules: rich, pyyaml, psutil" \
-    pip3 install --break-system-packages rich pyyaml psutil ||
-    run_dependency_step "Retrying Python modules with the compatibility command" \
-      pip3 install rich pyyaml psutil ||
-    err "Python dependencies could not be installed. Review the pip errors above."
-fi
+info "Checking Python dependencies: rich, yaml, psutil, cryptography."
+python3 -c 'import rich, yaml, psutil, cryptography' >/dev/null 2>&1 ||
+  err "Required Python dependencies are unavailable after APT."
 ok "Python dependencies are available."
 
 mkdir -p "$KEROV_DIR" "$KEROV_ETC"/{brokennode,backhaul,paqet,dagger,gretap,udp,tls,meta} /etc/brokennode /etc/DaggerConnect /opt/paqet-plus /root/backhaul-core
@@ -698,23 +742,6 @@ if ! install_local_udp2raw; then
   rm -rf -- "$udp_download_dir"
 fi
 
-# 6) Kernel BBR & forwarding tuning
-modprobe tcp_bbr 2>/dev/null || true
-cat > /etc/sysctl.d/99-kerov.conf <<'EOF'
-net.ipv4.ip_forward = 1
-net.core.default_qdisc = fq
-net.ipv4.tcp_congestion_control = bbr
-net.core.rmem_max = 67108864
-net.core.wmem_max = 67108864
-net.core.rmem_default = 33554432
-net.core.wmem_default = 33554432
-net.ipv4.tcp_rmem = 4096 87380 33554432
-net.ipv4.tcp_wmem = 4096 65536 33554432
-net.core.netdev_max_backlog = 16384
-net.ipv4.tcp_mtu_probing = 1
-EOF
-sysctl --system >/dev/null 2>&1 || true
-
 # 7) Install additional engines and the Kerov CLI
 install_brokennode_core
 install_dagger_and_backhaul
@@ -722,5 +749,6 @@ install_paqet_core
 install_added_cores
 install_ctunnel_core
 install_cli
+maybe_apply_network_tuning
 echo ""
 if [ -t 0 ]; then exec /usr/local/bin/kerov; fi
