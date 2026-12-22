@@ -31,7 +31,7 @@ async function serve(route){
   const u=new URL(route.request().url()),p=u.pathname;
   if(u.host!=="kerov.test")return route.abort();
   if(p.startsWith("/api/")){
-    const result=p==="/api/session"?{username:"admin",role:"admin",viewer:false,version:"v6.3.0"}:
+    const result=p==="/api/session"?{username:"admin",role:"admin",viewer:false,version:"v6.4.0"}:
       p==="/api/snapshot"?{metrics:{sample:Math.floor(Date.now()/1000),cpu:24,ram:38,disk:42},tunnels:[]}:
       p==="/api/tunnel-form"?route.request().method()==="GET"?{directions:catalog,serverIp:"192.0.2.1"}:schema(route.request().postDataJSON().values):
       p==="/api/history"?{history:[]}:p.includes("timeline")?{samples:[],daily:[],events:[],persistent:true}:{};
