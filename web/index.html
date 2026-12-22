@@ -23,12 +23,27 @@
   </section>
 
   <div id="panel" class="layout" hidden>
-    <aside class="sidebar">
-        <a class="brand" href="#" data-page="overview"><span class="brand-mark" aria-hidden="true">⌁</span><span class="brand-type"><strong>Kerov Tunnel</strong><small>v6.2.0</small></span></a>
+    <header class="topbar page-header shell-header">
+        <a class="brand" href="#" data-page="overview"><span class="brand-mark" aria-hidden="true">⌁</span><span class="brand-type"><strong>KEROV</strong><small>v6.3.0</small></span></a>
         <button type="button" id="mobile-nav-toggle" class="button ghost mobile-nav-toggle"
           data-act="mobile-navigation" data-aria="panelNav" aria-controls="panel-nav" aria-expanded="false">
-          <span id="mobile-nav-label"></span><span aria-hidden="true">▾</span>
+          <span id="mobile-nav-label"></span><span aria-hidden="true">☰</span>
         </button>
+
+        <div class="page-heading"><div><h1 id="page-title"></h1><p id="page-summary"></p></div></div>
+        <div class="header-controls">
+          <span id="live-badge" class="online"><i></i><span>—</span></span>
+          <button type="button" class="button icon-button" data-act="pause" id="live-toggle" data-aria="pauseLive" aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg></button>
+          <button type="button" class="button icon-button" data-act="theme" data-aria="theme"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11Z"/></svg></button>
+          <button type="button" class="button icon-button" data-act="search" data-aria="jumpSearch" aria-keyshortcuts="Control+K Meta+K"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 16l5 5M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0"/></svg></button>
+          <button type="button" class="button ghost language" data-act="language"></button>
+          <button type="button" class="button icon-button primary" data-page="create" data-aria="create"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg></button>
+          <button type="button" class="button icon-button" data-act="logout" data-aria="logout"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4H4v16h6M9 12h12m-5-5 5 5-5 5"/></svg></button>
+          <button class="button ghost notice-button" type="button" id="notice-button" data-aria="notifications"><span class="notice-label" data-text="notifications"></span><b id="notice-count"></b></button>
+        </div>
+        <button class="button primary" type="button" data-page="create" id="create-button"><span aria-hidden="true">＋</span> <span data-text="create">Create tunnel</span></button>
+      </header>
+    <aside class="sidebar">
         <nav id="panel-nav" class="panel-nav" aria-label="Panel navigation" data-aria="panelNav">
           <button type="button" class="nav-item" data-page="overview" data-text="overview">Overview</button>
           <button type="button" class="nav-item" data-page="tunnels" data-text="tunnels">Tunnels</button>
@@ -43,23 +58,9 @@
     </aside>
     <div class="workspace">
       <main id="main">
-      <header class="topbar page-header">
-        <div class="page-heading"><div><h1 id="page-title"></h1><p id="page-summary"></p></div></div>
-        <div class="header-controls">
-          <span id="live-badge" class="online"><i></i><span>—</span></span>
-          <button type="button" class="button icon-button" data-act="pause" id="live-toggle" data-aria="pauseLive" aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg></button>
-          <button type="button" class="button icon-button" data-act="theme" data-aria="theme"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11Z"/></svg></button>
-          <button type="button" class="button icon-button" data-act="search" data-aria="jumpSearch" aria-keyshortcuts="Control+K Meta+K"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 16l5 5M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0"/></svg></button>
-          <button type="button" class="button ghost language" data-act="language"></button>
-          <button type="button" class="button icon-button primary" data-page="create" data-aria="create"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg></button>
-          <button type="button" class="button icon-button" data-act="logout" data-aria="logout"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4H4v16h6M9 12h12m-5-5 5 5-5 5"/></svg></button>
-          <button class="button ghost notice-button" type="button" id="notice-button" data-aria="notifications"><span class="notice-label" data-text="notifications"></span><b id="notice-count"></b></button>
-        </div>
-        <button class="button primary" type="button" data-page="create" id="create-button"><span aria-hidden="true">＋</span> <span data-text="create">Create tunnel</span></button>
-      </header>
         <div id="access-banner" class="tag" hidden data-text="viewerLabel"></div>
         <section id="overview" class="page">
-          <div id="alerts" hidden class="alert-strip" role="status"></div>
+
           <div id="ops" hidden class="card report-panel"></div>
           <details class="arrange"><summary data-text="arrange"></summary>
             <div id="order-list"></div><button type="button" class="button ghost" id="order-reset" data-text="restoreOrder"></button>
@@ -69,6 +70,7 @@
             <article id="tile-traffic" class="card network">
               <div class="card-heading"><div><h2 data-text="traffic">Network traffic</h2><p id="traffic-range-label" class="muted"></p></div>
                 <div class="chart-ranges" role="group" aria-label="Traffic time range" data-aria="trafficRange">
+                  <select id="overview-range" data-aria="trafficRange"><option value="30">30s</option><option value="60">60s</option><option value="120" selected>120s</option></select>
                   <button class="button ghost range" type="button" data-range="30" aria-pressed="false"></button>
                   <button class="button ghost range" type="button" data-range="60" aria-pressed="false"></button>
                   <button class="button ghost range" type="button" data-range="120" aria-pressed="true"></button>
@@ -81,9 +83,9 @@
               <canvas id="traffic-chart" role="img" aria-label="Server throughput chart" data-aria="traffic"></canvas>
             </article>
             <article id="tile-fleet" class="card fleet">
-              <div class="card-heading"><div><h2 data-text="fleet">Tunnel health</h2><p data-text="fleetHint">Managed service status</p></div><span class="node-icon" aria-hidden="true">⇄</span></div>
+              <div class="card-heading"><div><h2 data-text="fleet">Tunnel health</h2><p data-text="fleetHint">Managed service status</p></div><span class="mobile-fleet-number"><b id="fleet-mobile-active">—</b> / <span id="fleet-mobile-total">—</span> <span data-text="active">Active</span></span></div>
               <div class="fleet-center">
-                <div id="fleet-ring" class="fleet-ring"><canvas id="fleet-canvas" aria-hidden="true"></canvas><strong id="fleet-total">—</strong><small data-text="total">Total</small></div>
+                <div id="fleet-ring" class="fleet-ring"><canvas id="fleet-canvas" aria-hidden="true"></canvas><strong><span id="fleet-active-ring">—</span><small> / <span id="fleet-total">—</span></small></strong><small data-text="active">Active</small></div>
                 <div class="fleet-key">
                   <span class="fleet-active"><i></i><b data-text="active">Active</b><strong id="fleet-active">—</strong></span>
                   <span class="fleet-stopped"><i></i><b data-text="inactive">Stopped</b><strong id="fleet-stopped">—</strong></span>
@@ -91,17 +93,19 @@
                   <span class="fleet-other"><i></i><b data-text="other">Other</b><strong id="fleet-other">—</strong></span>
                 </div>
               </div>
-              <div id="fleet-tunnels" class="fleet-tunnels"></div>
+              <div id="fleet-segments" class="fleet-segments" aria-hidden="true"></div>
+              <details id="incident-details" class="incident-details" open hidden><summary id="incident-summary" data-text="serviceAlerts"></summary><div id="alerts" hidden class="alert-strip" role="status"></div></details>
+              <details class="fleet-details"><summary data-text="tunnels">Tunnels</summary><div id="fleet-tunnels" class="fleet-tunnels"></div></details>
             </article>
             <article id="tile-recent" class="card table-card overview-table-card">
-              <div class="card-heading"><div><h2 data-text="recent">Managed tunnels</h2><p data-text="recentHint">Service state and interface throughput</p></div><button type="button" class="button ghost" data-page="tunnels" data-text="viewAll">View all</button></div>
+              <div class="card-heading"><div><h2 data-text="recent">Managed tunnels</h2><p data-text="recentHint">Service state and interface throughput</p></div><button type="button" class="button ghost" data-page="tunnels" id="overview-count">View all</button></div>
               <div id="overview-table"></div>
             </article>
 
           </div>
           <div class="overview-lead">
             <article id="tile-flow" class="card flow-card">
-              <div class="card-heading"><div><h2 class="display-heading" data-text="flow">Traffic flow</h2><p data-text="flowHint">Live tunnel throughput</p></div><span class="tag" id="flow-count"></span></div>
+              <div class="card-heading"><div><h2 class="display-heading" data-text="flow">Command center</h2><p data-text="flowHint">Tunnel status</p></div><span class="tag" id="flow-count"></span></div>
               <div id="traffic-flow"></div>
             </article>
             <article id="tile-node" class="card node-summary">
@@ -317,7 +321,7 @@
             <h2 data-text="displayTitle"></h2><p data-text="localDisplay"></p>
             <div class="prefs-grid">
               <label class="form-field"><span data-text="accentLabel"></span><select id="pref-accent">
-                <option value="copper" data-text="copper"></option><option value="wine" data-text="wine"></option>
+                <option value="teal" data-text="teal">Teal &amp; violet</option><option value="copper" data-text="copper"></option><option value="wine" data-text="wine"></option>
                 <option value="jade" data-text="jade"></option><option value="sky" data-text="sky"></option></select></label>
               <label class="form-field"><span data-text="fontSize"></span><select id="pref-size"><option value="regular">16 px</option><option value="large">18 px</option><option value="largest">20 px</option></select></label>
               <label class="form-field"><span data-text="fontFace"></span><select id="pref-face"><option value="vazir">Vazirmatn</option><option value="peyda">Peyda · Local</option><option value="yekan">Yekan Bakh · Local</option><option value="noto">Noto Sans</option><option value="system" data-text="systemFont"></option></select></label>
@@ -351,6 +355,12 @@
         </section>
       </main>
     </div>
+    <nav class="bottom-nav" data-aria="panelNav" aria-label="Panel navigation">
+      <button type="button" class="nav-item" data-page="overview" data-text="overview">Overview</button>
+      <button type="button" class="nav-item" data-page="tunnels" data-text="tunnels">Tunnels</button>
+      <button type="button" class="nav-item" data-page="speed" data-text="testShort">Test</button>
+      <button type="button" id="bottom-more" class="nav-item" data-act="more-navigation" data-text="moreNav" aria-controls="panel-nav" aria-expanded="false">More</button>
+    </nav>
   </div>
 
   <dialog id="balance-dialog" class="modal creation-dialog" aria-labelledby="balance-dialog-title">

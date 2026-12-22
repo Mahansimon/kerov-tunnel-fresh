@@ -1,4 +1,4 @@
-# Kerov Tunnel v6.2.0
+# Kerov Tunnel v6.3.0
 
 ### نصب آنلاین | Online install
 
@@ -12,7 +12,7 @@ curl -fsSL https://raw.githubusercontent.com/Mahansimon/kerov-tunnel-fresh/main/
 curl -fsSL https://raw.githubusercontent.com/Mahansimon/kerov-tunnel-fresh/main/setup-kerov.sh | sudo bash -s -- --offline
 ```
 
-خروجی `kerov-tunnel-full-offline.zip` برای همان نسخهٔ اوبونتو ساخته می‌شود. [ساخت برای نسخهٔ دیگر](docs/Release-6.2.0-FA.md)
+خروجی `kerov-tunnel-full-offline.zip` برای همان نسخهٔ اوبونتو ساخته می‌شود. [ساخت برای نسخهٔ دیگر](docs/Release-6.3.0-FA.md)
 
 [![Build](https://github.com/Mahansimon/kerov-tunnel-fresh/actions/workflows/kerov-amd64.yml/badge.svg?branch=main)](https://github.com/Mahansimon/kerov-tunnel-fresh/actions/workflows/kerov-amd64.yml)
 [![Release](https://img.shields.io/github/v/release/Mahansimon/kerov-tunnel-fresh?label=release)](https://github.com/Mahansimon/kerov-tunnel-fresh/releases/latest)
@@ -50,7 +50,7 @@ curl -fsSL https://raw.githubusercontent.com/Mahansimon/kerov-tunnel-fresh/main/
 )
 ```
 
-[نصب فایل ساخته‌شده با دستور بالا](docs/Release-6.2.0-FA.md#نصب-بسته-دستی)
+[نصب فایل ساخته‌شده با دستور بالا](docs/Release-6.3.0-FA.md#نصب-بسته-دستی)
 
 ## اجرا | Launch
 
@@ -58,4 +58,4 @@ curl -fsSL https://raw.githubusercontent.com/Mahansimon/kerov-tunnel-fresh/main/
 sudo kerov
 ```
 
-[راهنمای فارسی و آپدیت](docs/Release-6.2.0-FA.md) · [English guide](docs/Operator-guide.md) · [Changelog](CHANGELOG.md) · [Releases](https://github.com/Mahansimon/kerov-tunnel-fresh/releases)
+[راهنمای فارسی و آپدیت](docs/Release-6.3.0-FA.md) · [English guide](docs/Operator-guide.md) · [Changelog](CHANGELOG.md) · [Releases](https://github.com/Mahansimon/kerov-tunnel-fresh/releases)

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Kerov Tunnel v6.2.0 — Multi-Core Tunnel Manager & Smart Benchmark CLI
+Kerov Tunnel v6.3.0 — Multi-Core Tunnel Manager & Smart Benchmark CLI
 Engines:
   [Reverse] BrokenNode (12 transports incl. ip-spoofing)
             DaggerConnect v4.3.1 (13 transports)
@@ -22,6 +22,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
 from datetime import datetime
 import json
+import math
 import tarfile
 import urllib.request
 import urllib.parse
@@ -490,9 +491,9 @@ UI_MAX_W = 124
 def _compact():
     return console.width < 68 or os.environ.get("KEROV_COMPACT") == "1"
 
-KEROV_VERSION = "v6.2.0"
+KEROV_VERSION = "v6.3.0"
 CLI_PALETTES = ui.palettes(console)
-ACCENT, DIVIDER, CREAM, MUTED = CLI_PALETTES["copper"]
+ACCENT, DIVIDER, CREAM, MUTED = CLI_PALETTES["teal"]
 OK_C, BAD_C, WARN_C, DOWN_C, UP_C = ui.semantic_colors(console)
 
 
@@ -608,53 +609,60 @@ def _last_winner():
 
 
 def render_footer_bar(hints: str = None):
-    console.print(Text(hints or "1–12 Select · / Search · A Arrows · ? Help · H Theme · Q Quit", style=MUTED))
+    if hints:
+        console.print(Text(hints, style=MUTED))
+        return
+    arrows=ui.glyph(console,"↑↓","UP/DOWN")
+    line=Text.assemble((arrows+" Navigate  ",CREAM),("Enter",f"bold {WARN_C}"),(" Open  ",CREAM),
+                       ("Q",f"bold {WARN_C}"),(" Exit  ",CREAM),("1-12 / Search ? Help H Theme A Picker",MUTED))
+    console.print(line)
+
+
+_main_header_cache = None
+
+
+def _uptime_label():
+    try:
+        seconds = max(0,int(time.time()-psutil.boot_time()))
+        days, rem=divmod(seconds,86400); hours, rem=divmod(rem,3600); minutes=rem//60
+        return f"{days}d {hours}h {minutes}m" if days else f"{hours}h {minutes}m"
+    except (OSError,ValueError,psutil.Error):
+        return None
 
 
 def render_header(*, main_menu=False):
+    global _main_header_cache
     w = _ui_width()
     console.clear()
-
-    tunnels = list_tunnels()
-    online = sum(1 for t in tunnels if t["status"] == "active")
-    cpu_pct = psutil.cpu_percent()
-    mem = psutil.virtual_memory()
-    rx_mbps, tx_mbps = _sample_net_mbps()
-    bbr = run_cmd(["sysctl", "-n", "net.ipv4.tcp_congestion_control"]).stdout.strip()
-    wd_active = run_cmd(["systemctl", "is-active", "kerov-watchdog"]).stdout.strip() == "active"
-    installed_cores = sum(
-        1 for k in ("brokennode", "dagger", "backhaul", "paqet", "udp2raw", "ipsec")
-        if os.access(core_executable(k), os.X_OK) and (k!="udp2raw" or os.access(BINS["wg"],os.X_OK))
-    )
-    installed_cores += int(os.access(BINS["icmp"], os.X_OK))
-    os_name = get_os_name().replace(" LTS", "")
-
-    heading = Text(f"[K] KEROV TUNNEL {KEROV_VERSION}", style=f"bold {ACCENT}")
-    heading.append(f"  {ui.glyph(console, '·', '-')}  {os_name}", style=MUTED)
-    console.print(_cli_panel(heading, border_style=ACCENT))
-    status = Text()
-    status.append(f"● {online}/{len(tunnels)} running", style=OK_C if online else MUTED)
-    installed_cores += int(_ctunnel_ready()) + int(shutil.which("tailscale") is not None)
-    installed_cores += int(os.access(BINS["rakhsh"], os.X_OK))
+    tunnels=list_tunnels()
+    active=sum(t["status"]=="active" for t in tunnels)
+    stopped=sum(t["status"] in ("inactive","failed","dead","stopped") for t in tunnels)
+    other=len(tunnels)-active-stopped
+    status=Text.assemble((ui.glyph(console,"●","*")+f" {active} ACTIVE",f"bold {OK_C}"),
+                         (f"  {ui.glyph(console,'·','-')}  {stopped} STOPPED",CREAM))
+    if other:status.append(f"  {ui.glyph(console,'·','-')}  {other} OTHER",style=MUTED)
+    cpu=psutil.cpu_percent();memory=psutil.virtual_memory()
+    try:disk=psutil.disk_usage("/").percent
+    except (OSError,psutil.Error):disk=None
+    rx,tx=_sample_net_mbps()
+    bbr=run_cmd(["sysctl","-n","net.ipv4.tcp_congestion_control"]).stdout.strip()
+    wd_active=run_cmd(["systemctl","is-active","kerov-watchdog"]).stdout.strip()=="active"
+    installed_cores=sum(1 for k in ("brokennode","dagger","backhaul","paqet","udp2raw","ipsec")
+                        if os.access(core_executable(k),os.X_OK) and (k!="udp2raw" or os.access(BINS["wg"],os.X_OK)))
+    installed_cores+=int(os.access(BINS["icmp"],os.X_OK))+int(_ctunnel_ready())+int(shutil.which("tailscale") is not None)
+    installed_cores+=int(os.access(BINS["rakhsh"],os.X_OK))
     from kerov_overal import problem as overal_problem
-    installed_cores += int(not overal_problem())
-    status.append(f"  ·  {installed_cores}/11 engines  ·  ", style=MUTED)
-    status.append("Watchdog " + ("ON" if wd_active else "OFF"), style=OK_C if wd_active else MUTED)
-    status.append("  ·  ", style=MUTED)
-    status.append("BBR " + ("ON" if bbr == "bbr" else "OFF"), style=OK_C if bbr == "bbr" else MUTED)
-    status.append(f"  ·  {get_public_ip()}", style=CREAM)
-    usage = Text(f"CPU {cpu_pct:.0f}%  ·  RAM {mem.percent:.0f}%  ·  ", style=MUTED)
-    usage.append_text(_rate_pair(rx_mbps, tx_mbps, "Mbps"))
-    if _compact():
-        console.print(Text(f"{online}/{len(tunnels)} up · {installed_cores}/11 cores",style=CREAM))
-        console.print(Text(f"Watchdog {'ON' if wd_active else 'OFF'} · BBR {'ON' if bbr=='bbr' else 'OFF'}",style=MUTED))
-        console.print(Text(f"CPU {cpu_pct:.0f}% · RAM {mem.percent:.0f}%",style=CREAM))
-        console.print(_rate_pair(rx_mbps, tx_mbps, "Mbps"))
-        console.print(Text(get_public_ip(),style=MUTED))
-    else:
-        console.print(_cli_panel(Group(status, usage), title="SYSTEM HEALTH"))
-    if w >= 55:
-        console.print(_cli_rule(style=DIVIDER, characters="─"))
+    installed_cores+=int(not overal_problem())
+    metadata=Text(f"{installed_cores}/11 cores  {ui.glyph(console,'·','-')}  ",style=MUTED)
+    metadata.append("Watchdog "+("ON" if wd_active else "OFF"),style=OK_C if wd_active else MUTED)
+    metadata.append(f"  {ui.glyph(console,'·','-')}  BBR "+("ON" if bbr=="bbr" else "OFF"),style=OK_C if bbr=="bbr" else MUTED)
+    metadata.append(f"  {ui.glyph(console,'·','-')}  {get_public_ip()}  {ui.glyph(console,'·','-')}  "+get_os_name().replace(" LTS",""),style=MUTED)
+    view=ui.dashboard_header(console,KEROV_VERSION,status,uptime=_uptime_label(),cpu=cpu,memory=memory.percent,disk=disk,
+                             tunnels=len(tunnels),rx=rx,tx=tx,metadata=metadata,accent=ACCENT,divider=DIVIDER,
+                             cream=CREAM,muted=MUTED,ok=OK_C,bad=BAD_C,warn=WARN_C,down=DOWN_C,up=UP_C,
+                             compact=not main_menu or w<52 or _compact())
+    if main_menu:_main_header_cache=view
+    console.print(view)
     return tunnels
 
 
@@ -4682,6 +4690,7 @@ class BenchmarkBoard:
         self.rows = [{"status": "QUEUED"} for _ in cases]
         self.current = 0
         self.completed = 0
+        self.recent_indices = []
         self.live = Live(console=console, auto_refresh=False, transient=True, redirect_stdout=False, redirect_stderr=False)
 
     def __enter__(self):
@@ -4706,6 +4715,9 @@ class BenchmarkBoard:
                 self.rows[index].pop(field, None)
         self.rows[index].update(status=status, **data)
         self.completed = sum(row["status"] in BENCH_TERMINAL_STATES for row in self.rows)
+        if status in BENCH_TERMINAL_STATES:
+            if index in self.recent_indices:self.recent_indices.remove(index)
+            self.recent_indices.append(index)
 
     def probe(self, index, phase, echoes, down=None):
         current_round = self.rows[index].get("round",1)
@@ -4717,15 +4729,24 @@ class BenchmarkBoard:
 
     def speed(self, phase, mbps, progress, warming=False):
         """Display genuine throughput samples when the existing speed-test hook supplies them."""
+        if phase not in ("DOWNLOAD","UPLOAD") or not isinstance(mbps,(int,float)) or not math.isfinite(mbps) or mbps<0:return
+        self._collect_speed_sample(phase,mbps,progress,warming)
         self.mark(self.current, phase, livePhase=phase, liveRate=mbps,
                   liveProgress=max(0.0, min(1.0, progress)), warming=warming)
+
+    def _collect_speed_sample(self,phase,mbps,progress,warming=False):
+        """Collect existing probe samples without rendering in a timed transfer."""
+        if phase not in ("DOWNLOAD","UPLOAD") or not isinstance(mbps,(int,float)) or not math.isfinite(mbps) or mbps<0:return
+        key="downloadSamples" if phase=="DOWNLOAD" else "uploadSamples"
+        series=self.rows[self.current].setdefault(key,[]);series.append(mbps)
+        del series[:-120]
 
     def render(self):
         return ui.benchmark_board(console, self.title, self.cases, self.rows, self.current,
                                   self.completed, BENCH_TERMINAL_STATES, version=KEROV_VERSION,
                                   accent=ACCENT, divider=DIVIDER, cream=CREAM, muted=MUTED,
                                   ok=OK_C, bad=BAD_C, warn=WARN_C, down=DOWN_C, up=UP_C,
-                                  compact=_compact())
+                                  compact=_compact(), recent_indices=self.recent_indices)
 
 
 def _render_bench_results(results, title="BENCHMARK RESULTS"):
@@ -5441,7 +5462,7 @@ def benchmark_menu():
                                         errors = []
                                         metrics = _probe_local_port(
                                             fport, on_progress=lambda *event: board.probe(idx, *event),
-                                            on_echo_error=errors.append,
+                                            on_echo_error=errors.append, on_speed=board._collect_speed_sample if console.is_terminal else None,
                                         )
                                         display_status = _bench_outcome(metrics) if metrics else "NO ECHO"
                                         if not metrics and errors:
@@ -7559,7 +7580,7 @@ MAIN_MENU_LEFT = (
 )
 MAIN_MENU_RIGHT = (
     ("05", "Watchdog & Alerts", "Recovery & Telegram"),
-    ("06", "Network Toolkit", "MTU, BBR & tuning"),
+    ("06", "Doctor / Tools", "MTU, BBR, diagnostics & tuning"),
     ("07", "Core Status", "Installed engines"),
     ("09", "Web Panel", "Manage HTTPS access and password"),
     ("10", "Update Kerov", "Get the latest version from GitHub"),
@@ -7579,9 +7600,7 @@ def _menu_cell(num: str, name: str, desc: str, danger: bool = False) -> Text:
 def _print_cli_options(title, options):
     _option_help.clear()
     _option_help.update({item[0]:item for item in options})
-    console.print(_cli_rule(_section_title(title), style=DIVIDER, align="left"))
-    for option in options:
-        console.print(_menu_cell(*option))
+    console.print(_cli_panel(Group(*(_menu_cell(*option) for option in options)), title=_section_title(title), border_style=ACCENT))
     if options and sys.stdin.isatty():
         console.print(Text("@ Arrow picker   ? Help",style=MUTED))
 
@@ -7598,14 +7617,10 @@ def _small_tunnel(tunnel,index,detail=False):
         console.print(Text("     "+str(tunnel["endpoint"]),overflow="fold"))
 
 
-def _render_main_menu():
-    items = sorted((*MAIN_MENU_LEFT,*MAIN_MENU_RIGHT))
-    for index,option in enumerate(items):
-        if index in (0,4,10):
-            title = {0:"TUNNELS",4:"SERVER & PANEL",10:"ROUTING & TESTS"}[index]
-            console.print(_cli_rule(_section_title(title),style=DIVIDER,align="left"))
-        num,name,desc = option
-        console.print(_menu_cell(num,name,"" if _compact() else desc,num=="08"))
+def _render_main_menu(selected="01"):
+    items=sorted((*MAIN_MENU_LEFT,*MAIN_MENU_RIGHT))
+    console.print(ui.main_navigation(console,items,selected=selected,accent=ACCENT,divider=DIVIDER,
+                                     cream=CREAM,muted=MUTED,ok=OK_C,bad=BAD_C,warn=WARN_C,compact=console.width<44))
 
 
 def _render_tunnel_list(w: int, tunnels=None):
@@ -7698,7 +7713,7 @@ def _pick_menu(items):
             top=min(max(0,index-count//2),len(items)-count)
             for j,(num,title,desc) in enumerate(items[top:top+count],top):
                 console.print(Text(("› " if index==j else "  ")+num+"  "+title,
-                    style=f"bold reverse {ACCENT}" if j==index else CREAM,no_wrap=True))
+                    style=ui.selected_style(console,WARN_C) if j==index else CREAM,no_wrap=True))
             console.print(Text(items[index][2] or items[index][1],style=MUTED))
             key=os.read(fd,1)
             if key in (b"",b"q",b"Q"):
@@ -7715,6 +7730,46 @@ def _pick_menu(items):
                 index=(index+(-1 if key in (b"A",b"D",b"k") else 1))%len(items)
     finally:
         termios.tcsetattr(fd,termios.TCSADRAIN,old)
+
+def _read_main_choice(redraw):
+    """Use actual up/down keys on the control center while keeping typed commands."""
+    if not sys.stdin.isatty() or not sys.stdout.isatty():
+        return Prompt.ask(f" [bold {ACCENT}]❯[/]",default="",show_default=False).strip().lower()
+    import tty
+    fd=sys.stdin.fileno();old=termios.tcgetattr(fd)
+    selected=0; typed=bytearray()
+    def echo_prompt():
+        console.print(Text(ui.glyph(console,"❯ ","> ")+typed.decode("utf-8",errors="replace"),style=ACCENT),end="")
+    try:
+        tty.setcbreak(fd,termios.TCSANOW);echo_prompt()
+        while True:
+            key=os.read(fd,1)
+            if key in (b"",b"\x04"):raise EOFError
+            if key in (b"\r",b"\n"):
+                console.print()
+                return typed.decode("utf-8",errors="replace").strip().lower() if typed else str(selected+1)
+            if key==b"\x1b":
+                if select.select([fd],[],[],.25)[0] and os.read(fd,1) in (b"[",b"O") and select.select([fd],[],[],.25)[0]:
+                    direction=os.read(fd,1)
+                    if direction in (b"A",b"B",b"C",b"D"):
+                        selected=(selected+(-1 if direction in (b"A",b"D") else 1))%12
+                        typed.clear();redraw(f"{selected+1:02}");echo_prompt()
+                else:
+                    typed.clear();redraw(f"{selected+1:02}");echo_prompt()
+                continue
+            if key in (b"\x7f",b"\b"):
+                if typed:
+                    value=typed.decode("utf-8",errors="ignore")[:-1]
+                    typed=bytearray(value.encode());redraw(f"{selected+1:02}");echo_prompt()
+                continue
+            if key in (b"q",b"Q") and not typed:return "q"
+            if key==b"\x03":raise KeyboardInterrupt
+            if len(typed)<512 and (key[0]>=32):
+                typed.extend(key)
+                if key[0]<128:console.print(Text(key.decode(),style=ACCENT),end="",soft_wrap=True)
+    finally:
+        termios.tcsetattr(fd,termios.TCSADRAIN,old)
+
 
 def main():
     if os.geteuid() != 0:
@@ -7751,9 +7806,9 @@ def main():
         "3": "3", "b": "3",
         "4": "4", "l": "4",
         "5": "5", "w": "5",
-        "6": "6", "t": "6",
+        "6": "6", "t": "6", "d": "6",
         "7": "7", "s": "7",
-        "8": "8", "9": "9", "10": "10", "11": "11", "12": "12",
+        "8": "8", "r": "8", "9": "9", "p": "9", "10": "10", "u": "10", "11": "11", "g": "11", "12": "12", "v": "12",
         "0": "0", "q": "0",
     }
     actions = {
@@ -7779,16 +7834,22 @@ def main():
     while True:
         tunnels = render_header(main_menu=True)
         w = console.width
-        _render_main_menu()
-        console.print()
-        _render_tunnel_list(w, tunnels)
-        render_footer_bar()
+        def draw_menu(selected="01", *, redraw=False):
+            if redraw:
+                console.clear()
+                if _main_header_cache is not None:console.print(_main_header_cache)
+            _render_main_menu(selected)
+            # Tunnel details remain available in Manage Tunnels; avoid pushing the control menu off small screens.
+            if console.height>=44:
+                _render_tunnel_list(w,tunnels)
+            render_footer_bar()
+        draw_menu()
         if invalid:
             console.print(Text("Unknown option. Enter 1–12 or Q to quit.", style=BAD_C))
 
         flush_stdin()
         try:
-            raw = Prompt.ask(f" [bold {ACCENT}]❯[/]", default="", show_default=False).strip().lower()
+            raw = _read_main_choice(lambda selected:draw_menu(selected,redraw=True))
         except EOFError:
             break
         if raw=="?":
@@ -7799,7 +7860,7 @@ def main():
             continue
         if raw=="h":
             try:
-                _select_palette(Prompt.ask("Theme",choices=list(CLI_PALETTES),default="copper"),True)
+                _select_palette(Prompt.ask("Theme",choices=list(CLI_PALETTES),default="teal"),True)
             except OSError as exc:
                 console.print(Text(str(exc),style=BAD_C))
                 pause()

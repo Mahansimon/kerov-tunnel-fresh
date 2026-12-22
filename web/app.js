@@ -206,7 +206,7 @@ Object.assign(translations,{
   noEvents:["No recent changes","تغییری ثبت نشده است"],exportCSV:["Export CSV","دریافت CSV"],
   searchResults:["Filter by date, peer or transport","جست‌وجوی تاریخ، سرور یا ترنسپورت"],
   displayTitle:["Appearance & dashboard","ظاهر و داشبورد"],localDisplay:["Saved in this browser","تنظیمات در همین مرورگر ذخیره می‌شود."],
-  accentLabel:["Color","رنگ"],copper:["Copper","مسی"],wine:["Velvet red","زرشکی مخملی"],jade:["Jade","یشمی"],sky:["Sky","آبی آسمانی"],
+  engineCount:["engines","موتور"],teal:["Teal & violet","فیروزه‌ای و بنفش"],testShort:["Test","تست"],moreNav:["More","بیشتر"],commandStatus:["Tunnel status (active / stopped / failed)","وضعیت تونل‌ها (فعال / متوقف / خطا)"],accentLabel:["Color","رنگ"],copper:["Copper","مسی"],wine:["Velvet red","زرشکی مخملی"],jade:["Jade","یشمی"],sky:["Sky","آبی آسمانی"],
   fontSize:["Text size","اندازهٔ متن"],fontFace:["Typeface","فونت"],systemFont:["Device default","پیش‌فرض دستگاه"],
   pollLabel:["Refresh interval","فاصلهٔ به‌روزرسانی"],resourcesLabel:["Server resources","منابع سرور"],motionLabel:["Reduce motion","کاهش حرکت"],
   resetDisplay:["Reset appearance","بازنشانی ظاهر"],accountTitle:["Panel access","دسترسی پنل"],
@@ -218,7 +218,7 @@ Object.assign(translations,{
 const viewerPages=["overview","statistics","settings"];
 const chosen=new Set();
 let visibleNames=[], working=false, timeline={samples:[],events:[]}, lastTimeline=0, fetchingTimeline=false;
-const prefDefaults={accent:"copper",size:"regular",face:"vazir",poll:"2400",flow:true,recent:true,resources:true,motion:false};
+const prefDefaults={accent:"teal",size:"regular",face:"vazir",poll:"2400",flow:true,recent:true,resources:true,motion:false};
 const displayPrefs={...prefDefaults};
 function applyDisplay(redraw=true){
   const root=document.documentElement;
@@ -245,10 +245,13 @@ function saveDisplay(){
   applyDisplay();
 }
 function eventClock(epoch){
-  return new Date(epoch*1000).toLocaleString(state.lang,{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"});
+  return Number.isFinite(epoch) ? new Date(epoch*1000).toLocaleString(state.lang,{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"}) : "—";
 }
 function renderAlerts(){
   const issues=state.snapshot.tunnels.filter(row=>["failed","unknown"].includes(row.status));
+  const incident=$("incident-details");incident.hidden=!issues.length;
+  setText("incident-summary",t("serviceAlerts")+" · "+num(issues.length));
+  if(incident.dataset.initialized!=="true"){incident.dataset.initialized="true";incident.open=typeof matchMedia!=="function"||!matchMedia("(max-width:850px)").matches;}
   $("alerts").hidden=!issues.length;
   $("alerts").replaceChildren(make("strong",{},t("serviceAlerts")+" · "+num(issues.length)),
     ...issues.slice(0,4).map(row=>state.viewer?ltr(row.name):button(row.name,{onclick:()=>openTunnel(row.name)})));
@@ -333,7 +336,7 @@ async function batchAction(action){
   }finally{working=false;updateBatch();if(rev===state.authRevision)poll();}
 }
 function initDisplay(){
-  try{syncPrefs(JSON.parse(localStorage.getItem("kerov-display-v2")));}catch{syncPrefs({});}
+  try{const saved=JSON.parse(localStorage.getItem("kerov-display-v2"));if(saved?.accent==="copper"&&!localStorage.getItem("kerov-palette-v3"))saved.accent="teal";syncPrefs(saved);localStorage.setItem("kerov-palette-v3","1");localStorage.setItem("kerov-display-v2",JSON.stringify(displayPrefs));}catch{syncPrefs({});}
   for(const key of Object.keys(prefDefaults)){
     const control=$("pref-"+key);
     control.addEventListener("change",()=>{displayPrefs[key]=control.type==="checkbox"?control.checked:control.value;saveDisplay();});
@@ -355,25 +358,30 @@ function initDisplay(){
 const $ = id => document.getElementById(id);
 const state = {lang: localStorage.getItem("kerov-language") === "en" ? "en" : "fa", live:true, page:"overview", samples:[], range:120,
   snapshot:{metrics:{},tunnels:[]}, tunnelSeries:new Map(), tunnelPings:new Map(), history:[], cores:{}, job:null, tunnel:null, status:"loading", tableKey:""};
-const t = key => translations[key]?.[state.lang === "fa" ? 1 : 0] ?? key;
-const tr = text => state.lang === "fa" ? persianPrompts.get(text) ?? text : text;
+const shown = value => value == null || value === "" ? "—" : value;
+const joined = (sep,...values) => values.map(shown).join(sep);
+// Native DOM methods stringify null; optional view nodes must be filtered out.
+const present = items => items.filter(item => item != null);
+const replace = (node,...items) => node.replaceChildren(...present(items));
+const t = key => translations[key]?.[state.lang === "fa" ? 1 : 0] ?? shown(key);
+const tr = text => state.lang === "fa" ? persianPrompts.get(text) ?? shown(text) : shown(text);
 const num = (value, digits = 0) => Number.isFinite(value)
   ? new Intl.NumberFormat(state.lang, {maximumFractionDigits:digits}).format(value) : "—";
 const rate = value => num(value, value < 1 ? 3 : 1);
 const displayNumber = (value, digits = 1) => Number.isFinite(value)
   ? new Intl.NumberFormat("en-US",{maximumFractionDigits:digits}).format(value) : "—";
-const ltr = value => make("bdi", {dir:"ltr"}, value ?? "—");
-const setText = (id, value) => { const node = $(id); if (node.textContent !== String(value)) node.textContent = value; };
+const ltr = value => make("bdi", {dir:"ltr"}, shown(value));
+const setText = (id, value) => { const node = $(id); value=shown(value); if (node.textContent !== String(value)) node.textContent = value; };
 
 function make(tag, attributes = {}, ...children) {
   const element = document.createElement(tag);
   for (const [key, value] of Object.entries(attributes)) {
     if (key === "className") element.className = value;
-    else if (key === "value") element.value = value;
+    else if (key === "value") element.value = value ?? "";
     else if (key.startsWith("on")) { if (typeof value === "function") element.addEventListener(key.slice(2), value); }
     else if (value !== null && value !== undefined) element.setAttribute(key, value);
   }
-  element.append(...children.flat().filter(value => value !== null && value !== undefined));
+  element.append(...present(children.flat()));
   return element;
 }
 
@@ -445,7 +453,7 @@ function updateLanguage() {
   }
   document.querySelectorAll("[data-aria]").forEach(element => {element.setAttribute("aria-label",t(element.dataset.aria));});
   document.querySelectorAll(".language").forEach(element => {
-    element.textContent = state.lang === "fa" ? "English" : "فارسی";
+    element.textContent = element.closest?.(".shell-header") ? (state.lang==="fa"?"FA":"EN") : state.lang === "fa" ? "English" : "فارسی";
   });
   drawOrder();paintIcons();groupControls();
   renderPageHeader();
@@ -478,6 +486,8 @@ function updateLanguage() {
 function setMobileMenu(open) {
   $("panel-nav").classList.toggle("nav-open",open);
   $("mobile-nav-toggle").setAttribute("aria-expanded",String(open));
+  $("bottom-more").setAttribute("aria-expanded",String(open));
+  $("panel").classList.toggle("nav-open",open);
 }
 
 function renderPageHeader() {
@@ -489,7 +499,7 @@ function renderPageHeader() {
   document.querySelectorAll(".page").forEach(section => {
     section.hidden = section.id !== page && !(section.id === "tunnelDetail" && state.page === "tunnelDetail");
   });
-  document.querySelectorAll(".panel-nav [data-page]").forEach(item => {
+  document.querySelectorAll(".panel-nav [data-page],.bottom-nav [data-page]").forEach(item => {
     if (item.dataset.page === page) item.setAttribute("aria-current", "page");
     else item.removeAttribute("aria-current");
   });
@@ -504,7 +514,9 @@ function updatePasswordToggle() {
 function updateStatus() {
   const badge = $("live-badge");
   badge.classList.toggle("offline", state.status === "stale" || !state.live);
-  badge.querySelector("span").textContent = t(state.live ? state.status : "livePaused");
+  const statusLabel=t(state.live ? state.status : "livePaused");
+  badge.querySelector("span").textContent = statusLabel;
+  badge.setAttribute("aria-label",statusLabel);badge.dataset.short=state.live&&state.status==="live"?(state.lang==="fa"?"زنده":"Live"):statusLabel;
   const liveToggle = $("live-toggle");
   liveToggle.setAttribute("aria-label",t(state.live ? "pauseLive" : "resumeLive"));
   liveToggle.setAttribute("aria-pressed",String(!state.live));
@@ -583,7 +595,7 @@ function showPanel(identity) {
   $("panel").classList.toggle("viewer",state.viewer);
   $("access-banner").hidden=!state.viewer;
   $("scope-panel").hidden=state.viewer;
-  document.querySelector(".brand small").textContent=identity.version||"v6.2.0";
+  document.querySelector(".brand small").textContent=identity.version||"v6.3.0";
   state.live=true;
   updateStatus();
   $("panel").hidden = false;
@@ -754,7 +766,7 @@ function drawChart(canvas = $("traffic-chart"), samples = state.samples, span = 
   ctx.fillStyle = shade("--muted");
   ctx.strokeStyle = shade("--chart-grid");
   const precision=max>=10?0:max>=1?1:3;
-  const tickLabels=Array.from({length:6},(_,i)=>num(max*(1-i/5),precision));
+  const tickLabels=Array.from({length:6},(_,i)=>num(max*(1-i/5),precision)+(canvas.id==="traffic-chart"&&rect.width>=480?" Mbps":""));
   const widest=Math.max(...tickLabels.map(label=>ctx.measureText(label).width));
   const left=Math.max(38,Math.min(widest+13,Math.max(38,rect.width*.3)));
   if(plot)Object.assign(plot,{left,right});
@@ -781,7 +793,7 @@ function drawChart(canvas = $("traffic-chart"), samples = state.samples, span = 
   if (!visible.length) return;
   for (const key of keys) {
     const color = shade(key === "tx" ? "--chart-tx" : "--chart-rx");
-    const fill = color + "28";
+    const fill = color + (canvas.id==="traffic-chart"?"55":"28");
     const points = visible.filter(sample => Number.isFinite(sample[key])).map(sample => [
       right - (right - left) * (last - sample.sample) / span,
       bottom - (bottom - top) * sample[key] / max
@@ -793,7 +805,7 @@ function drawChart(canvas = $("traffic-chart"), samples = state.samples, span = 
     ctx.strokeStyle = color;
     ctx.lineWidth = 2;
     ctx.shadowColor = color;
-    ctx.shadowBlur = 0;
+    ctx.shadowBlur = canvas.id==="traffic-chart" ? 5 : 0;
     ctx.stroke();
     ctx.shadowBlur = 0;
     if(full>120||points.some(([x],i)=>i&&x-points[i-1][0]>gap)){
@@ -833,7 +845,7 @@ function drawFleetRing(canvas, counts) {
   const ctx=canvas.getContext("2d");
   ctx.scale(2,2);
   ctx.lineWidth=19;
-  ctx.lineCap="butt";
+  ctx.lineCap="round";
   ctx.strokeStyle=shade("--chart-grid");
   ctx.beginPath();
   ctx.arc(width/2,width/2,radius,0,Math.PI*2);ctx.stroke();
@@ -842,10 +854,11 @@ function drawFleetRing(canvas, counts) {
   let start=-Math.PI/2;
   for (const key of ["active","stopped","failed","other"]) {
     if (!counts[key]) continue;
-    const end=start+Math.PI*2*counts[key]/total;
+    const segments=total<=12?counts[key]:1, arc=Math.PI*2*counts[key]/total/segments;
     ctx.strokeStyle=shade("--fleet-"+key);
-    ctx.beginPath();ctx.arc(width/2,width/2,radius,start,end);ctx.stroke();
-    start=end;
+    for(let i=0;i<segments;i++){const end=start+arc,inset=Math.min(.14,arc*.16);
+      ctx.beginPath();ctx.arc(width/2,width/2,radius,start+inset,end-inset);ctx.stroke();start=end;}
+
   }
 }
 
@@ -855,15 +868,15 @@ function renderOverview() {
   renderOps(rows);
   const summaries = [
     ["cpu",m.cpu,t("cap")],
-    ["ram",m.ram,m.memory ? num(m.memory[0] / 2**30,1) + " / " + num(m.memory[1] / 2**30,1) + " GiB" : "—"],
-    ["disk",m.disk,m.storage ? num(m.storage[0] / 2**30,1) + " / " + num(m.storage[1] / 2**30,1) + " GiB" : "—"],
+    ["ram",m.ram,pairSize(m.memory)],
+    ["disk",m.disk,pairSize(m.storage)],
     ["uptime",m.uptime,t("since")]
   ];
   const gauges = $("gauges");
   if (gauges.dataset.locale !== state.lang) {
     gauges.dataset.locale = state.lang;
     gauges.replaceChildren(...summaries.map(([key]) =>
-      make("article",{className:"card metric metric-"+key},
+      make("article",{className:"card metric metric-"+key,tabindex:"0"},
         make("span",{className:"metric-symbol","aria-hidden":"true"},glyph(key)),
         make("div",{className:"metric-info"},make("span",{className:"metric-caption"},t(key)),
           make("strong",{id:"metric-" + key}),make("small",{id:"metric-hint-" + key})),
@@ -872,8 +885,7 @@ function renderOverview() {
   for (const [key,value,hint] of summaries) {
     setText("metric-" + key,key === "uptime" ? uptime(value) : Number.isFinite(value) ? displayNumber(value) + "%" : "—");
     setText("metric-hint-" + key,hint);
-    if(key!=="uptime")drawRing($("metric-chart-" + key),Number.isFinite(value)?value/100:0,
-      shade(value>=95?"--fleet-failed":value>=80?"--fleet-stopped":"--fleet-active"));
+    if(key!=="uptime")drawMetricSpark($("metric-chart-" + key),key);
   }
   setText("rate-rx",displayNumber(m.rx));
   setText("rate-tx",displayNumber(m.tx));
@@ -882,6 +894,9 @@ function renderOverview() {
     ? t("lastSample") + " " + new Intl.DateTimeFormat(state.lang,{hour:"numeric",minute:"2-digit",second:"2-digit"}).format(m.sample * 1000) : t("waitingSamples"));
   const counts=fleetCounts(rows);
   setText("fleet-total",num(rows.length));
+  setText("fleet-active-ring",num(counts.active));setText("fleet-mobile-active",num(counts.active));setText("fleet-mobile-total",num(rows.length));
+  $("fleet-segments").replaceChildren(...Object.entries(counts).filter(([,n])=>n>0).flatMap(([key,n])=>rows.length<=12?Array.from({length:n},()=>make("span",{className:"segment "+key,style:"flex:1"})):[make("span",{className:"segment "+key,style:"flex:"+n})]));
+  setText("overview-count",num(new Set(rows.map(r=>r.engine).filter(Boolean)).size)+" "+t("engineCount")+" · "+num(rows.length)+" "+t("tunnels"));
   for(const key of Object.keys(counts))setText("fleet-"+key,num(counts[key]));
   drawFleetRing($("fleet-canvas"),counts);
   const fleet = [...rows].sort((first,second) => Number(second.status === "failed") - Number(first.status === "failed")).slice(0,3);
@@ -900,6 +915,8 @@ function renderOverview() {
 function updateChartRange() {
   const caption = t("lastWindow").replace("{seconds}",num(state.range));
   setText("traffic-range-label",caption);
+  $("overview-range").value=String(state.range);
+  for(const opt of $("overview-range").options)opt.textContent=num(Number(opt.value))+t("secondsUnit");
   document.querySelectorAll("[data-range]").forEach(control => {
     const value = Number(control.dataset.range);
     control.textContent = num(value) + t("secondsUnit");
@@ -935,18 +952,15 @@ function overviewRate(row,key) {
 function tunnelTable(rows, compact) {
   if (!rows.length) return message(t(state.snapshot.tunnels.length ? "noMatch" : "noTunnels"));
   if(compact){
-    const labels=["name","engine","status","rx","tx","lastSample","actions"].map(t);
-    const sample=state.snapshot.metrics.sample;
-    const values=rows.map(row=>[
-      make("span",{className:"overview-name"},glyph("tunnels"),make("strong",{},ltr(row.name))),
-      make("span",{className:"overview-engine"},glyph("cores"),make("span",{},ltr(row.engine),make("small",{},ltr(row.transport||"—")))),
-      serviceStatus(row.status),overviewRate(row,"rx"),overviewRate(row,"tx"),
-      make("span",{className:"overview-sample"},Number.isFinite(sample)?eventClock(sample):"—"),
-      make("div",{className:"row-actions"},button("⋯",{"aria-label":t("inspect")+" "+row.name,title:t("inspect"),onclick:()=>openTunnel(row.name)}))
-    ]);
-    return make("div",{className:"table-scroll"},
-      make("table",{},make("thead",{},make("tr",{},labels.map(v=>make("th",{scope:"col"},v)))),
-        make("tbody",{},values.map(row=>make("tr",{},row.map((v,i)=>make("td",{"data-label":labels[i]},v)))))));
+    return make("div",{className:"overview-rows"},rows.map(row=>{
+      const chart=make("canvas",{className:"row-spark","aria-hidden":"true",width:160,height:48});
+      drawMetricSpark(chart,"rx",state.tunnelSeries.get(row.name)||[],row.status==="failed"?"--fleet-failed":"--chart-rx");
+      return make("article",{className:"overview-row"},
+        make("span",{className:"overview-name"},glyph(engineIcon(row.engine)),make("span",{},make("strong",{},ltr(row.name)),make("small",{},t("engine")+": ",ltr(row.engine)))),
+        row.status==="active"?tag(t("active"),"good"):serviceStatus(row.status),chart,
+        make("div",{className:"row-rates"},...["rx","tx"].map(key=>make("span",{className:key},glyph(key==="rx"?"download":"upload"),ltr(metricRate(row.throughput?.[key==="rx"?0:1]))))),
+        button("⋮",{"aria-label":t("inspect")+" "+row.name,title:t("inspect"),onclick:()=>openTunnel(row.name)}));
+    }));
   }
   const headers = ["name","engine","transport","direction","endpoint","throughput","status","actions"].map(t);
   return table(headers,rows.map(row => [
@@ -987,7 +1001,7 @@ function renderTunnels(always = false) {
   let rows = tunnels.filter(row => [row.name,row.engine,row.transport,row.endpoint].join(" ").toLowerCase().includes(query)
     && (!status.value || status.value === row.status) && (!engine.value || engine.value === row.engine));
   const sorting=$("sort-by").value;
-  if(sorting==="rate")rows.sort((a,b)=>flowRate(b)-flowRate(a));
+  if(sorting==="rate")rows.sort((a,b)=>(flowRate(b)??-1)-(flowRate(a)??-1));
   else if(sorting==="failed")rows.sort((a,b)=>Number(b.status==="failed")-Number(a.status==="failed"));
   else rows.sort((a,b)=>a.name.localeCompare(b.name,"en",{numeric:true}));
   const selection=new Set(rows.filter(r=>r.engine!=="manual-ip").map(r=>r.name));
@@ -1105,7 +1119,7 @@ function renderDirect(result) {
     button(t("cancel"),{onclick:()=>{ http.checked=false; showLocations(); }})) : null;
   const rows = result.entries.map(row=>[
     ltr(row.engine),ltr(row.country),
-    ltr("127.0.0.1:"+row.socks+(row.http ? " · HTTP 127.0.0.1:"+row.http : "")),
+    ltr(joined(" · ",row.socks == null ? "—" : "127.0.0.1:"+row.socks,...(row.http ? ["HTTP 127.0.0.1:"+row.http] : []))),
     serviceStatus(row.status || "unknown"),
     make("div",{className:"inline-actions"},...[["start","start"],["stop","stop"],["logs","logs"],["remove","delete"]].map(([action,label])=>
       button(t(label),{onclick:()=>{
@@ -1115,7 +1129,7 @@ function renderDirect(result) {
   const group = rows.length ? make("div",{className:"inline-actions"},
     button(t("directStartAll"),{onclick:()=>directRequest({action:"start_all"})}),
     button(t("directStopAll"),{onclick:()=>directRequest({action:"stop_all"})})) : null;
-  $("direct-view").replaceChildren(install,add,group,rows.length ? table([t("engine"),t("name"),t("endpoint"),t("status"),t("actions")],rows) :
+  replace($("direct-view"),install,add,group,rows.length ? table([t("engine"),t("name"),t("endpoint"),t("status"),t("actions")],rows) :
     make("p",{className:"muted"},t("directNoRows")),
     make("pre",{id:"direct-logs",className:"tech-output",dir:"ltr"}),
     button(t("directUninstall"),{onclick:()=>{
@@ -1160,14 +1174,14 @@ async function tailscaleAction(data) {
       "Direct":["Direct","مستقیم"], "DERP":["DERP","رلهٔ DERP"],
       "Peer relay":["Peer relay","رلهٔ همتا"], "Idle":["Idle","بدون ترافیک جاری"],
     };
-    const localized = key => labels[key]?.[state.lang === "fa" ? 1 : 0] ?? key;
+    const localized = key => labels[key]?.[state.lang === "fa" ? 1 : 0] ?? shown(key);
     const peers = result.peers ?? [];
     const selected = $("ts-peer").value;
     $("ts-peer").replaceChildren(...peers.map(peer =>
       make("option",{value:peer.ip}, [peer.name,peer.ip].filter(Boolean).join(" · "))));
     if (peers.some(peer => peer.ip === selected)) $("ts-peer").value = selected;
     $("ts-form").hidden = result.state !== "Running" || !peers.length;
-    $("ts-status").replaceChildren(
+    replace($("ts-status"),
       make("p",{},localized(result.state),result.addresses?.length ? ltr(" · " + result.addresses.join(" / ")) : null),
       result.login ? make("a",{className:"button primary",href:result.login,target:"_blank",rel:"noopener noreferrer"},t("tsLogin")) : null,
       peers.length ? table([t("tsPeer"),t("status")],peers.map(peer =>
@@ -1226,7 +1240,7 @@ function renderHistory() {
   recentBench();
   const rows=historyRows().map(([ts,peer,mode,engine,transport,dl,ul,rtt,p95,loss,rounds])=>[
     ltr(ts),ltr(peer),t(mode),ltr([engine,transport].filter(Boolean).join(" / ")),
-    ltr(dl||ul?rate(dl)+" / "+rate(ul):"—"),ltr(num(rtt,1)),ltr(num(p95,1)),ltr(Number.isFinite(loss)?num(loss,1)+"%":"—"),num(rounds)]);
+    ltr(Number.isFinite(dl)||Number.isFinite(ul)?rate(dl)+" / "+rate(ul):"—"),ltr(num(rtt,1)),ltr(num(p95,1)),ltr(Number.isFinite(loss)?num(loss,1)+"%":"—"),num(rounds)]);
   $("history-table").replaceChildren(rows.length
     ? table(["when","localEndpoint","profile","transport","throughput","rtt","P95 (ms)","loss","testRounds"].map(t),rows)
     : message(t(state.history.length?"noMatch":"noHistory")));
@@ -1279,8 +1293,11 @@ function volume(value) {
   return displayNumber(value / 1024 ** index) + " " + units[index];
 }
 
+function pairSize(pair) {
+  return Array.isArray(pair) && pair.some(Number.isFinite) ? pair.slice(0,2).map(v=>num(Number.isFinite(v)?v/2**30:null,1)).join(" / ")+" GiB" : "—";
+}
 function sumTraffic(pair) {
-  return pair ? pair[0] + pair[1] : null;
+  return Array.isArray(pair) && Number.isFinite(pair[0]) && Number.isFinite(pair[1]) ? pair[0] + pair[1] : null;
 }
 
 function metricRate(value) {
@@ -1307,7 +1324,7 @@ function tunnelCard(row) {
       make("div",{className:"card-top"},serviceStatus(row.status),
         make("span",{className:"muted",dir:"auto","data-live":"ping",title:t("lastProbe")},"—")),
       make("div",{className:"tunnel-title-row"},make("bdi",{className:"tunnel-name"},row.name),
-        make("span",{className:"tunnel-subhead"},ltr(row.engine + " · " + row.transport))),
+        make("span",{className:"tunnel-subhead"},ltr(joined(" · ",row.engine,row.transport)))),
       make("div",{className:"tunnel-endpoint"},glyph("tunnels")," ",ltr(row.peer || row.endpoint || "—")),
       make("div",{className:"tunnel-metrics"},stat("rx","rx","accent-number"),stat("tx","tx"),stat("trafficToday","today")),
       make("div",{className:"tunnel-tags"},tag(t(row.direction)),tag(t(row.role)))),
@@ -1339,49 +1356,39 @@ function renderStatistics() {
 }
 
 function renderTrafficFlow(rows) {
-  const root = $("traffic-flow");
-  if (!root || state.page !== "overview") return;
-  const items = [...rows].sort((a,b) => flowRate(b) - flowRate(a)).slice(0,5);
-  setText("flow-count",num(rows.filter(row => row.status === "active").length) + " / " + num(rows.length));
-  if (!items.length) {
-    root.replaceChildren(message(t("noTunnels")));
-    return;
-  }
-  const canvas = make("canvas",{className:"flow-ribbons","aria-hidden":"true"});
-  const width = 300, height = items.length * 52;
-  canvas.width = width * 2;
-  canvas.height = height * 2;
-  const ctx = canvas.getContext("2d");
-  ctx.scale(2,2);
-  if (state.lang === "fa") { ctx.translate(width,0); ctx.scale(-1,1); }
-  const total = items.reduce((sum,row) => sum + flowRate(row),0);
-  const max = Math.max(1,...items.map(flowRate));
-  items.forEach((row,index) => {
-    const y = index * 52 + 26;
-    const accent = flowRate(row) > 0;
-    const gradient = ctx.createLinearGradient(0,0,width,0);
-    gradient.addColorStop(0,shade("--chart-grid"));
-    gradient.addColorStop(0.52,shade(accent ? "--flow-mid" : "--chart-grid"));
-    gradient.addColorStop(1,shade(accent ? "--chart-rx" : "--chart-grid"));
-    ctx.strokeStyle = gradient;
-    ctx.lineWidth = accent ? 4 + 22 * flowRate(row) / max : 2;
-    ctx.beginPath();
-    ctx.moveTo(0,height / 2);
-    ctx.bezierCurveTo(width * .45,height / 2,width * .62,y,width,y);
-    ctx.stroke();
-  });
-  root.replaceChildren(make("div",{className:"flow-grid"},
-    make("div",{className:"flow-source"},make("small",{},t("visiblePaths")),
-      make("strong",{dir:"ltr"},items.some(row => row.throughput) ? displayNumber(total) : "—"),make("small",{},"Mbps")),
-    canvas,
-    make("div",{className:"flow-paths"},items.map(row => button(
-      make("span",{},make("bdi",{},row.name),
-        make("small",{dir:"ltr"},row.throughput ? rate(flowRate(row)) + " Mbps" : row.engine)),
-      {className:"flow-path",onclick:() => openTunnel(row.name)})))));
+  const root=$("traffic-flow");if(!root||state.page!=="overview")return;
+  setText("flow-count",num(rows.filter(r=>r.status==="active").length)+" / "+num(rows.length));
+  const items=rows.slice(0,4);
+  if(!items.length){root.replaceChildren(message(t("noTunnels")));return;}
+  root.replaceChildren(make("div",{className:"command-graph"},
+    commandLinks(items),make("div",{className:"command-logo","aria-hidden":"true"},glyph("mark")),
+    ...items.map((row,i)=>button(make("span",{},make("bdi",{},row.name),make("small",{},t(row.status||"unknown"))),{
+      className:"command-node flow-path node-"+i+" "+(row.status==="active"?"active":row.status==="failed"?"failed":row.status==="inactive"?"stopped":"other"),
+      title:metricRate(flowRate(row)),onclick:()=>openTunnel(row.name)}))));
+}
+function commandLinks(items){
+  if(!document.createElementNS)return null;
+  const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
+  svg.setAttribute("class","command-links");svg.setAttribute("viewBox","0 0 300 180");svg.setAttribute("preserveAspectRatio","none");svg.setAttribute("aria-hidden","true");
+  const paths=["M96 45Q114 45 123 67T150 90","M204 45Q186 45 177 67T150 90","M96 135Q114 135 123 113T150 90","M204 135Q186 135 177 113T150 90"];
+  items.forEach((row,i)=>{const path=document.createElementNS(svg.namespaceURI,"path");path.setAttribute("d",paths[i]);path.setAttribute("class",row.status==="active"?"active":row.status==="failed"?"failed":row.status==="inactive"?"stopped":"other");svg.append(path);});
+  return svg;
+}
+function engineIcon(engine){
+  return ({backhaul:"tunnels",rakhsh:"horse",overal:"layers",ctunnel:"ring"})[engine]||"layers";
+}
+function drawMetricSpark(canvas,key,samples=state.samples,token=key==="ram"?"--chart-tx":"--chart-rx"){
+  const pts=samples.filter(p=>Number.isFinite(p[key])&&Number.isFinite(p.sample));
+  const width=160,height=48;canvas.width=width;canvas.height=height;
+  if(pts.length<2)return;
+  const ctx=canvas.getContext("2d"),color=shade(token),span=Math.max(1,pts.at(-1).sample-pts[0].sample),max=key==="rx"?Math.max(1,...pts.map(p=>p[key])):100;
+  ctx.beginPath();pts.forEach((p,i)=>{const x=2+(width-4)*(p.sample-pts[0].sample)/span,y=height-4-Math.min(1,p[key]/max)*(height-8);i?ctx.lineTo(x,y):ctx.moveTo(x,y);});
+  ctx.lineWidth=2.6;ctx.strokeStyle=color;ctx.stroke();ctx.lineTo(width-2,height);ctx.lineTo(2,height);ctx.closePath();
+  const fill=ctx.createLinearGradient(0,0,0,height);fill.addColorStop(0,color+"60");fill.addColorStop(1,color+"00");ctx.fillStyle=fill;ctx.fill();
 }
 
 function flowRate(row) {
-  return (row.throughput?.[0] ?? 0) + (row.throughput?.[1] ?? 0);
+  return sumTraffic(row.throughput);
 }
 
 function openTunnel(name, toggle = false) {
@@ -1407,7 +1414,7 @@ function renderTunnelModal() {
   const root = $("tunnel-detail");
   root.replaceChildren(make("article",{className:"card tunnel-expanded"},
     make("header",{className:"tunnel-expanded-head"},make("h2",{},ltr(tunnel.name)),
-      make("p",{className:"muted"},ltr(tunnel.engine + " / " + tunnel.transport)),
+      make("p",{className:"muted"},ltr(joined(" / ",tunnel.engine,tunnel.transport))),
       button(glyph("close"),{className:"button ghost icon-button","aria-label":t("close"),onclick:() => navigate("tunnels")})),
     make("div",{className:"tunnel-expanded-tools"},
       managedSpeedCompatible(tunnel) ? button([glyph("speed"),t("speed")],{onclick:() => startTunnelSpeed(tunnel.name)}) : null,
@@ -1614,7 +1621,7 @@ function renderTunnelDetails() {
       value?.ports?.length ? value.ports.map((mapping,index) => {
         if (value.ports.findIndex(row => row.bind === mapping.bind) !== index) return null;
         const targets = value.ports.filter(row => row.bind === mapping.bind)
-          .map(row => row.proto.toUpperCase() + " → " + row.target).join(" · ");
+          .map(row => joined(" → ",String(shown(row.proto)).toUpperCase(),row.target)).join(" · ");
         const input = make("input",{type:"number",min:1,max:65535,dir:"ltr",required:"",value:mapping.bind});
         return make("form",{className:"port-edit-form",onsubmit:event => {
           event.preventDefault();
@@ -1633,10 +1640,10 @@ function renderTunnelDetails() {
         selected => {view.overalPeriod = selected; renderTunnelDetails();}),
       button(t("logRefresh"),{disabled:view.busy ? "" : null,onclick:() => tunnelRequest("overal-usage")}),
       history.length ? table([t("entryPort"),t("protocol"),t("rx"),t("tx"),t("overalUnique")],
-        history.map(row => [ltr(row.port),row.protocol.toUpperCase(),volume(row.received),volume(row.sent),
+        history.map(row => [ltr(row.port),String(shown(row.protocol)).toUpperCase(),volume(row.received),volume(row.sent),
           row.protocol === "tcp" ? ltr(row.uniqueIPs) : "—"])) : message(t(value ? "overalNoUsage" : "loading")),
       value?.rows?.length ? table([t("entryPort"),t("protocol"),t("overalConnections")],
-        value.rows.map(row => [ltr(row.port),row.protocol.toUpperCase(),ltr(row.connections)])) : null));
+        value.rows.map(row => [ltr(row.port),String(shown(row.protocol)).toUpperCase(),ltr(row.connections)])) : null));
   } else if (view.tab === "overal-studio") {
     if (value) {
       const controls = [[null,"logRefresh"],["verify","overalVerify"],["tune","overalTune"]];
@@ -1687,7 +1694,7 @@ function renderTunnelDetails() {
     children.push(formCard(t("link"),value?.text ? copyLink(value.text,"link") :
       make("p",{className:"muted"},t(value ? "noLink" : "loading"))));
   }
-  root.replaceChildren(...children);
+  replace(root,...children);
   if (view.tab === "logs") updateLogText();
   refreshTunnelHeader();
 }
@@ -1841,7 +1848,7 @@ function updateSpeedChoices(force = false) {
   if (force || key !== state.speedChoicesKey) {
     const current = selector.value;
     state.speedChoicesKey = key;
-    selector.replaceChildren(...eligible.map(row => make("option",{value:row.name},row.name + " · " + row.engine + "/" + row.transport)));
+    selector.replaceChildren(...eligible.map(row => make("option",{value:row.name},joined(" · ",row.name,joined("/",row.engine,row.transport)))));
     if (eligible.some(row => row.name === current)) selector.value = current;
     if (!eligible.length) selector.append(make("option",{value:""},t("noSpeedTunnels")));
   }
@@ -2225,7 +2232,7 @@ function benchmarkBoard(job) {
     const route = cases[index];
     const current = rows[index];
     const live = make("div",{className:"bench-current","aria-live":"polite"},
-      make("strong",{dir:"auto"},route ? route[0] + " / " + route[1] : ""),
+      make("strong",{dir:"auto"},route ? joined(" / ",route[0],route[1]) : ""),
       route ? tag(t(route[2])) : null, current ? tag(t("benchState_" + current.status)) : null,
       current?.data?.carrierPort ? ltr(":" + current.data.carrierPort) : null);
     const matrix = table(["engine","transport","direction","status","throughput"].map(t),
@@ -2265,20 +2272,20 @@ function comparisonRows(rows, comparison = false, deploy = false, ranked = false
   return make("div",{className:"compare-results"},
     comparison ? make("div",{className:"compare-summary"},
       make("div",{},make("small",{},t("testSuccess")),make("b",{},num(passed.length) + " / " + num(rows.length))),
-      best ? make("div",{},make("small",{},t(ranked ? "balanceTop" : "testFastest")),make("b",{dir:"ltr"},best.engine + " / " + best.transport),
+      best ? make("div",{},make("small",{},t(ranked ? "balanceTop" : "testFastest")),make("b",{dir:"ltr"},joined(" / ",best.engine,best.transport)),
         make("span",{dir:"ltr"},best.mbps > 0 ? metricRate(best.mbps) : num(best.rtt,1) + " ms"),
         deploy ? button(t("testUseRoute"),{onclick:() => createFromBenchmark(best)},"primary") : null) : null) : null,
     make("div",{className:"compare-legend"},make("span",{},t("rx")),make("span",{},t("tx"))),
     sorted.map(row =>
       make("article",{className:"compare-row" + (comparison && row === best ? " fastest" : "")},
         make("div",{className:"compare-route"},
-          make("strong",{},ltr(row.engine + " / " + row.transport)),tag(row.display_status ? t("benchState_" + row.display_status) : "—",row.display_status === "OK" ? "good" : ""),
+          make("strong",{},ltr(joined(" / ",row.engine,row.transport))),tag(row.display_status ? t("benchState_" + row.display_status) : "—",row.display_status === "OK" ? "good" : ""),
           row.direction ? tag(t(row.direction)) : null,
           ranked && row.eligible ? tag(t("balEligible"),"good") : null,
           make("small",{},[t("rtt") + " " + num(row.rtt,1) + " ms",t("jitter") + " " + num(row.jitter,1) + " ms",
              t("loss") + " " + num(row.loss,1) + "%"].join(" · ")),
-          row.attempts ? make("small",{dir:"ltr"},"P95 " + num(row.p95,1) + " ms · " + row.replies + "/" + row.attempts + " · ×" + (row.rounds || 1)) : null,
-          row.udp && row.mbps ? make("small",{dir:"ltr"},"UDP P95 " + num(row.udp.p95,1) + " ms · " + row.udp.replies + "/" + row.udp.attempts) : null,
+          row.attempts ? make("small",{dir:"ltr"},"P95 " + num(row.p95,1) + " ms · " + joined("/",row.replies,row.attempts) + " · ×" + (row.rounds || 1)) : null,
+          row.udp && row.mbps ? make("small",{dir:"ltr"},"UDP P95 " + num(row.udp.p95,1) + " ms · " + joined("/",row.udp.replies,row.udp.attempts)) : null,
           row.carrierPort ? make("small",{},t("balCarrierPort") + " " + row.carrierPort) : null,
           row.reason ? make("small",{},tr(row.reason)) : null),
         make("div",{className:"bench-bars"},bar(row.udp && !row.mbps ? null : row.mbps,"down"),
@@ -2420,8 +2427,8 @@ Object.assign(translations, {
   testSuccess:["Passed paths","مسیرهای موفق"], testFastest:["Best verified result","بهترین نتیجهٔ تأییدشده"],
   testUseRoute:["Open tunnel wizard","باز کردن ویزارد ساخت"],
   peerGuide:["Copy this private link into Peer Agent on the other server, then start the test.","این لینک خصوصی را در بخش همتا روی سرور مقابل وارد کنید و سپس تست را شروع کنید."],
-  testNoResult:["No complete measurements were returned.","نتیجهٔ کامل اندازه‌گیری دریافت نشد."], flow:["Traffic flow","جریان ترافیک"],
-  flowHint:["Measured download and upload on tunnel interfaces","دانلود و آپلود اندازه‌گیری‌شده روی رابط تونل‌ها"],
+  testNoResult:["No complete measurements were returned.","نتیجهٔ کامل اندازه‌گیری دریافت نشد."], flow:["Command center","مرکز فرمان"],
+  flowHint:["Tunnel status (active / stopped / failed)","وضعیت تونل‌ها (فعال / متوقف / خطا)"],
   visiblePaths:["Shown paths","مسیرهای نمایش‌داده‌شده"],
   panelNav:["Panel navigation","منوی پنل"], theme:["Switch light or dark theme","تغییر تم روشن و تیره"],
   pauseLive:["Pause live updates","توقف به‌روزرسانی زنده"], resumeLive:["Resume live updates","ادامهٔ به‌روزرسانی زنده"],
@@ -2689,8 +2696,8 @@ function renderCreation() {
       placeholder:"kerov://…",spellcheck:"false",oninput:event => {d.link = event.target.value;}})),
     passwordInput("import-pass"),make("p",{className:"muted"},t("trustedLink"))));
   else if (c.step === 1) body.append(wizardProtocols(c));
-  else body.append(make("div",{id:"dynamic-settings",className:"wizard-stack"}),
-    c.step === 3 ? make("div",{id:"create-summary"}) : null);
+  else body.append(...present([make("div",{id:"dynamic-settings",className:"wizard-stack"}),
+    c.step === 3 ? make("div",{id:"create-summary"}) : null]));
   body.append(make("div",{id:"deployment-result",className:"deployment-result"}));
   form.append(body,make("footer",{className:"wizard-footer"}));
   root.replaceChildren(steps,form);
@@ -2762,7 +2769,7 @@ function renderSettings() {
       required:field.required ? "" : null,placeholder:field.secret ? t("skip") : "",
       oninput:event => {d.values[field.id] = event.target.value;}}));
   });
-  target.replaceChildren(make("h3",{},t("wizardSecurity")),
+  replace(target,make("h3",{},t("wizardSecurity")),
     schema.requiresForeign || schema.ipVersion ? make("div",{className:"field-grid"},
       schema.ipVersion ? wizardAddress("iranIp",true,schema.ipVersion) : null,
       wizardAddress("foreignIp",schema.requiresForeign,schema.ipVersion)) : null,
@@ -2812,7 +2819,7 @@ function renderCreationSummary() {
         make("div",{},make("dt",{},key),make("dd",{},make("bdi",{},value || "—")))))));
   }
   const busyJob = finishedStep && job && !job.finished;
-  footer.replaceChildren(
+  replace(footer,
     c.step > 0 && !complete ? button(t("wizardPrevious"),{onclick:() => {c.step--;renderCreation();}}) :
       button(t("close"),{onclick:() => navigate(state.createFrom || "overview")}),
     busyJob ? button(t("cancelActiveWork"),{onclick:() => cancelWorkflow(job)},"danger") : null,
@@ -3167,7 +3174,7 @@ function renderBalanceStatus(view, force = false) {
   $("balance-probe-stop").hidden = !view.probeActive;
   $("balance-probe-status").textContent = t(view.probeActive ? "balOn" : "balOff");
   status.replaceChildren(make("p", {}, t(view.active ? "balOn" : "balOff") +
-    (view.active ? " · " + (view.protocols || ["tcp"]).join(" / ").toUpperCase() + " " + view.listenAddress + ":" + view.listenPort : "")));
+    (view.active ? " · " + (view.protocols || ["tcp"]).join(" / ").toUpperCase() + " " + joined(":",view.listenAddress,view.listenPort) : "")));
   const routes=view.routes||[];
   $("route-counts").replaceChildren(...(view.active?pulse([["tcpReady",num(routes.filter(r=>r.healthy).length)+" / "+num(routes.length)],["udpReady",num(routes.filter(r=>r.udpHealthy).length)+" / "+num(routes.length)],["drainCount",num(routes.filter(r=>r.draining).length)]]):[]));
   if (!view.active) return;
@@ -3189,8 +3196,8 @@ function renderBalanceStatus(view, force = false) {
     balanceMetric("balLastAssigned",view.lastAssigned || "—"),
     view.protocols?.includes("udp") ? balanceMetric("balPreferredUDP",view.udpPreferred || "—") : null,
     view.protocols?.includes("udp") ? balanceMetric("balLastUDP",view.lastUDP || "—") : null,
-    view.protocols?.includes("udp") ? balanceMetric("balUDPDrop",num(view.udpRejected || 0)) : null,
-    balanceMetric("balActive",num(view.routes.reduce((sum,row) => sum + (row.active || 0),0))),
+    view.protocols?.includes("udp") ? balanceMetric("balUDPDrop",num(view.udpRejected)) : null,
+    balanceMetric("balActive",num(view.routes.every(row=>Number.isFinite(row.active))?view.routes.reduce((sum,row)=>sum+row.active,0):null)),
     balanceMetric("balRejected",num(view.rejected))));
   if (view.appliedStrategy === "rotation") {
     for (const [protocol,bytes,next,pool] of [
@@ -3253,8 +3260,9 @@ function balanceRouteCard(route,current,preview = false) {
     route.protocols ? make("div",{className:"inline-actions"},route.protocols.map(protocol => {
       const tcp = protocol === "tcp";
       const ok = tcp ? route.healthy && route.routingBlock !== "destination" : route.udpHealthy;
+      const reasonKey = tcp ? route.reason : route.udpReason;
       const status = tcp && route.routingBlock === "destination" ? "balanceDestinationWaiting" :
-        ok ? "balHealthy" : "balReason_" + (tcp ? route.reason : route.udpReason);
+        ok ? "balHealthy" : reasonKey ? "balReason_" + reasonKey : "unknown";
       return tag(protocol.toUpperCase() + " · " + t(status),ok ? "good" : "");
     })) : null,
     !preview ? make("div",{className:"balance-route-metrics balance-route-pair"},
@@ -3290,7 +3298,7 @@ function balancePolicy() {
 function renderBalanceRoutes(view) {
   const members = view.compatibleMembers || [];
   $("balance-compatible-members").replaceChildren(...(members.length ? members.map(route =>
-    make("div",{className:"inline-actions"},ltr(route.name + " · " + route.engine + "/" + route.transport),
+    make("div",{className:"inline-actions"},ltr(joined(" · ",route.name,joined("/",route.engine,route.transport))),
       button(t("balAddMember"),{onclick:event => changeBalance(
         {mode:"entry",action:"add-member",route:route.name},event.currentTarget)}))) :
     [message(t("balNoCompatible"))]));
@@ -3302,7 +3310,7 @@ function renderBalanceRoutes(view) {
   if (!view.catalog.length) balFields.append(message(t("balNoTunnels")));
   if (view.catalogSkipped?.length) {
     balFields.append(make("details",{},make("summary",{},t("balSkipped")),
-      make("ul",{},view.catalogSkipped.map(row => make("li",{},ltr(row.name)," · ",t("balSkipped_" + row.reason))))));
+      make("ul",{},view.catalogSkipped.map(row => make("li",{},ltr(row.name)," · ",t(row.reason ? "balSkipped_" + row.reason : "unknown"))))));
   }
   for (const tunnel of view.catalog) {
     const saved = view.configured.find(route => route.name === tunnel.name);
@@ -3320,7 +3328,7 @@ function renderBalanceRoutes(view) {
     const selectors = [selector("traffic",traffic,saved ? saved.traffic + ":" + (saved.protocol || "tcp") : traffic[0]?.[0]),
                        selector("probe",probes,String(saved?.probe || 0))];
     balFields.append(make("fieldset", {"data-tunnel":tunnel.name},
-      make("legend", {}, make("label", {}, enabled, " " + tunnel.name + " · " + tunnel.engine + "/" + tunnel.transport)),
+      make("legend", {}, make("label", {}, enabled, " " + joined(" · ",tunnel.name,joined("/",tunnel.engine,tunnel.transport)))),
       selectors));
   }
   $("balance-address").value = view.listenAddress ?? "0.0.0.0";
@@ -3672,6 +3680,7 @@ document.addEventListener("keydown",event => {
     openJumpSearch();
   }
 });
+$("overview-range").addEventListener("change",()=>{state.range=Number($("overview-range").value);updateChartRange();});
 document.querySelectorAll("[data-range]").forEach(control => control.addEventListener("click",() => {
   state.range = Number(control.dataset.range);
   updateChartRange();
@@ -3727,6 +3736,7 @@ document.addEventListener("click",async event => {
       else {clearTimeout(state.poll);clearTimeout(balanceTimer);}
       updateStatus();
       break;
+    case "more-navigation": {const opening=control.getAttribute("aria-expanded")!=="true";setMobileMenu(opening);if(opening)$("mobile-nav-toggle").scrollIntoView({block:"start"});break;}
     case "mobile-navigation": setMobileMenu(control.getAttribute("aria-expanded") !== "true"); break;
     case "search": openJumpSearch(); break;
     case "close-search": $("jump-dialog").close(); break;
@@ -3812,7 +3822,7 @@ function renderAudit(report) {
   const rows=Array.isArray(report.events)?report.events:[];
   if(!rows.length){root.replaceChildren(message(t("auditEmpty")));return;}
   root.replaceChildren(table(["when","auditActor","auditAction","auditOutcome","auditCode"].map(t),rows.map(event=>{
-    const time=new Date(event.time);
+    const time=new Date(event.time ?? NaN);
     const success=Number.isInteger(event.status)&&event.status<400&&event.status>=200;
     const failure=Number.isInteger(event.status)&&event.status>=400;
     return [
@@ -3840,7 +3850,7 @@ function renderDoctor(report) {
       specs("ram",resources.memory_available_mib,"MiB"),specs("disk",resources.disk_free_gib,"GiB"),
       ["doctorEncBackups",num(backups.encrypted_count)],["doctorLegacyBackups",num(backups.legacy_count)]
     ])),
-    make("section",{},make("h3",{},t("warnings")),warnings.length?make("ul",{className:"diagnostic-list"},warnings.map(w=>make("li",{},String(w)))):message(t("doctorNoIssues"))),
+    make("section",{},make("h3",{},t("warnings")),warnings.length?make("ul",{className:"diagnostic-list"},warnings.filter(w=>w!=null).map(w=>make("li",{},String(w)))):message(t("doctorNoIssues"))),
     list(dependencies,"doctorDeps"),list(cores,"cores"),
     make("section",{},make("h3",{},t("doctorServices")),services.length?
       table(["name","status","auditOutcome","doctorReason","ram","doctorCpuTime","doctorRestarts","doctorConfig"].map(t),
@@ -3877,9 +3887,9 @@ $("audit-refresh").addEventListener("click",loadAudit);
 const paths4={
   restart:"M4 11a8 8 0 1 1 2 7M4 4v7h7",power:"M12 2v10M6 5a9 9 0 1 0 12 0",
   check:"M4 12l5 5L20 6",reverse:"M21 12H3l7-7M3 12l7 7",direct:"M3 12h18l-7-7M21 12l-7 7",
- overview:"M3 3h7v8H3zM14 3h7v5h-7zM3 15h7v6H3zM14 12h7v9h-7z",
- tunnels:"M3 8h18l-5-5M21 16H3l5 5",statistics:"M3 3v18h18M6 15l4-6 4 3 6-8",
- bench:"M4 20V9h4v11zM10 20V4h4v16zM16 20v-7h4v7z",speed:"M4 18a10 10 0 1 1 16 0H4zM12 14l5-6M7 11l-1-1M12 6v1",
+ overview:"M3 10l9-7 9 7v11h-6v-8H9v8H3z",
+ tunnels:"M3 8h18l-5-5M21 16H3l5 5",layers:"M12 2 2 7l10 5 10-5zM2 12l10 5 10-5M2 17l10 5 10-5",horse:"M5 21c-3-7 0-13 6-15l1-4 7 5 2 6-5 2-4-4M7 21h11",ring:"M20 6a9 9 0 1 0 0 12M18 9a5 5 0 1 0 0 6",menu:"M3 6h18M3 12h18M3 18h18",more:"M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z",download:"M12 3v18m-6-6 6 6 6-6",upload:"M12 21V3m-6 6 6-6 6 6",statistics:"M3 3v18h18M6 15l4-6 4 3 6-8",
+ bench:"M4 20V9h4v11zM10 20V4h4v16zM16 20v-7h4v7z",speed:"M13 2 3 14h8l-1 8 11-13h-9z",
  balance:"M3 12h4c6 0 4-7 10-7h4m-3-3 3 3-3 3M7 12c6 0 4 7 10 7h4m-3-3 3 3-3 3",
  tools:"M14 4a6 6 0 0 0-5 8L3 18l3 3 6-6a6 6 0 0 0 8-6l-4 3-4-4 2-4z",
  cores:"M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5M12 12v10",
@@ -3899,17 +3909,21 @@ function glyph(key){
   if(!document.createElementNS)return make("i",{"aria-hidden":"true"});
   const svg=document.createElementNS("http://www.w3.org/2000/svg","svg"),p=document.createElementNS(svg.namespaceURI,"path");
   for(const [k,v] of Object.entries({viewBox:"0 0 24 24",class:"k-icon","aria-hidden":"true",fill:"none",stroke:"currentColor","stroke-width":"1.8","stroke-linecap":"round","stroke-linejoin":"round"}))svg.setAttribute(k,v);
-  p.setAttribute("d",paths4[key]||paths4[alias[key]]||paths4.cores);svg.append(p);return svg;
+  if(key==="mark"){
+    p.setAttribute("d","M2 19 14 5h7L9 19z");p.setAttribute("fill","#29f4ce");p.setAttribute("stroke","none");svg.append(p);
+    const q=document.createElementNS(svg.namespaceURI,"path");q.setAttribute("d","M12 19 24 5h7L19 19z");q.setAttribute("fill","#a783ff");q.setAttribute("stroke","none");svg.setAttribute("viewBox","0 0 33 24");svg.append(q);
+  }else{p.setAttribute("d",paths4[key]||paths4[alias[key]]||paths4.cores);svg.append(p);}return svg;
 }
 function paintIcons(){
   for(const n of document.querySelectorAll(".nav-item[data-page]"))n.prepend(glyph(n.dataset.page));
+  if(!$("bottom-more").querySelector("svg"))$("bottom-more").prepend?.(glyph("more"));
   for(const n of document.querySelectorAll(".brand-mark,.login-glyph"))n.replaceChildren(glyph("mark"));
-  for(const [selector,key] of [[".settings-heading .node-icon","settings"],[".fleet .node-icon","tunnels"],["#mobile-nav-toggle>span:last-child","down"]]){
+  for(const [selector,key] of [[".settings-heading .node-icon","settings"],[".fleet .node-icon","tunnels"],["#mobile-nav-toggle>span:last-child","menu"]]){
     for(const n of document.querySelectorAll(selector))n.replaceChildren(glyph(key));
   }
   for(const n of document.querySelectorAll("button.close"))n.replaceChildren(glyph("close"));
   document.querySelector("#create-button>span").replaceChildren(glyph("create"));
-  for (const [selector,key] of [["#tile-traffic h2","statistics"],["#tile-fleet h2","cores"],["#tile-recent h2","tunnels"],["#tile-flow h2","balance"],["#tile-node h2","cores"]]) {
+  for (const [selector,key] of [["#tile-traffic h2","statistics"],["#tile-fleet h2","layers"],["#tile-recent h2","layers"],["#tile-flow h2","balance"],["#tile-node h2","cores"]]) {
     const heading=document.querySelector(selector);
     if(heading&&!heading.querySelector("svg"))heading.prepend?.(glyph(key));
   }
@@ -3920,7 +3934,7 @@ function pulse(items){
 }
 function recentBench(){
   const valid=state.history.map(h=>h.winner).filter(Boolean),last=valid[0];
-  $("last-bench").replaceChildren(...(last?pulse([["records",num(valid.length)],["lastWinner",last.engine+" / "+last.transport],["rx",rate(last.mbps)+" Mbps"],["rtt",num(last.rtt,1)+" ms"]]):[]));
+  $("last-bench").replaceChildren(...(last?pulse([["records",num(valid.length)],["lastWinner",joined(" / ",last.engine,last.transport)],["rx",rate(last.mbps)+" Mbps"],["rtt",num(last.rtt,1)+" ms"]]):[]));
 }
 const groupLog={filter:"",level:"any",raw:""};
 function filteredLogs(text,filter="",level="any"){
@@ -4108,9 +4122,9 @@ function renderArchive(){
   state.archiveKey=key;
   drawChart(chart,rows,(rows.length-1)*86400);
   $("archive-info").textContent=(timeline.persistent===false?t("archiveError")+" · ":"")+t("sampledDays")+" "+num(real.length)+" · "+t("missingDays")+" "+num(rows.length-real.length);
-  const n=real.reduce((a,r)=>a+r.count,0);
   $("archive-details").replaceChildren(...["rx","tx","cpu","ram"].map(k=>{
-    const avg=n?real.reduce((a,r)=>a+r[k]*r.count,0)/n:null;
+    const known=real.filter(r=>Number.isFinite(r[k])), n=known.reduce((a,r)=>a+r.count,0);
+    const avg=n?known.reduce((a,r)=>a+r[k]*r.count,0)/n:null;
     return make("div",{},make("small",{},t(k)),make("strong",{},ltr(n?num(avg,2)+(["rx","tx"].includes(k)?" Mbps":" %"):"—")));
   }));
 }
@@ -4132,7 +4146,7 @@ function renderOps(rows){
     controls.push(make("div",{className:"op-row"},back,ltr(num(page+1)+" / "+num(pages)),next));
   }
   $("ops").replaceChildren(...controls,...portion.map(r=>
-    make("div",{className:"op-row"},ltr(r.name+" · "+r.status),...(r.status==="active"?["restart","stop"]:["start"]).map(action=>
+    make("div",{className:"op-row"},ltr(joined(" · ",r.name,r.status)),...(r.status==="active"?["restart","stop"]:["start"]).map(action=>
       button(t(action),{onclick:async e=>{
         if(!confirm(t(action)+" · "+r.name+"?"))return;
         const b=e.currentTarget;b.disabled=true;

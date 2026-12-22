@@ -24,6 +24,9 @@ const context={document:doc,window:{addEventListener:noop},localStorage:{getItem
  ResizeObserver:class{observe(){}},getComputedStyle:()=>({getPropertyValue:()=>"#f06931"}),setTimeout:noop,clearTimeout:noop,
  fetch:()=>new Promise(noop),AbortSignal,crypto:require("node:crypto").webcrypto,console,assert,URL,TextEncoder,TextDecoder,requestAnimationFrame:noop};
 const checks = [
+ 'assert.equal(shown(null),"—");assert.equal(shown(0),0);assert.equal(joined(" / ","rakhsh",null),"rakhsh / —");assert.equal(t(undefined),"—");',
+ 'assert.equal(sumTraffic([null,null]),null);assert.equal(sumTraffic([0,0]),0);assert.equal(sumTraffic([2,3]),5);assert.equal(flowRate({throughput:[12,null]}),null);assert.equal(eventClock(null),"—");assert.equal(pairSize([null,null]),"—");assert.equal(pairSize([null,2**30]),"— / "+num(1)+" GiB");',
+
  'assert.equal(filteredLogs("tcp failure\\nTCP warn retry\\nTCP warn ok","tcp -retry","warnings").join(),"TCP warn ok");',
  'assert.equal(filteredLogs("tcp ERROR\\nTCP warn retry\\nTCP warn ok","tcp","errors").length,1);',
  'assert.equal(filteredLogs("note\\nnormal","-note").join(),"normal");',
