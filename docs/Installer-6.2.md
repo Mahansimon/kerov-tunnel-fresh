@@ -9,7 +9,7 @@ sudo bash kerov-install.sh --check-offline
 sudo bash kerov-install.sh --offline
 ```
 
-All previously bundled runtime engines and local dependencies remain included. External services, peer connection and Tailscale enrollment inherently require appropriate connectivity; the installer does not attempt those operations offline. The separate `Kerov-Component-Sources.zip` at the same official release provides the source archives previously included with the binaries under their licenses and is not needed on the target. Manual self-builds retain these source archives, to avoid assuming a corresponding source offer exists for an unpublished working tree.
+All previously bundled runtime engines and local dependencies remain included. External services, peer connection and Tailscale enrollment inherently require appropriate connectivity; the installer does not attempt those operations offline. The separate `Kerov-Component-Sources.zip` at the same official release provides the source archives previously included with the binaries under their licenses and is not needed on the target. Manual self-builds from a source checkout retain the archives, to avoid assuming a source offer for an unpublished tree. Builds from the official runtime-only Online ZIP preserve its validated same-release source offer and stay slim.
 
 ## Smaller optional update for an existing installation
 
