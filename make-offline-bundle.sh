@@ -14,8 +14,6 @@ err()  { echo -e "${C_R}  [✗]${C_N} $*" >&2; exit 1; }
 
 SRC_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 CORES_DIR="$SRC_DIR/cores"
-source "$SRC_DIR/udp2raw-bundle.sh"
-source "$SRC_DIR/offline-apt.sh"
 . /etc/os-release
 host_arch=$(dpkg --print-architecture)
 target_os="$VERSION_ID"
@@ -44,6 +42,16 @@ elif [[ "$target_arch" != "$host_arch" ]]; then
   err "Cross-architecture builds use an Ubuntu target. Set --target-os to an Ubuntu version."
 fi
 
+# Verify the downloaded source tree before running helpers or collecting packages.
+[[ -f "$SRC_DIR/SHA256SUMS" && ! -L "$SRC_DIR/SHA256SUMS" ]] ||
+  err "Missing release checksum manifest. Extract a complete trusted archive."
+(cd "$SRC_DIR" && sha256sum --strict --quiet -c SHA256SUMS) ||
+  err "Release file verification failed."
+source "$SRC_DIR/udp2raw-bundle.sh"
+source "$SRC_DIR/offline-apt.sh"
+source "$SRC_DIR/offline-source-offer.sh"
+kerov_validate_source_offer "$SRC_DIR" || err "Missing or invalid component source offer."
+
 for tool in zip unzip curl dpkg-scanpackages; do
   command -v "$tool" >/dev/null || { apt-get update -qq && apt-get install -y -qq zip unzip curl dpkg-dev tar gzip; break; }
 done
@@ -63,7 +71,11 @@ ARCH="$target_arch"
 STAGE=$(mktemp -d)
 trap 'rm -rf -- "$STAGE"' EXIT
 mkdir -p "$STAGE/kerov-tunnel"
-(cd "$SRC_DIR" && tar --exclude=__pycache__ -cf - kerov*.py *.sh README.md CHANGELOG.md web cores docs tests fonts .gitattributes .gitignore) | tar -xf - -C "$STAGE/kerov-tunnel"
+source_notice=()
+[[ "$KEROV_COPY_SOURCE_NOTICE" != true ]] || source_notice+=(COMPONENT-SOURCES.md)
+(cd "$SRC_DIR" && tar --exclude=__pycache__ -cf - kerov*.py *.sh README.md CHANGELOG.md web cores docs tests fonts .gitattributes .gitignore "${source_notice[@]}") |
+  tar -xf - -C "$STAGE/kerov-tunnel"
+kerov_stage_source_offer "$STAGE/kerov-tunnel" || err "Could not stage component source offer."
 STAGED_CORES="$STAGE/kerov-tunnel/cores"
 if udp_binary=$(kerov_udp2raw_bundled "$CORES_DIR" "$ARCH"); then
   if [[ "$udp_binary" == "$CORES_DIR/udp2raw" ]]; then

@@ -1,5 +1,14 @@
 # Kerov Tunnel changelog
 
+## v6.2.0
+
+- Redesigned the CLI and live benchmark with shared terminal UI primitives, responsive layouts, accurate measurement states, and a consistent palette. Web dashboard redesigned with local resource metrics, charts and service-state visuals; existing menus remain available.
+- Fixed malformed links exiting Speed Test, invalid installer flags selecting the wrong mode, reactivation of existing stopped Direct-MultiTunnel locations, and missing Direct-MultiTunnel backup coverage.
+- Added encrypted portable configuration backups, legacy archive compatibility, validated restoration of Direct profiles and service enable/active state, and Doctor resource-budget backup support. Host-specific web credentials and TLS identity stay local; configure the web panel again after migration.
+- Added read-only Doctor diagnostics and explicit, opt-in per-service CPU and memory budgets, without automatic service restarts. Added account-specific optional TOTP and bounded sanitized panel audit events. The panel retains its existing root execution identity.
+- Added single-file offline installation checks and an optional smaller, exact-base offline update package. Source packages are optional distribution assets, not target-server install inputs. Existing runtime engines and license notices are preserved.
+- Added regression coverage for CLI layouts, installer inputs, backup authentication/restore, service state, panel security, diagnostics and offline updates. Network-disabled installation is tested separately from live peer connectivity.
+
 ## v6.1.0
 
 - Put online installation and offline bundle creation at the top of the README. Added Persian and English instructions and direct downloads.

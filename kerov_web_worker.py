@@ -2,7 +2,6 @@
 import base64
 import builtins
 from datetime import datetime
-import hashlib
 import hmac
 import json
 from pathlib import Path
@@ -265,7 +264,9 @@ def backup():
         for unit in kerov.SYSTEMD_DIR.glob("kerov-*.service"):
             if unit.name != "kerov-web.service" and unit.is_file() and not unit.is_symlink():
                 archive.add(unit, arcname=f"etc/systemd/system/{unit.name}")
+                kerov.backup_resource_budget(archive, unit)
         kerov.backup_engine_configs(archive, kerov.list_tunnels())
+        kerov.backup_direct_configs(archive)
     path.chmod(0o600)
     write_private(path.with_suffix(".sig"), hmac.digest(bytes.fromhex(key_path.read_text()), path.read_bytes(), "sha256").hex())
     emit("download", filename=name)
@@ -301,7 +302,7 @@ def restore():
             kerov.deploy_ctunnel(cfg, tunnel["role"], tunnel.get("sync_link", ""), update=True)
         else:
             kerov.restart_restored(tunnel["service"])
-    emit("log", text="Backup restored and services started.")
+    emit("log", text="Backup restored. Direct-MultiTunnel enabled and running states were preserved.")
 
 
 def checked_mtu():

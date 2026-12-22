@@ -254,7 +254,7 @@ def core_problem(engine):
     try:
         if not path.is_file():
             if engine in ("backhaul", "brokennode") and machine in ("aarch64", "arm64"):
-                return "The bundled core is amd64. Install a compatible arm64 executable on this server."
+                return "This Kerov release bundles AMD64 cores only; use a compatible AMD64 server."
             return f"Core executable is missing at {path}."
         if not os.access(path, os.X_OK):
             return f"Core exists but is not executable at {path}."

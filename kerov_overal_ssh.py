@@ -60,7 +60,7 @@ def release_source(value):
             for name in ("kerov-install.sh", "SHA256SUMS", "kerov_overal.py", "kerov_overal_ops.py"):
                 archive.getinfo(f"kerov-tunnel/{name}")
     except (zipfile.BadZipFile, KeyError) as error:
-        raise ValueError("Select the complete Kerov 5.0.1 installation ZIP.") from error
+        raise ValueError("Select the complete compatible Kerov installation ZIP.") from error
     return path
 
 

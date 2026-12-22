@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Kerov Tunnel v6.1.0 — Multi-Core Tunnel Manager & Smart Benchmark CLI
+Kerov Tunnel v6.2.0 — Multi-Core Tunnel Manager & Smart Benchmark CLI
 Engines:
   [Reverse] BrokenNode (12 transports incl. ip-spoofing)
             DaggerConnect v4.3.1 (13 transports)
@@ -32,7 +32,6 @@ import secrets
 import select
 import shutil
 import socket
-import statistics
 import subprocess
 import sys
 import tempfile
@@ -43,6 +42,7 @@ import zlib
 from pathlib import Path
 
 import psutil
+import kerov_ui as ui
 from kerov_health import echo_stats, combine_runs, device_name, bench_rank, WatchState, link_rates, udp_sample, udp_note
 import yaml
 from kerov_overal import CASES as OVERAL_CASES, TRANSPORTS as OVERAL_TRANSPORTS
@@ -50,12 +50,9 @@ from kerov_rakhsh import CASES as RAKHSH_BENCH_CASES, TRANSPORTS as RAKHSH_TRANS
 from rich import box
 from rich.console import Console, Group
 from rich.live import Live
-from rich.panel import Panel
-from rich.rule import Rule
 from rich.prompt import Confirm as RichConfirm, IntPrompt as RichIntPrompt, Prompt as RichPrompt
 from rich.table import Table
 from rich.text import Text
-from rich.theme import Theme
 
 console = Console()
 
@@ -108,7 +105,7 @@ def core_executable(engine):
     if engine == "backhaul":
         paths += ["/root/backhaul-core/backhaul_premium", "/usr/local/bin/backhaul-premium"]
     elif engine == "brokennode":
-        platform_suffix = {"x86_64":"amd64", "amd64":"amd64", "aarch64":"arm64", "arm64":"arm64"}
+        platform_suffix = {"x86_64":"amd64", "amd64":"amd64"}
         suffix = platform_suffix.get(platform.machine().lower())
         if suffix:
             paths.append(f"/usr/local/bin/brokennode-linux-{suffix}")
@@ -236,6 +233,8 @@ def encode_link(prefix: str, payload: dict) -> str:
 
 
 def decode_link(link: str, expected_prefix: str) -> dict:
+    if not isinstance(link, str):
+        raise ValueError("Invalid sync link.")
     cleaned = re.sub(r"[\s│║┌┐└┘─═╭╮╰╯]+", "", link)
     idx = cleaned.find(f"{expected_prefix}://")
     if idx == -1:
@@ -244,16 +243,22 @@ def decode_link(link: str, expected_prefix: str) -> dict:
     pad = "=" * (-len(b64) % 4)
     if len(b64) > 262144:
         raise ValueError("Sync link exceeds the size limit.")
-    decoder = zlib.decompressobj()
-    data = decoder.decompress(base64.urlsafe_b64decode(b64 + pad), 1048577)
-    if not decoder.eof or decoder.unused_data or len(data)>1048576:
-        raise ValueError("Invalid or oversized sync link.")
-    return json.loads(data.decode("utf-8"))
+    try:
+        decoder = zlib.decompressobj()
+        data = decoder.decompress(base64.b64decode(b64 + pad, altchars=b"-_", validate=True), 1048577)
+        if not decoder.eof or decoder.unused_data or len(data) > 1048576:
+            raise ValueError("Invalid or oversized sync link.")
+        payload = json.loads(data.decode("utf-8"))
+    except (ValueError, zlib.error, RecursionError) as error:
+        raise ValueError("Invalid or oversized sync link.") from error
+    if not isinstance(payload, dict):
+        raise ValueError("Invalid sync link: expected an object.")
+    return payload
 
 
 def print_copyable_link(title: str, link: str, hint: str):
     console.print()
-    console.print(f"[bold green]═══ {title} ═══[/]")
+    console.print(_cli_rule(_section_title(title), style=DIVIDER, align="left"))
     console.print(f"[bold yellow]{hint}[/]")
     console.print()
     if link.startswith("kerov://") and sys.stdin.isatty():
@@ -274,7 +279,8 @@ def print_copyable_link(title: str, link: str, hint: str):
     sys.stdout.write(link + "\n")
     sys.stdout.flush()
     console.print()
-    console.print("[dim]══════════════════════════════════════════════════════════════[/]")
+    if not ui.ascii_mode(console):
+        console.print(_cli_rule(style=DIVIDER))
 
 
 def read_sync_link(prompt_text: str) -> str:
@@ -420,14 +426,16 @@ WantedBy=multi-user.target
 def _mini_bar(pct: float, width: int = 10, color: str = "cyan") -> str:
     pct = max(0.0, min(100.0, pct))
     filled = int(round((pct / 100.0) * width))
-    return f"[{color}]{'█' * filled}[/][dim]{'░' * (width - filled)}[/]"
+    on, off = ("#", ".") if ui.ascii_mode(console) else ("█", "░")
+    return f"[{color}]{on * filled}[/][dim]{off * (width - filled)}[/]"
 
 
 def _speed_bar(mbps: float, max_mbps: float = 500.0, width: int = 10) -> str:
     ratio = max(0.0, min(1.0, mbps / max(max_mbps, 1.0)))
     filled = int(round(ratio * width))
     color = "bold green" if ratio >= 0.6 else ("bold cyan" if ratio >= 0.3 else "yellow")
-    return f"[{color}]{'█' * filled}[/][dim]{'░' * (width - filled)}[/]"
+    on, off = ("#", ".") if ui.ascii_mode(console) else ("█", "░")
+    return f"[{color}]{on * filled}[/][dim]{off * (width - filled)}[/]"
 
 
 def _grade_badge(mbps: float, rtt: float, loss: float) -> str:
@@ -448,14 +456,15 @@ def _grade_badge(mbps: float, rtt: float, loss: float) -> str:
 
 def _sparkline(values, color="cyan", width=24) -> str:
     vals = list(values)[-width:]
+    chars = " .:-=+*#" if ui.ascii_mode(console) else SPARK_CHARS
     if not vals:
-        return f"[dim]{'▁' * width}[/]"
+        return f"[dim]{chars[0] * width}[/]"
     mx = max(max(vals), 0.1)
     out = []
     for v in vals:
-        idx = int(min(len(SPARK_CHARS) - 1, (v / mx) * (len(SPARK_CHARS) - 1)))
-        out.append(SPARK_CHARS[idx])
-    pad = "▁" * max(0, width - len(out))
+        idx = int(max(0, min(len(chars) - 1, (v / mx) * (len(chars) - 1))))
+        out.append(chars[idx])
+    pad = chars[0] * max(0, width - len(out))
     return f"[dim]{pad}[/][{color}]{''.join(out)}[/]"
 
 
@@ -481,43 +490,19 @@ UI_MAX_W = 124
 def _compact():
     return console.width < 68 or os.environ.get("KEROV_COMPACT") == "1"
 
-KEROV_VERSION = "v6.1.0"
-if console.color_system in ("256", "truecolor"):
-    ACCENT, DIVIDER = "#ff7861", "#785a50"
-    CREAM, MUTED = "#f3eee7", "#b5ada4"
-    OK_C, BAD_C, WARN_C = CREAM, "#ff654f", "#f6c477"
-else:
-    ACCENT, DIVIDER = "bright_red", "bright_black"
-    CREAM, MUTED = "bright_white", "white"
-    OK_C, BAD_C, WARN_C = CREAM, "red", "yellow"
+KEROV_VERSION = "v6.2.0"
+CLI_PALETTES = ui.palettes(console)
+ACCENT, DIVIDER, CREAM, MUTED = CLI_PALETTES["copper"]
+OK_C, BAD_C, WARN_C, DOWN_C, UP_C = ui.semantic_colors(console)
 
-CLI_PALETTES = {
-    "copper": (ACCENT,DIVIDER,CREAM,MUTED),
-    "wine": ("#ff9aa8","#9e4e5d","#fff2df","#d8b8b8"),
-    "amber": ("#ffbe69","#aa7651","#fff6d6","#dac5ae"),
-    "contrast": ("bright_white","white","bright_white","white"),
-}
 
 def _cli_theme():
-    return Theme({
-    "cyan": ACCENT, "bold cyan": f"bold {ACCENT}",
-    "magenta": ACCENT, "bold magenta": f"bold {ACCENT}",
-    "green": OK_C, "bold green": f"bold {OK_C}",
-    "red": BAD_C, "bold red": f"bold {BAD_C}",
-    "yellow": WARN_C, "bold yellow": f"bold {WARN_C}",
-    "prompt": f"bold {CREAM}",
-    "prompt.choices": f"bold {ACCENT}",
-    "prompt.default": f"bold {WARN_C}",
-    "prompt.invalid": BAD_C,
-    "prompt.invalid.choice": BAD_C,
-    "status.spinner": ACCENT,
-    "rule.line": DIVIDER,
-})
+    return ui.theme(ACCENT, DIVIDER, CREAM, OK_C, BAD_C, WARN_C, DOWN_C, UP_C)
 CLI_THEME=_cli_theme()
 console.push_theme(CLI_THEME)
 
 def _select_palette(name,save=False):
-    global ACCENT,DIVIDER,CREAM,MUTED,OK_C,CLI_THEME
+    global ACCENT,DIVIDER,CREAM,MUTED,CLI_THEME
     if name not in CLI_PALETTES:
         return
     if save:
@@ -526,7 +511,6 @@ def _select_palette(name,save=False):
             tmp.write(name)
         os.replace(tmp.name,KEROV_ETC/"cli-theme")
     ACCENT,DIVIDER,CREAM,MUTED=CLI_PALETTES[name]
-    OK_C=CREAM
     console.pop_theme()
     CLI_THEME=_cli_theme()
     console.push_theme(CLI_THEME)
@@ -572,21 +556,25 @@ class IntPrompt(_KerovPrompt, RichIntPrompt):
 class Confirm(_KerovPrompt, RichConfirm):
     pass
 
-KEROV_WORDMARK = (
-    "█  █ ████ ███  ████ █  █   ████ █  █ █  █ █  █ ████ █   ",
-    "█ █  █    █  █ █  █ █  █    ██  █  █ ██ █ ██ █ █    █   ",
-    "██   ███  ███  █  █ █  █    ██  █  █ █ ██ █ ██ ███  █   ",
-    "█ █  █    █ █  █  █  ██     ██  █  █ █  █ █  █ █    █   ",
-    "█  █ ████ █  █ ████  ██     ██  ████ █  █ █  █ ████ ████",
-)
 
 
 def _cli_panel(body, **options):
-    border = options.pop("border_style", "")
-    options["border_style"] = {"red": BAD_C, "yellow": WARN_C, "green": OK_C}.get(border, DIVIDER)
-    options["box"] = box.SQUARE
-    options.setdefault("title_align", "left")
-    return Panel(body, **options)
+    return ui.frame(console, body, divider=DIVIDER, ok=OK_C, bad=BAD_C,
+                    warn=WARN_C, accent=ACCENT, **options)
+
+
+def _cli_rule(*args, **options):
+    return ui.rule(console, *args, **options)
+
+
+def _cli_table(*args, **options):
+    options.setdefault("border_style", DIVIDER)
+    options.setdefault("header_style", f"bold {CREAM}")
+    return ui.table(console, *args, **options)
+
+
+def _rate_pair(down, up, unit=""):
+    return ui.pair(down, up, down_color=DOWN_C, up_color=UP_C, muted=MUTED, unit=unit)
 
 
 def _ui_width() -> int:
@@ -641,12 +629,9 @@ def render_header(*, main_menu=False):
     installed_cores += int(os.access(BINS["icmp"], os.X_OK))
     os_name = get_os_name().replace(" LTS", "")
 
-    if main_menu and not _compact() and console.height >= 34:
-        console.print(Text("\n".join(KEROV_WORDMARK), style=f"bold {ACCENT}"))
-    heading = Text("KerovTunnel", style=f"bold {CREAM}")
-    heading.append(f"   {KEROV_VERSION} · {os_name}", style=MUTED)
-    console.print(heading)
-    console.print(Rule(style=DIVIDER, characters="═"))
+    heading = Text(f"[K] KEROV TUNNEL {KEROV_VERSION}", style=f"bold {ACCENT}")
+    heading.append(f"  {ui.glyph(console, '·', '-')}  {os_name}", style=MUTED)
+    console.print(_cli_panel(heading, border_style=ACCENT))
     status = Text()
     status.append(f"● {online}/{len(tunnels)} running", style=OK_C if online else MUTED)
     installed_cores += int(_ctunnel_ready()) + int(shutil.which("tailscale") is not None)
@@ -659,18 +644,17 @@ def render_header(*, main_menu=False):
     status.append("BBR " + ("ON" if bbr == "bbr" else "OFF"), style=OK_C if bbr == "bbr" else MUTED)
     status.append(f"  ·  {get_public_ip()}", style=CREAM)
     usage = Text(f"CPU {cpu_pct:.0f}%  ·  RAM {mem.percent:.0f}%  ·  ", style=MUTED)
-    usage.append(f"↓ {rx_mbps:.1f}  ↑ {tx_mbps:.1f} Mbps", style=CREAM)
+    usage.append_text(_rate_pair(rx_mbps, tx_mbps, "Mbps"))
     if _compact():
         console.print(Text(f"{online}/{len(tunnels)} up · {installed_cores}/11 cores",style=CREAM))
         console.print(Text(f"Watchdog {'ON' if wd_active else 'OFF'} · BBR {'ON' if bbr=='bbr' else 'OFF'}",style=MUTED))
         console.print(Text(f"CPU {cpu_pct:.0f}% · RAM {mem.percent:.0f}%",style=CREAM))
-        console.print(Text(f"↓ {rx_mbps:.1f}  ↑ {tx_mbps:.1f} Mbps",style=ACCENT))
+        console.print(_rate_pair(rx_mbps, tx_mbps, "Mbps"))
         console.print(Text(get_public_ip(),style=MUTED))
     else:
-        console.print(status)
-        console.print(usage)
+        console.print(_cli_panel(Group(status, usage), title="SYSTEM HEALTH"))
     if w >= 55:
-        console.print(Rule(style=DIVIDER, characters="─"))
+        console.print(_cli_rule(style=DIVIDER, characters="─"))
     return tunnels
 
 
@@ -1407,8 +1391,8 @@ wg-quick down {wg_if} 2>/dev/null || true
 
 def _select_transport(label, options, default):
     numbered = {str(index): option for index, option in enumerate(options, 1)}
-    console.print(Rule(_section_title(label.upper()), style=DIVIDER, align="left"))
-    table = Table(box=box.SIMPLE_HEAD, border_style=DIVIDER, header_style=f"bold {CREAM}")
+    console.print(_cli_rule(_section_title(label.upper()), style=DIVIDER, align="left"))
+    table = _cli_table(box=box.SIMPLE_HEAD, border_style=DIVIDER, header_style=f"bold {CREAM}")
     table.add_column("#", style=f"bold {ACCENT}", width=4, justify="right")
     table.add_column("Option", style="bold white")
     for number, option in numbered.items():
@@ -2324,8 +2308,8 @@ BROKENNODE_TRANSPORTS = [
 
 def wizard_brokennode(name: str, iran_ip: str, *, transport=None) -> dict:
     transports = BROKENNODE_TRANSPORTS
-    console.print(Rule(_section_title("BROKENNODE / TRANSPORT"), style=DIVIDER, align="left"))
-    tbl = Table(box=box.SIMPLE_HEAD, border_style=DIVIDER, header_style=f"bold {CREAM}")
+    console.print(_cli_rule(_section_title("BROKENNODE / TRANSPORT"), style=DIVIDER, align="left"))
+    tbl = _cli_table(box=box.SIMPLE_HEAD, border_style=DIVIDER, header_style=f"bold {CREAM}")
     tbl.add_column("#", style=f"bold {ACCENT}", width=4)
     tbl.add_column("Transport", style="bold white", width=12)
     tbl.add_column("Features", style="dim")
@@ -2409,8 +2393,8 @@ DAGGER_TRANSPORTS = [
 
 def wizard_dagger(name: str, iran_ip: str, *, transport=None) -> dict:
     transports = DAGGER_TRANSPORTS
-    console.print(Rule(_section_title("DAGGERCONNECT / TRANSPORT"), style=DIVIDER, align="left"))
-    tbl = Table(box=box.SIMPLE_HEAD, border_style=DIVIDER, header_style=f"bold {CREAM}")
+    console.print(_cli_rule(_section_title("DAGGERCONNECT / TRANSPORT"), style=DIVIDER, align="left"))
+    tbl = _cli_table(box=box.SIMPLE_HEAD, border_style=DIVIDER, header_style=f"bold {CREAM}")
     tbl.add_column("#", style=f"bold {ACCENT}", width=4)
     tbl.add_column("Transport", style="bold white", width=16)
     tbl.add_column("Features", style="dim")
@@ -2490,8 +2474,8 @@ BACKHAUL_TRANSPORTS = [
 
 def wizard_backhaul(name: str, iran_ip: str, *, transport=None) -> dict:
     transports = BACKHAUL_TRANSPORTS
-    console.print(Rule(_section_title("BACKHAUL PREMIUM / TRANSPORT"), style=DIVIDER, align="left"))
-    tbl = Table(box=box.SIMPLE_HEAD, border_style=DIVIDER, header_style=f"bold {CREAM}")
+    console.print(_cli_rule(_section_title("BACKHAUL PREMIUM / TRANSPORT"), style=DIVIDER, align="left"))
+    tbl = _cli_table(box=box.SIMPLE_HEAD, border_style=DIVIDER, header_style=f"bold {CREAM}")
     tbl.add_column("#", style=f"bold {ACCENT}", width=4)
     tbl.add_column("Transport", style="bold white", width=12)
     tbl.add_column("Features", style="dim")
@@ -2689,7 +2673,7 @@ def manage_tunnels_menu(query=""):
         page=min(page,max(0,(len(tunnels)-1)//size))
         start=page*size
         visible=tunnels[start:start+size]
-        tbl = Table(title=_section_title("MANAGED TUNNELS"), box=box.SIMPLE_HEAD, border_style=DIVIDER, header_style=f"bold {CREAM}", expand=True)
+        tbl = _cli_table(title=_section_title("MANAGED TUNNELS"), box=box.SIMPLE_HEAD, border_style=DIVIDER, header_style=f"bold {CREAM}", expand=True)
         tbl.add_column("#", style="bold cyan", width=4)
         tbl.add_column("Name", style="bold white")
         tbl.add_column("Engine", style="magenta")
@@ -2853,7 +2837,7 @@ def manage_tunnels_menu(query=""):
             elif act == "9":
                 from kerov_overal_ops import report
                 period = Prompt.ask("Usage period", choices=["today", "7days", "14days", "all"], default="today")
-                table = Table("Port", "Protocol", "Received (bytes)", "Sent (bytes)", "Unique TCP IPs")
+                table = _cli_table("Port", "Protocol", "Received (bytes)", "Sent (bytes)", "Unique TCP IPs")
                 for row in report(t["name"]):
                     if row["period"] == period:
                         table.add_row(str(row["port"]), row["protocol"].upper(), f'{row["received"]:,}',
@@ -3593,11 +3577,11 @@ def _show_bench_history():
             console.print(Text(f"{record.get('ts','—')} · {record.get('mode','—')}",style=ACCENT))
             console.print(Text(f"{record.get('foreign_ip','—')} · {m.get('engine','—')} / {m.get('transport','—')}"))
             if m.get("mbps") or m.get("ul_mbps"):
-                console.print(Text(f"↓ {m.get('mbps',0):.1f} ↑ {m.get('ul_mbps',0):.1f} Mbps"))
+                console.print(_rate_pair(m.get("mbps"), m.get("ul_mbps"), "Mbps"))
             console.print(Text(f"RTT {m.get('rtt',0):.1f} ms · Loss {m.get('loss',0):.1f}%",style=MUTED))
         pause()
         return
-    tbl = Table(title=_section_title("BENCHMARK HISTORY · LAST 100"), box=box.SIMPLE_HEAD, border_style=DIVIDER, header_style=f"bold {CREAM}", expand=True)
+    tbl = _cli_table(title=_section_title("BENCHMARK HISTORY · LAST 100"), box=box.SIMPLE_HEAD, border_style=DIVIDER, header_style=f"bold {CREAM}", expand=True)
     tbl.add_column("Date & Time", style="dim")
     tbl.add_column("Peer IP", style="white")
     tbl.add_column("Mode", style="yellow")
@@ -3614,7 +3598,7 @@ def _show_bench_history():
             h.get("foreign_ip", "-"),
             h.get("mode", "full"),
             method,
-            f"{w.get('mbps',0):.1f} / {w.get('ul_mbps',0):.1f} Mbps",
+            _rate_pair(w.get("mbps"), w.get("ul_mbps"), "Mbps"),
             f"{w.get('rtt',0):.1f} ms",
         )
     console.print(tbl)
@@ -4649,15 +4633,9 @@ def _run_added_bench(conn, case, iran_ip, foreign_ip, tport, fport, secret, tmpd
             _read_bench_message(conn)
 
 
-BENCH_STATUS_COLORS = {
-    "QUEUED": MUTED, "SETUP": ACCENT, "WARMUP": ACCENT, "ECHO": WARN_C,
-    "DOWNLOAD": OK_C, "UPLOAD": OK_C, "OK": OK_C, "UNSTABLE": WARN_C,
-    "NO ECHO": BAD_C, "START FAIL": BAD_C, "SKIPPED": MUTED, "TCP ONLY": WARN_C,
-}
-
-
 def _bench_status(label):
-    return Text(f"● {label}", style=f"bold {BENCH_STATUS_COLORS.get(label, MUTED)}")
+    return ui.badge(console, label, accent=ACCENT, muted=MUTED, ok=OK_C, bad=BAD_C,
+                    warn=WARN_C, down=DOWN_C, up=UP_C)
 
 
 def _bench_rate(rate):
@@ -4720,6 +4698,12 @@ class BenchmarkBoard:
 
     def record(self, index, status, **data):
         self.current = index
+        # A re-run must never present the previous round's measurements as its current values.
+        if status == "SETUP" and data.get("round"):
+            self.rows[index].clear()
+        elif self.rows[index].get("status") != status:
+            for field in ("livePhase", "liveRate", "liveProgress", "warming"):
+                self.rows[index].pop(field, None)
         self.rows[index].update(status=status, **data)
         self.completed = sum(row["status"] in BENCH_TERMINAL_STATES for row in self.rows)
 
@@ -4731,58 +4715,38 @@ class BenchmarkBoard:
             data["mbps"] = down
         self.mark(index, phase, **data)
 
+    def speed(self, phase, mbps, progress, warming=False):
+        """Display genuine throughput samples when the existing speed-test hook supplies them."""
+        self.mark(self.current, phase, livePhase=phase, liveRate=mbps,
+                  liveProgress=max(0.0, min(1.0, progress)), warming=warming)
+
     def render(self):
-        total = len(self.rows)
-        limit = min(total, max(1, console.height - 12), 8)
-        start = max(0, min(self.current - limit // 2, total - limit))
-        end = min(total, start + limit)
-        skinny = console.width < 64
-        table = Table(box=box.SIMPLE_HEAD, expand=True, header_style=f"bold {CREAM}", border_style=DIVIDER, padding=(0, 1))
-        table.add_column("#", no_wrap=True, justify="right", style=MUTED)
-        table.add_column("Engine / Transport", ratio=3)
-        if not skinny:
-            table.add_column("Mode", no_wrap=True, style=MUTED)
-        table.add_column("Status", no_wrap=True)
-        table.add_column("Echo", justify="right", no_wrap=True, style=MUTED)
-        table.add_column("↓ / ↑ Mbps", justify="right", no_wrap=True)
-        for index in range(start, end):
-            engine, transport, direction = self.cases[index]
-            data = self.rows[index]
-            name = Text(f"{engine} / {transport}", style=CREAM)
-            if skinny:
-                name.append(f" · {direction}", style=MUTED)
-            cells = [str(index + 1), name]
-            if not skinny:
-                cells.append(direction.upper())
-            cells.extend((_bench_status(data["status"]), data.get("echo", "—"),
-                          f"{_bench_rate(data.get('mbps'))} / {_bench_rate(data.get('ul_mbps'))}"))
-            table.add_row(*cells)
-        progress = Text(f"  {self.completed}/{total} complete", style=CREAM)
-        if total != limit:
-            progress.append(f"  ·  showing {start + 1}–{end}", style=MUTED)
-        engine, transport, direction = self.cases[self.current]
-        current = self.rows[self.current]
-        active = Text(f"  {engine} / {transport} · {direction} · {current['status']}", style=CREAM)
-        if current.get("carrierPort"):
-            active.append(f" · carrier {current['carrierPort']}", style=MUTED)
-        return Group(Rule(_section_title(self.title), style=DIVIDER, align="left"), progress, active, table)
+        return ui.benchmark_board(console, self.title, self.cases, self.rows, self.current,
+                                  self.completed, BENCH_TERMINAL_STATES, version=KEROV_VERSION,
+                                  accent=ACCENT, divider=DIVIDER, cream=CREAM, muted=MUTED,
+                                  ok=OK_C, bad=BAD_C, warn=WARN_C, down=DOWN_C, up=UP_C,
+                                  compact=_compact())
 
 
 def _render_bench_results(results, title="BENCHMARK RESULTS"):
     successful=sum(row.get("display_status")=="OK" for row in results)
     if results:
-        console.print(Text(f"{successful}/{len(results)} OK  "+"━"*round(successful*12/len(results))+"─"*(12-round(successful*12/len(results))),style=ACCENT))
+        summary = Text(f"{successful}/{len(results)} OK  ", style=f"bold {OK_C}")
+        summary.append_text(ui.progress(console, successful, len(results), accent=OK_C, muted=MUTED, width=12))
+        console.print(_cli_panel(summary, border_style=ACCENT, title=title))
     if _compact():
-        console.print(Rule(_section_title(title),style=DIVIDER))
+        console.print(_cli_rule(_section_title(title),style=DIVIDER))
         peak=max([1]+[r.get("mbps") or 0 for r in results])
         for i,row in enumerate(results,1):
             if row.get("mbps"):
-                console.print(Text("▰"*round(14*row["mbps"]/peak),style=ACCENT))
+                console.print(ui.progress(console, row["mbps"], peak, accent=DOWN_C, muted=MUTED, width=14))
             console.print(Text(f"{i:02}  {row['engine']} / {row['transport']}",style=f"bold {CREAM}"))
             status = row["display_status"]
-            console.print(Text(f"{row['direction']} · {status}",style=ACCENT if status=="OK" else WARN_C))
+            line = Text(f"{row['direction']} · ", style=MUTED)
+            line.append_text(_bench_status(status))
+            console.print(line)
             if row.get("mbps") or row.get("ul_mbps"):
-                console.print(Text(f"↓ {row['mbps']:.1f} ↑ {row.get('ul_mbps',0):.1f} Mbps"))
+                console.print(_rate_pair(row["mbps"], row.get("ul_mbps"), "Mbps"))
             if row.get("rtt") is not None and row.get("loss",100)<100:
                 console.print(Text(f"RTT {row['rtt']:.1f} ms · Loss {row['loss']:.1f}%"))
                 if row.get("p95") is not None:
@@ -4792,7 +4756,7 @@ def _render_bench_results(results, title="BENCHMARK RESULTS"):
         return
     wide = console.width >= 104
     max_speed = max((row["mbps"] for row in results), default=1) or 1
-    table = Table(title=_section_title(title), box=box.SIMPLE_HEAD, expand=True, border_style=DIVIDER,
+    table = _cli_table(title=_section_title(title), box=box.SIMPLE_HEAD, expand=True, border_style=DIVIDER,
                   header_style=f"bold {CREAM}", padding=(0, 1))
     table.add_column("#", justify="right", no_wrap=True, style=MUTED)
     table.add_column("Engine / Transport", min_width=18 if wide else 12, ratio=2, overflow="fold")
@@ -4824,7 +4788,8 @@ def _render_bench_results(results, title="BENCHMARK RESULTS"):
         bar = _speed_bar(row["mbps"], max_speed, 8)
         loss = "—" if status in ("SKIPPED", "START FAIL", "NO ECHO") else f"{row['loss']:.0f}%"
         if wide:
-            table.add_row(str(index), name, row["direction"].upper(), _bench_status(status), rate, bar, timing, loss, grade)
+            table.add_row(str(index), name, row["direction"].upper(), _bench_status(status),
+                          _rate_pair(down, up) if not failed and not udp_only and down and up else rate, bar, timing, loss, grade)
         else:
             name.append(f"\n{row['direction'].upper()}", style=MUTED)
             measurement = _bench_status(status)
@@ -4953,7 +4918,7 @@ def _measure_managed_tunnel(tunnel, measurement):
             doc = json.loads(Path(tunnel["config"]).read_text(encoding="utf-8"))
             dagger_tun = doc["tun"]
             transport = f"tun/{doc['ipx']['profile']}"
-        from kerov_balance import live_speed_probe, tunnel_forwards
+        from kerov_balance import live_speed_probe
         from kerov_balance_auto import temporary_route
         live_probe = live_speed_probe(tunnel["name"]) if measurement is not None else None
         if live_probe:
@@ -5245,7 +5210,7 @@ def benchmark_menu():
         iran_ip = Prompt.ask("Iran Server Public IP", default=get_public_ip())
         ctrl_port = IntPrompt.ask("Benchmark Control Port (TCP)", default=49150)
 
-        console.print(Rule(_section_title("BENCHMARK PROFILE"), style=DIVIDER, align="left"))
+        console.print(_cli_rule(_section_title("BENCHMARK PROFILE"), style=DIVIDER, align="left"))
         for option in (
             ("1", "Quick Mode", "8 selected transports"),
             ("2", "Full Mode", f"{len(MATRIX_BENCH_CASES)} matrix cases + C-Tunnel native tests"),
@@ -5511,7 +5476,7 @@ def benchmark_menu():
                     _verify_finalists(results, run_case, board)
 
             if run_ctunnel_bench:
-                console.print(Rule(_section_title("C-TUNNEL / NATIVE BENCHMARK"), style=DIVIDER, align="left"))
+                console.print(_cli_rule(_section_title("C-TUNNEL / NATIVE BENCHMARK"), style=DIVIDER, align="left"))
                 with console.status("Testing the C-Tunnel Direct and Reverse catalog. Allow up to 9 minutes."):
                     ctunnel_report = _run_ctunnel_benchmark(conn, iran_ip)
             conn.sendall((json.dumps({"action": "done"}) + "\n").encode())
@@ -5533,7 +5498,7 @@ def benchmark_menu():
         if results:
             _render_bench_results(results, title="BENCHMARK RESULTS" if completed_matrix else "PARTIAL RESULTS · NO WINNER")
         if ctunnel_report:
-            console.print(Rule(_section_title("C-TUNNEL / NATIVE RESULTS"), style=DIVIDER, align="left"))
+            console.print(_cli_rule(_section_title("C-TUNNEL / NATIVE RESULTS"), style=DIVIDER, align="left"))
             console.print(Text(ctunnel_report))
         if results and results[0]["winnerEligible"]:
             best = results[0]
@@ -5965,7 +5930,7 @@ def live_monitor_menu():
             panel=Text(f"CPU {cpu:.0f}% · RAM {mem.percent:.0f}% · {conns} conns\n",style=CREAM)
             panel.append(graphs+"\n",style=ACCENT)
             for arrow,val,hist in (("↓",rx,rx_hist),("↑",tx,tx_hist)):
-                panel.append(f"{arrow} {max(0,val):.2f} Mbps  ",style=ACCENT)
+                panel.append(f"{arrow} {max(0,val):.2f} Mbps  ",style=DOWN_C if arrow == "↓" else UP_C)
                 panel.append("".join(SPARK_CHARS[min(7,round(7*x/max(.001,max(hist))))] for x in series(hist,max(3,console.width-23)))+"\n",style=MUTED)
             for row in tunnels:
                 sample=tunnel_samples.get(row["name"])
@@ -5974,7 +5939,7 @@ def live_monitor_menu():
                 panel.append((f"↓ {rates[0]:.2f} ↑ {rates[1]:.2f} Mbps" if rates else "No rate sample")+"\n",style=MUTED)
             return _cli_panel(panel,title=f"LIVE {window}s · +/- · Q")
         net_panel = _cli_panel(
-            f"[bold green]↓ RX (Download):[/] [bold white]{rx:6.2f} Mbps[/]   {_sparkline(series(rx_hist,34), 'green', 34)}\n"
+            f"[bold cyan]↓ RX (Download):[/] [bold white]{rx:6.2f} Mbps[/]   {_sparkline(series(rx_hist,34), 'cyan', 34)}\n"
             f"[bold magenta]↑ TX (Upload):  [/] [bold white]{tx:6.2f} Mbps[/]   {_sparkline(series(tx_hist,34), 'magenta', 34)}\n\n"
             f"[bold cyan]CPU:[/] {_mini_bar(cpu, 14, 'cyan')} {cpu:4.1f}%   "
             f"[bold cyan]RAM:[/] {_mini_bar(mem.percent, 14, 'magenta')} {mem.used/1e9:.1f}/{mem.total/1e9:.1f} GB   "
@@ -5983,7 +5948,7 @@ def live_monitor_menu():
             border_style="cyan", box=box.ROUNDED
         )
 
-        tbl = Table(title=_section_title("ACTIVE TUNNEL HEALTH"), box=box.SIMPLE_HEAD, border_style=DIVIDER, header_style=f"bold {CREAM}", expand=True)
+        tbl = _cli_table(title=_section_title("ACTIVE TUNNEL HEALTH"), box=box.SIMPLE_HEAD, border_style=DIVIDER, header_style=f"bold {CREAM}", expand=True)
         tbl.add_column("Name", style="bold white")
         tbl.add_column("Engine", style="magenta")
         tbl.add_column("Transport", style="cyan")
@@ -5996,7 +5961,7 @@ def live_monitor_menu():
             badge = f"[bold green]● {label}[/]" if t["status"] == "active" else f"[bold red]○ {label}[/]"
             sample = tunnel_samples.get(t["name"])
             rates = sample[2] if sample else None
-            speed = f"{rates[0]:.3f} / {rates[1]:.3f}" if rates is not None else "—"
+            speed = _rate_pair(rates[0], rates[1]) if rates is not None else "—"
             source = sample[0] if sample else ""
             counter = "TCP" if source.startswith("tcp:") else "Service IP" if source.startswith("service:") else source or "—"
             tbl.add_row(t["name"], t["engine"], t["transport"], t.get("endpoint", "-"), speed, counter, badge)
@@ -6341,26 +6306,117 @@ def backup_engine_configs(archive, tunnels):
                     archive.add(config, arcname=f"etc/ipsec.d/kerov/{config.name}")
 
 
+def _direct_service_state(unit):
+    active = run_cmd(["systemctl", "is-active", unit], timeout=15)
+    enabled = run_cmd(["systemctl", "is-enabled", unit], timeout=15)
+    active_state, enabled_state = active.stdout.strip(), enabled.stdout.strip()
+    if active_state not in ("active", "inactive", "failed") or enabled_state not in ("enabled", "enabled-runtime", "disabled"):
+        raise ValueError(f"Could not determine stable Direct-MultiTunnel state for {unit}. Try again after the service settles.")
+    return {"active": active_state == "active",
+            "enabled": enabled_state in ("enabled", "enabled-runtime")}
+
+
+_RESOURCE_BUDGET_FILE = "90-kerov-doctor-resources.conf"
+_RESOURCE_BUDGET_PATH = re.compile(
+    r"etc/systemd/system/((?:kerov-(?:bn|bh|dc|pq|l2|ct|udp|icmp|rakhsh|overal|tailscale|leech|qs)-[A-Za-z0-9_-]{1,32}"
+    r"|kerovdirect-(?:psiphon|tor|opera)-[a-z]{2})\.service)\.d/90-kerov-doctor-resources\.conf")
+
+
+def _validate_backup_resource_budget(data):
+    """Only restore the exact Doctor-generated limits, never arbitrary systemd directives."""
+    match = re.fullmatch(
+        rb"# Kerov Doctor resource budget \(managed\)\n\[Service\]\nCPUAccounting=yes\nMemoryAccounting=yes\n"
+        rb"(?:CPUQuota=([1-9][0-9]{0,9})%\n)?(?:MemoryMax=([1-9][0-9]{0,9})M\n)?", data)
+    if (not match or not any(match.groups())
+            or match[1] is not None and int(match[1]) > 1_000_000
+            or match[2] is not None and not 64 <= int(match[2]) <= 1_000_000_000):
+        raise ValueError("Invalid Kerov Doctor resource budget in backup.")
+
+
+def backup_resource_budget(archive, unit):
+    folder = unit.with_name(unit.name + ".d")
+    budget = folder / _RESOURCE_BUDGET_FILE
+    if budget.exists() or budget.is_symlink():
+        if folder.is_symlink() or budget.is_symlink() or not budget.is_file():
+            raise ValueError("Unsafe Kerov Doctor resource budget path.")
+        name = f"etc/systemd/system/{unit.name}.d/{_RESOURCE_BUDGET_FILE}"
+        if not _RESOURCE_BUDGET_PATH.fullmatch(name):
+            raise ValueError("Unexpected Kerov Doctor resource budget service.")
+        _validate_backup_resource_budget(budget.read_bytes())
+        archive.add(budget, arcname=name)
+
+
+def backup_direct_configs(archive):
+    """Include Direct's independent configuration and systemd state (not large runtime binaries)."""
+    import io
+    import kerov_direct as direct
+    profiles_path = direct.ROOT / "profiles.json"
+    if not profiles_path.exists():
+        return
+    if direct.ROOT.is_symlink() or profiles_path.is_symlink() or not profiles_path.is_file():
+        raise ValueError("Invalid Direct-MultiTunnel profile path.")
+    with direct.locked():
+        direct.read_profiles()
+        archive.add(profiles_path, arcname="etc/kerov-direct/profiles.json")
+        states = {}
+        for entry in direct.runtime_entries():
+            key = entry["key"]
+            record, config, unit = direct.paths(key)
+            if any(not p.is_file() or p.is_symlink() for p in (record, config, unit)) or not direct.owned(unit):
+                raise ValueError(f"Incomplete Direct-MultiTunnel location {key}. Repair it before backing up.")
+            archive.add(record, arcname=f"etc/kerov-direct/{key}.json")
+            archive.add(config, arcname=f"etc/kerov-direct/{key}.conf")
+            archive.add(unit, arcname=f"etc/systemd/system/{unit.name}")
+            backup_resource_budget(archive, unit)
+            states[key] = _direct_service_state(unit.name)
+        payload = json.dumps(states, sort_keys=True).encode()
+        info = tarfile.TarInfo("kerov-backup/direct-state.json")
+        info.size = len(payload)
+        info.mode = 0o600
+        archive.addfile(info, io.BytesIO(payload))
+
+
 @contextmanager
-def backup_output(path):
+def backup_output(path, *, passphrase=None):
     """Only publish complete private archives, without overwriting an existing backup."""
+    from kerov_backup import seal
     with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".kerov-save-", delete=False) as handle:
         pending = Path(handle.name)
         try:
-            with tarfile.open(fileobj=handle, mode="w:gz", dereference=False) as archive:
-                yield archive
+            if passphrase is None:
+                with tarfile.open(fileobj=handle, mode="w:gz", dereference=False) as archive:
+                    yield archive
+                handle.flush()
+                # Re-read all payloads before publishing an archive.
+                with tarfile.open(pending, "r:gz") as archive:
+                    _backup_plan(archive, Path("/"), False)
+            else:
+                # The plaintext lives in a private anonymous temporary file, not a named export.
+                with tempfile.TemporaryFile(dir=path.parent) as plaintext:
+                    with tarfile.open(fileobj=plaintext, mode="w:gz", dereference=False) as archive:
+                        yield archive
+                    plaintext.seek(0)
+                    with tarfile.open(fileobj=plaintext, mode="r:gz") as archive:
+                        _backup_plan(archive, Path("/"), False)
+                    plaintext.seek(0)
+                    seal(plaintext, handle, passphrase)
             handle.flush()
             os.fsync(handle.fileno())
-            # Re-read all payloads before publishing an archive.
-            with tarfile.open(pending, "r:gz") as archive:
-                _backup_plan(archive, Path("/"), False)
             os.link(pending, path)
         finally:
             pending.unlink(missing_ok=True)
 
 
 def _backup_plan(archive, root, panel):
+    import kerov_direct as direct
     files, seen = [], set()
+    states = None
+    budget_units = set()
+    direct_keys = {direct.key_for(engine, country) for engine, countries in direct.LOCATIONS.items() for country in countries}
+    direct_files = {"etc/kerov-direct/profiles.json"}
+    for key in direct_keys:
+        direct_files.update((f"etc/kerov-direct/{key}.json", f"etc/kerov-direct/{key}.conf",
+                             f"etc/systemd/system/kerovdirect-{key}.service"))
     total = 0
     for member in archive:
         total += member.size
@@ -6368,7 +6424,10 @@ def _backup_plan(archive, root, panel):
             raise ValueError("Backup exceeds the supported file or size limit.")
         relative = Path(member.name)
         valid = (
-            member.isdir() and member.name == "etc/kerov"
+            member.isdir() and member.name in ("etc/kerov", "etc/kerov-direct")
+            or member.name in direct_files
+            or _RESOURCE_BUDGET_PATH.fullmatch(member.name)
+            or member.name == "kerov-backup/direct-state.json"
             or re.fullmatch(
                 r"etc/(?:kerov/[A-Za-z0-9_./-]+|systemd/system/kerov-[A-Za-z0-9_@.-]+\.service"
                 r"|wireguard/kwg[A-Za-z0-9_-]{1,12}\.conf|ipsec\.d/kerov/[A-Za-z0-9_-]+\.(?:conf|secrets))",
@@ -6380,14 +6439,16 @@ def _backup_plan(archive, root, panel):
         if relative.is_absolute() or ".." in relative.parts or not valid:
             raise ValueError("Unexpected path in the backup.")
         if (relative.is_relative_to("etc/kerov/core-recovery") or any(relative.is_relative_to("etc/kerov/web/"+folder)
-                for folder in ("password-recovery","backups","backup-key","access.json"))
+                for folder in ("password-recovery","backups","backup-key","access.json",
+                               "audit.jsonl","audit.jsonl.1","otp-replay.json",".audit.lock",".access.lock"))
                 or panel and (relative.is_relative_to("etc/kerov/web") or relative.name == "kerov-web.service")):
             raise ValueError("Unexpected web credentials or service in the backup.")
         destination = root / relative
         if destination.resolve() != destination or not (member.isdir() or member.isfile()):
             raise ValueError("Unexpected file type in the backup.")
         if member.isdir():
-            if not relative.is_relative_to("etc/kerov") or destination.exists() and not destination.is_dir():
+            if (not (relative.is_relative_to("etc/kerov") or relative == Path("etc/kerov-direct"))
+                    or destination.exists() and not destination.is_dir()):
                 raise ValueError("Invalid backup directory.")
             continue
         if destination.exists() and not destination.is_file():
@@ -6396,37 +6457,93 @@ def _backup_plan(archive, root, panel):
             data = source.read()
         if len(data) != member.size:
             raise ValueError("Incomplete backup member.")
+        budget = _RESOURCE_BUDGET_PATH.fullmatch(member.name)
+        if budget:
+            _validate_backup_resource_budget(data)
+            budget_units.add(root / "etc/systemd/system" / budget[1])
+            if budget[1] == "kerov-web.service":
+                raise ValueError("Unexpected panel resource budget.")
+        if member.name == "kerov-backup/direct-state.json":
+            states = json.loads(data)
+            if not isinstance(states, dict) or set(states) - direct_keys or any(
+                    not isinstance(state, dict) or set(state) != {"active", "enabled"}
+                    or any(type(v) is not bool for v in state.values()) for state in states.values()):
+                raise ValueError("Invalid Direct-MultiTunnel service state.")
+            continue
         if relative.parent == Path("etc/kerov/meta") and relative.suffix == ".json":
             meta = json.loads(data)
             if not isinstance(meta, dict) or meta.get("name",relative.stem) != relative.stem:
                 raise ValueError("Mismatched tunnel metadata.")
             if "service" in meta and not re.fullmatch(r"(?:kerov-|ctunnel(?:-engine)?@)[A-Za-z0-9_@.-]+",str(meta["service"])):
                 raise ValueError("Unexpected tunnel service.")
-        mode = 0o644 if destination.suffix == ".service" else 0o700 if member.mode & 0o100 else 0o600
+        # Direct uses DynamicUser and reads world-readable (non-secret) profiles / configs.
+        mode = 0o644 if destination.suffix == ".service" or member.name in direct_files or budget else 0o700 if member.mode & 0o100 else 0o600
         files.append((destination,data,mode))
     if not files:
         raise ValueError("No configuration files in backup.")
     names = {dest for dest,_,_ in files}
+    if budget_units - names:
+        raise ValueError("Resource budget does not have a matching archived service.")
     if any(ancestor in names for dest in names for ancestor in dest.parents):
         raise ValueError("Conflicting file and directory names.")
-    return files
+    direct_data = {dest.relative_to(root).as_posix(): data for dest,data,_ in files
+                   if dest.relative_to(root).as_posix() in direct_files}
+    profiles = []
+    if direct_data or states is not None:
+        if states is None or "etc/kerov-direct/profiles.json" not in direct_data:
+            raise ValueError("Incomplete Direct-MultiTunnel backup metadata.")
+        profiles = json.loads(direct_data["etc/kerov-direct/profiles.json"])
+        if (not isinstance(profiles, list) or any(not isinstance(mode,str) or mode not in direct.MODES for mode in profiles)
+                or len(profiles) != len(set(profiles))):
+            raise ValueError("Invalid Direct-MultiTunnel profiles.")
+        allowed_engines = {engine for mode in profiles for engine in direct.MODES[mode]}
+        expected = {"etc/kerov-direct/profiles.json"}
+        for key in states:
+            engine, country = key.split("-", 1)
+            if engine not in allowed_engines:
+                raise ValueError("Direct-MultiTunnel location has no enabled profile.")
+            rec, conf, unit = (f"etc/kerov-direct/{key}.json", f"etc/kerov-direct/{key}.conf",
+                               f"etc/systemd/system/kerovdirect-{key}.service")
+            expected.update((rec,conf,unit))
+            if any(name not in direct_data for name in (rec,conf,unit)):
+                raise ValueError("Incomplete Direct-MultiTunnel location.")
+            entry = json.loads(direct_data[rec])
+            if not isinstance(entry, dict) or entry != direct.specs(engine,country.upper(),entry.get("http") is not None):
+                raise ValueError("Invalid Direct-MultiTunnel location metadata.")
+            if direct.MARKER + f"{engine} {country.upper()}" not in direct_data[unit].decode("utf-8").split("[Service]",1)[0]:
+                raise ValueError("Mismatched Direct-MultiTunnel service ownership.")
+        if expected != set(direct_data):
+            raise ValueError("Unexpected Direct-MultiTunnel files.")
+    return files, states or {}, profiles
 
 
 def restore_backup_files(archive, *, root=Path("/"), panel=False, reload_units=False, review=None, inspect_only=False):
     from kerov_balance import write_atomic
-    files = _backup_plan(archive, root, panel)
+    files, direct_states, profiles = _backup_plan(archive, root, panel)
     # Read through the gzip trailer before replacing anything.
     while archive.fileobj.read(65536):
         if archive.fileobj.tell() > 192*1024**2:
             raise ValueError("Unexpected data after archive.")
     if review or inspect_only:
         summary=dict(files=len(files),replaced=sum(dest.exists() for dest,_,_ in files),
-                     bytes=sum(len(data) for _,data,_ in files),units=sum(dest.suffix==".service" for dest,_,_ in files))
+                     bytes=sum(len(data) for _,data,_ in files),units=sum(dest.suffix==".service" for dest,_,_ in files),
+                     budgets=sum(dest.name == _RESOURCE_BUDGET_FILE for dest,_,_ in files))
         if inspect_only:
             return summary
         if not review(summary):
             return None
-    undo, created = [], []
+    direct_before = {}
+    if reload_units and (direct_states or profiles):
+        import kerov_direct as direct
+        for key in direct_states:
+            unit = f"kerovdirect-{key}.service"
+            unit_path = root / "etc/systemd/system" / unit
+            if unit_path.exists() and not direct.owned(unit_path):
+                raise ValueError("A Direct-MultiTunnel service belongs to another application.")
+            direct_before[unit] = _direct_service_state(unit) if unit_path.exists() else None
+        # A fresh host already has the full Kerov installation; prepare assets only from that local bundle.
+        direct.prepare_backup_restore_engines(profiles)
+    undo, created, direct_changed = [], [], []
     with tempfile.TemporaryDirectory(prefix="kerov-rollback-") as temp:
         try:
             for index,(destination,data,mode) in enumerate(files):
@@ -6436,7 +6553,9 @@ def restore_backup_files(archive, *, root=Path("/"), panel=False, reload_units=F
                         break
                     missing.append(parent)
                 for parent in reversed(missing):
-                    parent.mkdir(mode=0o700)
+                    public_directory = (parent == root / "etc/kerov-direct"
+                                        or parent.parent == root / "etc/systemd/system" and parent.name.endswith(".service.d"))
+                    parent.mkdir(mode=0o755 if public_directory else 0o700)
                     created.append(parent)
                 original = None
                 if destination.exists():
@@ -6446,8 +6565,19 @@ def restore_backup_files(archive, *, root=Path("/"), panel=False, reload_units=F
                 undo.append((destination,original))
             if reload_units:
                 run_cmd(["systemctl","daemon-reload"],check=True)
+                for key,state in direct_states.items():
+                    unit = f"kerovdirect-{key}.service"
+                    direct_changed.append(unit)
+                    run_cmd(["systemctl", "enable" if state["enabled"] else "disable", unit], check=True, timeout=30)
+                    run_cmd(["systemctl", "restart" if state["active"] else "stop", unit], check=True, timeout=60)
         except BaseException as error:
             failures = []
+            for unit in direct_changed:
+                if direct_before[unit] is None:
+                    try:
+                        run_cmd(["systemctl","disable","--now",unit], check=True, timeout=60)
+                    except (OSError, RuntimeError, subprocess.SubprocessError):
+                        failures.append(unit)
             for destination,original in reversed(undo):
                 try:
                     if original is None:
@@ -6463,6 +6593,15 @@ def restore_backup_files(archive, *, root=Path("/"), panel=False, reload_units=F
                     pass
             if reload_units:
                 run_cmd(["systemctl","daemon-reload"])
+                for unit in direct_changed:
+                    previous = direct_before[unit]
+                    if previous is None:
+                        continue
+                    try:
+                        run_cmd(["systemctl", "enable" if previous["enabled"] else "disable", unit],check=True,timeout=30)
+                        run_cmd(["systemctl", "restart" if previous["active"] else "stop", unit],check=True,timeout=60)
+                    except (OSError, RuntimeError, subprocess.SubprocessError):
+                        failures.append(unit)
             if failures:
                 raise OSError("Rollback incomplete: "+", ".join(failures)) from error
             raise
@@ -6475,14 +6614,35 @@ def restart_restored(service):
 
 
 def restore_message(summary):
-    return ("Restore {files} files ({bytes} bytes), replacing {replaced} existing files "
+    text = ("Restore {files} files ({bytes} bytes), replacing {replaced} existing files "
             "and applying {units} service units?").format(**summary)
+    if summary.get("budgets"):
+        text += " Review the restored CPU/RAM limits against this host's resources."
+    return text
+
+
+def backup_portable_contents(archive):
+    """Portable tunnel configuration; panel credentials and host TLS identity never migrate."""
+    if KEROV_ETC.exists():
+        def include(member):
+            path = Path(member.name)
+            if (path.is_relative_to("etc/kerov/core-recovery") or path.is_relative_to("etc/kerov/web")
+                    or path.name.endswith(".lock") or not (member.isfile() or member.isdir())):
+                return None
+            return member
+        archive.add(KEROV_ETC, arcname="etc/kerov", filter=include)
+    for svc in SYSTEMD_DIR.glob("kerov-*.service"):
+        if svc.name != "kerov-web.service" and svc.is_file() and not svc.is_symlink():
+            archive.add(svc, arcname=f"etc/systemd/system/{svc.name}")
+            backup_resource_budget(archive, svc)
+    backup_engine_configs(archive, list_tunnels())
+    backup_direct_configs(archive)
 
 
 def _backup_restore_menu():
     render_header()
     _print_cli_options("BACKUP & RESTORE", (
-        ("1", "Create Full Backup", "Save configs and systemd units"),
+        ("1", "Create Encrypted Full Backup", "Save all tunnel configurations and units with a passphrase"),
         ("2", "Restore Backup", "Review files before restoring and restarting services"),
         ("3", "Verify Backup", "Check paths, metadata and archive integrity without writing"),
         ("0", "Back", ""),
@@ -6490,40 +6650,41 @@ def _backup_restore_menu():
     c = Prompt.ask("Select", choices=["0", "1", "2","3"], default="1")
     if c == "1":
         ts = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
-        out = Path(f"/root/kerov-backup-{ts}.tar.gz")
+        from kerov_backup import SUFFIX
+        out = Path(f"/root/kerov-backup-{ts}{SUFFIX}")
         try:
-            with backup_output(out) as tf:
-                if KEROV_ETC.exists():
-                    tf.add(KEROV_ETC, arcname="etc/kerov", filter=lambda member: None
-                           if (member.name in {"etc/kerov/core-recovery","etc/kerov/web/password-recovery", "etc/kerov/web/backup-key", "etc/kerov/web/access.json"}
-                               or Path(member.name).is_relative_to("etc/kerov/web/backups")
-                               or not (member.isfile() or member.isdir()))
-                           else member)
-                for svc in SYSTEMD_DIR.glob("kerov-*.service"):
-                    if svc.is_file() and not svc.is_symlink():
-                        tf.add(svc, arcname=f"etc/systemd/system/{svc.name}")
-                backup_engine_configs(tf, list_tunnels())
+            password = Prompt.ask("Backup passphrase (12–256 characters)", password=True)
+            if len(password) < 12 or len(password) > 256:
+                raise ValueError("Use a backup passphrase of 12–256 characters.")
+            if password != Prompt.ask("Repeat backup passphrase", password=True):
+                raise ValueError("Backup passphrases do not match.")
+            with backup_output(out, passphrase=password) as tf:
+                backup_portable_contents(tf)
         except (OSError,ValueError,tarfile.TarError) as error:
             console.print(Text(f"Backup failed: {error}",style=BAD_C))
             pause()
             return
         console.print(Text("SHA256 "+file_fingerprint(out),style=MUTED))
         console.print(f"[bold green]✔ Backup saved:[/] [white]{out}[/] ({out.stat().st_size // 1024} KB)")
+        console.print(Text("Keep the passphrase separately. Web panel login and TLS identity stay on the original host; configure the panel again after migration.",style=MUTED))
         pause()
     elif c in ("2","3"):
-        for file in sorted(Path("/root").glob("kerov-backup-*.tar.gz"),reverse=True)[:5]:
+        from kerov_backup import SUFFIX, encrypted, open_archive
+        candidates = [*Path("/root").glob("kerov-backup-*.tar.gz"), *Path("/root").glob(f"kerov-backup-*{SUFFIX}")]
+        for file in sorted(candidates, reverse=True)[:5]:
             console.print(Text(str(file),style=MUTED))
         console.print(Text("Only restore trusted Kerov backups. These include executable services.",style=BAD_C))
-        path_str = Prompt.ask("Path to backup .tar.gz file").strip()
+        path_str = Prompt.ask("Path to encrypted or legacy backup file").strip()
         p = Path(path_str)
-        if not p.exists():
-            console.print("[red]✗ File not found.[/]")
+        if not p.is_file() or p.is_symlink():
+            console.print("[red]✗ Select a regular backup file.[/]")
             pause()
             return
         try:
-            with tarfile.open(p, "r:gz") as tf:
+            password = Prompt.ask("Backup passphrase", password=True) if encrypted(p) else None
+            with open_archive(p, passphrase=password) as tf:
                 restored_names = restore_backup_files(tf, reload_units=True,inspect_only=c=="3",
-                        review=lambda summary:Confirm.ask(restore_message(summary),default=False))
+                        review=lambda summary:Confirm.ask("Trust this archive's source? " + restore_message(summary),default=False))
                 if c=="3":
                     console.print(Text("Archive verified · "+str(restored_names)))
                     console.print(Text("SHA256 "+file_fingerprint(p)))
@@ -6600,9 +6761,10 @@ def network_toolkit_menu():
             ("3", "Kernel & Firewall Optimizer", "Apply BBR and TCP Fast Open, open tunnel ports"),
             ("4", "Tailscale", "Install, connect and manage Tailnet forwards"),
             ("5", "Direct-MultiTunnel", "Manage multi-location proxies on this server"),
+            ("6", "Kerov Doctor", "Local health diagnosis and opt-in resource limits"),
             ("0", "Back to Main Menu", ""),
         ))
-        ch = Prompt.ask("Select", choices=["0", "1", "2", "3", "4", "5"], default="0")
+        ch = Prompt.ask("Select", choices=["0", "1", "2", "3", "4", "5", "6"], default="0")
         if ch == "0":
             return
         elif ch == "1":
@@ -6616,6 +6778,9 @@ def network_toolkit_menu():
             cli_menu()
         elif ch == "5":
             from kerov_direct import cli_menu
+            cli_menu()
+        elif ch == "6":
+            from kerov_doctor import cli_menu
             cli_menu()
 
 RELEASE_CORES = {'backhaul': {'6931b4cefad948af639ad97984356ce04d4e61c4d2efdd9877eea455ef6514b1': ''},
@@ -6670,7 +6835,7 @@ def core_inventory():
 def repair_core(name,source,confirm):
     """Install one pinned, architecture-matched artifact without executing it."""
     from kerov_balance import write_atomic
-    arch={"x86_64":62,"amd64":62,"aarch64":183,"arm64":183,"armv7l":40}.get(platform.machine().lower())
+    arch={"x86_64":62,"amd64":62}.get(platform.machine().lower())
     if name not in RELEASE_CORES or arch is None:
         raise ValueError("No pinned build for this platform.")
     if not source.is_file() or source.is_symlink() or source.stat().st_size>256*1024*1024:
@@ -6709,8 +6874,8 @@ def repair_core(name,source,confirm):
 
 def server_core_status():
     render_header()
-    console.print(Rule(_section_title("CORE STATUS"), style=DIVIDER, align="left"))
-    tbl = Table(box=box.SIMPLE_HEAD, border_style=DIVIDER, header_style=f"bold {CREAM}", expand=True)
+    console.print(_cli_rule(_section_title("CORE STATUS"), style=DIVIDER, align="left"))
+    tbl = _cli_table(box=box.SIMPLE_HEAD, border_style=DIVIDER, header_style=f"bold {CREAM}", expand=True)
     tbl.add_column("Core Engine", style="bold white")
     tbl.add_column("Direction", style=MUTED)
     tbl.add_column("Binary Path", style=MUTED, overflow="fold")
@@ -7403,21 +7568,18 @@ MAIN_MENU_RIGHT = (
 
 
 def _section_title(title: str) -> Text:
-    return Text(title, style=f"bold {ACCENT}")
+    return Text(f"{ui.glyph(console, '◆', '>')} {title}", style=f"bold {ACCENT}")
 
 
 def _menu_cell(num: str, name: str, desc: str, danger: bool = False) -> Text:
-    line = Text(f" {num.upper():>2}   ", style=f"bold {ACCENT}")
-    line.append(name, style=f"bold {BAD_C if danger else CREAM}")
-    if desc:
-        line.append(f"   ·   {desc}", style=MUTED)
-    return line
+    return ui.menu_cell(console, num, name, desc, accent=ACCENT, cream=CREAM, muted=MUTED,
+                        bad=BAD_C, danger=danger)
 
 
 def _print_cli_options(title, options):
     _option_help.clear()
     _option_help.update({item[0]:item for item in options})
-    console.print(Rule(_section_title(title), style=DIVIDER, align="left"))
+    console.print(_cli_rule(_section_title(title), style=DIVIDER, align="left"))
     for option in options:
         console.print(_menu_cell(*option))
     if options and sys.stdin.isatty():
@@ -7441,13 +7603,13 @@ def _render_main_menu():
     for index,option in enumerate(items):
         if index in (0,4,10):
             title = {0:"TUNNELS",4:"SERVER & PANEL",10:"ROUTING & TESTS"}[index]
-            console.print(Rule(_section_title(title),style=DIVIDER,align="left"))
+            console.print(_cli_rule(_section_title(title),style=DIVIDER,align="left"))
         num,name,desc = option
         console.print(_menu_cell(num,name,"" if _compact() else desc,num=="08"))
 
 
 def _render_tunnel_list(w: int, tunnels=None):
-    console.print(Rule(_section_title("LIVE TUNNELS"), style=DIVIDER, align="left"))
+    console.print(_cli_rule(_section_title("LIVE TUNNELS"), style=DIVIDER, align="left"))
     if tunnels is None:
         tunnels = list_tunnels()
     if not tunnels:
@@ -7497,7 +7659,9 @@ def _render_tunnel_list(w: int, tunnels=None):
         if b.get("udp") and not mbps:
             line.append(f"  UDP · {rtt:.1f} ms",style=MUTED)
         else:
-            line.append(f"  ↓{mbps:.1f} ↑{b.get('ul_mbps',0):.1f} Mbps · {rtt:.1f} ms",style=MUTED)
+            line.append("  ")
+            line.append_text(_rate_pair(mbps, b.get("ul_mbps"), "Mbps"))
+            line.append(f" · {rtt:.1f} ms", style=MUTED)
         if b.get("engine") == "kerov-udp" and b.get("display_status", "ESTIMATE") == "ESTIMATE":
             line.append("  ·  estimate", style=WARN_C)
     else:
@@ -7529,7 +7693,7 @@ def _pick_menu(items):
         tty.setcbreak(fd,termios.TCSANOW)
         while True:
             console.clear()
-            console.print(Rule(_section_title("↑ ↓ SELECT · ENTER · Q BACK"),style=DIVIDER))
+            console.print(_cli_rule(_section_title("↑ ↓ SELECT · ENTER · Q BACK"),style=DIVIDER))
             count=max(1,min(len(items),console.height-4))
             top=min(max(0,index-count//2),len(items)-count)
             for j,(num,title,desc) in enumerate(items[top:top+count],top):
@@ -7556,6 +7720,14 @@ def main():
     if os.geteuid() != 0:
         console.print("[bold red]Run as root: sudo kerov[/]")
         sys.exit(1)
+    if sys.argv[1:] in (["--doctor"], ["--doctor-json"]):
+        from kerov_doctor import print_report, report
+        data = report()
+        if sys.argv[1] == "--doctor-json":
+            print(json.dumps(data, ensure_ascii=False))
+        else:
+            print_report(data)
+        return
     if sys.argv[1:] == ["--compact"]:
         os.environ["KEROV_COMPACT"] = "1"
     if sys.argv[1:] == ["--overal-apply"]:

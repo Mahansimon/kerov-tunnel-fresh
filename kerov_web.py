@@ -30,6 +30,7 @@ from zlib import error as zlib_error
 import psutil
 
 import kerov
+import kerov_audit
 from kerov_health import link_rates
 import logging
 
@@ -180,19 +181,105 @@ def show_panel_password():
     print_panel_login(settings, password)
 
 
+def _wait_panel(bind):
+    # Verify the exact interface, real TLS listener and worker startup.
+    tls = ssl.create_default_context(cafile=str(CERT))
+    for attempt in range(25):
+        try:
+            with socket.create_connection((bind, PORT), timeout=1) as raw:
+                with tls.wrap_socket(raw, server_hostname=bind):
+                    return
+        except OSError:
+            if attempt == 24:
+                raise RuntimeError(f"Panel did not bind at {bind}:{PORT}. Check journalctl -u {UNIT}.")
+            time.sleep(0.25)
+
+
+@contextlib.contextmanager
+def panel_transaction(active):
+    """Keep the old login, TLS and service configuration on a failed setup.
+
+    Stop an active worker before snapshotting, so it cannot change the password
+    concurrently. The unit remains root-run and is restarted after rollback.
+    """
+    STATE.mkdir(parents=True, exist_ok=True, mode=0o700)
+    STATE.chmod(0o700)
+    unit_path = kerov.SYSTEMD_DIR / UNIT
+    with (STATE / ".setup.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        current_active = kerov.run_cmd(["systemctl", "is-active", UNIT]).stdout.strip() == "active"
+        if current_active != active:
+            raise ValueError("Panel service state changed. Retry setup.")
+        enabled = kerov.run_cmd(["systemctl", "is-enabled", UNIT]).stdout.strip()
+        snapshot_complete = retain_snapshot = False
+        snapshot = Path(tempfile.mkdtemp(prefix="panel-rollback-", dir=STATE))
+        paths = [PASSWORD_PATH, CERT, KEY, unit_path, PASSWORD_RECOVERY_DIR]
+        try:
+            if active:
+                command("systemctl", "stop", UNIT, timeout=40)
+            for index, path in enumerate(paths):
+                if path.is_dir() and not path.is_symlink():
+                    shutil.copytree(path, snapshot / str(index), symlinks=True)
+                elif path.exists() or path.is_symlink():
+                    shutil.copy2(path, snapshot / str(index), follow_symlinks=False)
+            snapshot_complete = True
+            yield
+        except BaseException as original:
+            failed = []
+            def attempt(action):
+                try:
+                    action()
+                except Exception:
+                    failed.append(True)
+            if snapshot_complete:
+                if unit_path.exists():
+                    attempt(lambda: command("systemctl", "stop", UNIT, timeout=40))
+                    if enabled != "enabled":
+                        attempt(lambda: command("systemctl", "disable", UNIT))
+                for index, path in enumerate(paths):
+                    saved = snapshot / str(index)
+                    def restore(path=path, saved=saved):
+                        if path.is_dir() and not path.is_symlink():
+                            shutil.rmtree(path)
+                        else:
+                            path.unlink(missing_ok=True)
+                        if saved.is_dir() and not saved.is_symlink():
+                            shutil.copytree(saved, path, symlinks=True)
+                        elif saved.exists() or saved.is_symlink():
+                            shutil.copy2(saved, path, follow_symlinks=False)
+                    attempt(restore)
+                attempt(lambda: command("systemctl", "daemon-reload"))
+                if enabled == "enabled" and unit_path.exists():
+                    attempt(lambda: command("systemctl", "enable", UNIT))
+                elif enabled == "enabled-runtime" and unit_path.exists():
+                    attempt(lambda: command("systemctl", "enable", "--runtime", UNIT))
+            if active:
+                attempt(lambda: command("systemctl", "start", UNIT, timeout=40))
+            if failed:
+                retain_snapshot = True
+                raise RuntimeError(f"Panel setup failed and automatic rollback was incomplete. Root-only recovery files retained at {snapshot}.") from original
+            raise
+        finally:
+            if not retain_snapshot:
+                shutil.rmtree(snapshot, ignore_errors=True)
+
+
 def reset_panel_password():
     if os.geteuid() != 0:
         raise PermissionError("Run as root: sudo kerov")
     if not PASSWORD_PATH.is_file():
         raise ValueError("Install the web panel first.")
-    previous = json.loads(PASSWORD_PATH.read_text())
     active = kerov.run_cmd(["systemctl", "is-active", UNIT]).stdout.strip() == "active"
-    password = secrets.token_urlsafe(24)
-    salt = secrets.token_bytes(16)
-    updated = {**previous, "salt": salt.hex(), "hash": hash_password(password, salt)}
-    save_panel_password(updated, password, previous=previous)
-    if active:
-        command("systemctl", "restart", UNIT, timeout=40)
+    with panel_transaction(active):
+        previous = json.loads(PASSWORD_PATH.read_text())
+        password = secrets.token_urlsafe(24)
+        salt = secrets.token_bytes(16)
+        updated = {**previous, "salt": salt.hex(), "hash": hash_password(password, salt)}
+        save_panel_password(updated, password, previous=previous)
+        if active:
+            command("systemctl", "start", UNIT, timeout=40)
+            _wait_panel(updated["bind"])
+    kerov_audit.record(STATE, "admin", "password-change", 200)
     print_panel_login(updated, password)
 
 
@@ -248,25 +335,25 @@ def setup():
         kerov.console.print(f"https://{authority}")
         return
 
-    STATE.mkdir(parents=True, exist_ok=True, mode=0o700)
-    STATE.chmod(0o700)
-    if not CERT.exists() or not KEY.exists() or shown != previous.get("shown") or bind != previous_bind:
-        with tempfile.TemporaryDirectory(dir=STATE) as work:
-            cert, key = Path(work) / "cert", Path(work) / "key"
-            names = ",".join(f"IP:{ip}" for ip in dict.fromkeys((shown, bind)))
-            command("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "825",
-                    "-sha256", "-subj", "/CN=Kerov Tunnel", "-addext", f"subjectAltName={names}",
-                    "-keyout", str(key), "-out", str(cert))
-            key.chmod(0o600)
-            cert.replace(CERT)
-            key.replace(KEY)
+    with panel_transaction(active):
+        previous = json.loads(PASSWORD_PATH.read_text()) if PASSWORD_PATH.exists() else {}
+        if not CERT.exists() or not KEY.exists() or shown != previous.get("shown") or bind != previous.get("bind"):
+            with tempfile.TemporaryDirectory(dir=STATE) as work:
+                cert, key = Path(work) / "cert", Path(work) / "key"
+                names = ",".join(f"IP:{ip}" for ip in dict.fromkeys((shown, bind)))
+                command("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "825",
+                        "-sha256", "-subj", "/CN=Kerov Tunnel", "-addext", f"subjectAltName={names}",
+                        "-keyout", str(key), "-out", str(cert))
+                key.chmod(0o600)
+                cert.replace(CERT)
+                key.replace(KEY)
 
-    password = secrets.token_urlsafe(24)
-    salt = secrets.token_bytes(16)
-    settings = {"bind": bind, "shown": shown, "salt": salt.hex(), "hash": hash_password(password, salt)}
-    save_panel_password(settings, password, previous=previous or None)
-    unit_path = kerov.SYSTEMD_DIR / UNIT
-    unit_path.write_text(f"""[Unit]
+        password = secrets.token_urlsafe(24)
+        salt = secrets.token_bytes(16)
+        settings = {"bind": bind, "shown": shown, "salt": salt.hex(), "hash": hash_password(password, salt)}
+        save_panel_password(settings, password, previous=previous or None)
+        unit_path = kerov.SYSTEMD_DIR / UNIT
+        unit_path.write_text(f"""[Unit]
 Description=Kerov Tunnel Web Panel
 After=network-online.target
 Wants=network-online.target
@@ -284,25 +371,12 @@ TimeoutStopSec=12
 [Install]
 WantedBy=multi-user.target
 """, encoding="utf-8")
-    command("systemctl", "daemon-reload")
-    try:
+        command("systemctl", "daemon-reload")
         command("systemctl", "enable", UNIT)
         command("systemctl", "restart", UNIT, timeout=40)
-        # Check the exact interface, real TLS listener and worker startup.
-        tls = ssl.create_default_context(cafile=str(CERT))
-        for attempt in range(25):
-            try:
-                with socket.create_connection((bind, PORT), timeout=1) as raw:
-                    with tls.wrap_socket(raw, server_hostname=bind):
-                        break
-            except OSError:
-                if attempt == 24:
-                    raise RuntimeError(f"Panel did not bind at {bind}:{PORT}. Check journalctl -u {UNIT}.")
-                time.sleep(0.25)
-    except (RuntimeError, OSError, subprocess.TimeoutExpired):
-        kerov.run_cmd(["systemctl", "disable", "--now", UNIT])
-        raise
-    fingerprint = command("openssl", "x509", "-in", str(CERT), "-noout", "-sha256", "-fingerprint").strip()
+        _wait_panel(bind)
+        fingerprint = command("openssl", "x509", "-in", str(CERT), "-noout", "-sha256", "-fingerprint").strip()
+    kerov_audit.record(STATE, "admin", "password-change", 200)
     print_panel_login(settings, password)
     kerov.console.print(fingerprint)
     kerov.console.print("Verify the certificate fingerprint on first access. Permit TCP 7777 in your server firewall if required.")
@@ -315,7 +389,11 @@ def access_policy():
         return {"revision":"initial","viewers":{},"otp":""}
     if (not isinstance(data,dict) or not isinstance(data.get("viewers"),dict)
             or not isinstance(data.get("revision"),str) or not isinstance(data.get("otp"),str)
-            or not re.fullmatch(r"(?:[A-Z2-7]{32})?",data["otp"])):
+            or not re.fullmatch(r"(?:[A-Z2-7]{32})?",data["otp"])
+            or any(not isinstance(account, dict) or not isinstance(account.get("otp", ""), str)
+                   or not re.fullmatch(r"(?:[A-Z2-7]{32})?", account.get("otp", ""))
+                   or name == "admin" or not kerov_audit.ACTOR.fullmatch(name)
+                   for name, account in data["viewers"].items())):
         raise ValueError("Invalid panel access file.")
     return data
 
@@ -331,6 +409,50 @@ def otp_step(secret, value, now):
         return None
     step = int(now)//30
     return next((i for i in (step,step-1,step+1) if i>=0 and hmac.compare_digest(otp_value(secret,i),value)),None)
+
+
+def account_otp(policy, username):
+    return policy["otp"] if username == "admin" else policy["viewers"].get(username, {}).get("otp", "")
+
+
+def consume_otp(policy, username, step, *, previous_policy=None):
+    """Consume a TOTP counter across processes and restarts. Caller holds the
+    access lock so concurrent policy changes cannot invalidate this decision.
+    Store only a one-way fingerprint bound to account and OTP key, not the key.
+    During enrollment retain old credentials' counters until policy commits.
+    """
+    if step is None:
+        return False
+    secret = account_otp(policy, username)
+    if not secret:
+        return False
+    path = STATE / "otp-replay.json"
+    try:
+        replay = json.loads(path.read_text())
+    except FileNotFoundError:
+        replay = {}
+    if not isinstance(replay, dict) or any(
+            not re.fullmatch(r"[a-f0-9]{64}", key) or type(value) is not int or value < 0
+            for key, value in replay.items()):
+        raise ValueError("Invalid panel two-factor replay state.")
+
+    def fingerprint(name, key):
+        return hashlib.sha256((name + ":" + key).encode("ascii")).hexdigest()
+
+    def active_keys(data):
+        return {fingerprint(name, key) for name in ("admin", *data["viewers"])
+                if (key := account_otp(data, name))}
+
+    current = active_keys(policy)
+    if previous_policy is not None:
+        current.update(active_keys(previous_policy))
+    replay = {key: value for key, value in replay.items() if key in current}
+    key = fingerprint(username, secret)
+    if step <= replay.get(key, -1):
+        return False
+    replay[key] = step
+    write_private(path, json.dumps(replay))
+    return True
 
 
 def account_scope(choice,names):
@@ -363,8 +485,8 @@ def scope_settings(change=None):
     policy=access_policy()
     names=sorted({row["name"] for row in kerov.list_tunnels()})
     if change is None:
-        return dict(revision=policy["revision"],names=names,users=[
-            dict(name=name,role=user.get("role","viewer"),scope=user.get("scope","*"))
+        return dict(revision=policy["revision"],names=names,adminOtpEnabled=bool(policy["otp"]),users=[
+            dict(name=name,role=user.get("role","viewer"),scope=user.get("scope","*"),otpEnabled=bool(user.get("otp")))
             for name,user in sorted(policy["viewers"].items())])
     name=change.get("name")
     requested=change.get("scope")
@@ -390,21 +512,24 @@ def access_menu():
     policy = access_policy()
     revision = policy["revision"]
     viewers = policy["viewers"]
-    kerov.console.print(kerov.Text("Accounts: "+(", ".join(n+" ("+viewers[n].get("role","viewer")+")" for n in sorted(viewers)) or "none")))
+    kerov.console.print(kerov.Text("Accounts: "+(", ".join(n+" ("+viewers[n].get("role","viewer")+", TOTP "+("ON" if viewers[n].get("otp") else "OFF")+")" for n in sorted(viewers)) or "none")))
     kerov.console.print("Administrator TOTP: "+("ON" if policy["otp"] else "OFF"))
     kerov._print_cli_options("PANEL ACCESS", (
         ("1","Add or reset viewer","Overview and statistics only"),
         ("2","Remove account",""),("3","Set up admin TOTP","Authenticator app"),
-        ("4","Disable admin TOTP","Root recovery"),("5","Add or reset operator","Start, stop or restart permitted tunnels"),("6","Tunnel permissions","Restrict a viewer or operator by tunnel name"),("0","Back","")))
-    action=kerov.Prompt.ask("Action",choices=list("0123456"),default="0")
+        ("4","Disable admin TOTP","Root recovery"),("5","Add or reset operator","Start, stop or restart permitted tunnels"),("6","Tunnel permissions","Restrict a viewer or operator by tunnel name"),
+        ("7","Set up account TOTP","Viewer or operator authenticator"),("8","Disable account TOTP","Root recovery"),("0","Back","")))
+    action=kerov.Prompt.ask("Action",choices=list("012345678"),default="0")
     password = None
+    enrolled = None
+    name = None
     if action=="0":
         return
-    if action in ("1","2","5","6"):
+    if action in ("1","2","5","6","7","8"):
         name=kerov.Prompt.ask("Account username").strip()
         if not re.fullmatch("[a-z][a-z0-9_-]{2,31}",name) or name=="admin":
             raise ValueError("Use 3–32 lowercase letters, numbers, dashes or underscores, starting with a letter. admin is reserved.")
-        if action=="6" and name not in viewers:
+        if action in ("6","7","8") and name not in viewers:
             raise ValueError("Unknown account.")
         if action in ("1","5","6"):
             names=sorted({row["name"] for row in kerov.list_tunnels()})
@@ -421,27 +546,40 @@ def access_menu():
                 raise ValueError("Remove an unused account first.")
             password=secrets.token_urlsafe(20)
             salt=secrets.token_bytes(16)
-            viewers[name]=dict(scope=scope,role="operator" if action=="5" else "viewer",salt=salt.hex(),hash=hash_password(password,salt))
+            viewers[name]=dict(scope=scope,role="operator" if action=="5" else "viewer",salt=salt.hex(),
+                               hash=hash_password(password,salt),otp=viewers.get(name,{}).get("otp",""))
         elif action=="2" and viewers.pop(name,None) is None:
             raise ValueError("Unknown account.")
-    elif action=="3":
+    if action in ("3", "7"):
         secret=base64.b32encode(secrets.token_bytes(20)).decode()
         kerov.console.print(kerov.Text("Add this private key in an authenticator (time based, SHA1, 6 digits, 30 seconds):"))
         kerov.console.print(kerov.Text(secret))
-        code=kerov.Prompt.ask("Verify six-digit code").strip()
-        if otp_step(secret,code,time.time()) is None:
+        code=kerov.Prompt.ask("Verify six-digit code", password=True).strip()
+        step=otp_step(secret,code,time.time())
+        if step is None:
             raise ValueError("Verification failed. Settings unchanged. Check both clocks.")
-        policy["otp"]=secret
-    else:
+        account = "admin" if action == "3" else name
+        if account == "admin":
+            policy["otp"]=secret
+        else:
+            viewers[account]["otp"]=secret
+        enrolled=(account,step)
+    elif action == "4":
         policy["otp"]=""
+    elif action == "8":
+        viewers[name]["otp"]=""
     if not kerov.Confirm.ask("Save access changes and sign out all browser sessions?",default=False):
         return
     with (STATE/".access.lock").open("a") as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
-        if access_policy()["revision"]!=revision:
+        previous_policy = access_policy()
+        if previous_policy["revision"]!=revision:
             raise ValueError("Access settings changed. Retry.")
         policy["revision"]=secrets.token_hex(16)
+        if enrolled and not consume_otp(policy, *enrolled, previous_policy=previous_policy):
+            raise ValueError("That authentication code was already used. Retry enrollment.")
         write_private(STATE/"access.json",json.dumps(policy))
+    kerov_audit.record(STATE, "admin", "account-change", 200)
     if password:
         kerov.console.print(kerov.Text("Account password (shown once): "+password))
     kerov.console.print("Access changes saved.")
@@ -459,7 +597,7 @@ def _web_panel_action():
         ("3", "Remove Web Panel Service", ""),
         ("4", "Show Web Panel Password", "Root console only"),
         ("5", "Reset Web Panel Password", "Generate a new password"),
-        ("6", "Users & two-factor login", "Viewers, operators and administrator TOTP"),
+        ("6", "Users & two-factor login", "Viewers, operators and per-account TOTP"),
         ("0", "Back", ""),
     ))
     action = kerov.Prompt.ask("Select", choices=["0", "1", "2", "3", "4", "5","6"], default="0")
@@ -763,7 +901,8 @@ class Monitor:
 
 
 class Job:
-    def __init__(self, flow, owner, payload=None, settings=None, tunnel=None):
+    def __init__(self, flow, owner, payload=None, settings=None, tunnel=None, audit_actor="anonymous"):
+        self.audit_actor = audit_actor
         self.id = secrets.token_urlsafe(16)
         self.owner = owner
         self.lock = threading.Lock()
@@ -837,6 +976,10 @@ class Job:
             self.finished = True
             self.pending = False
             self.append({"type": "done", "code": result})
+            cancelled = self.cancelling
+        if self.flow in kerov_audit.WORKFLOWS:
+            kerov_audit.record(STATE, self.audit_actor, "workflow-" + self.flow + "-finished",
+                               200 if result == 0 else 500, outcome="cancelled" if cancelled else None)
 
     def answer(self, value):
         with self.lock:
@@ -890,8 +1033,6 @@ class Panel(ThreadingHTTPServer):
         self.operations = threading.Lock()
         self.sessions = {}
         self.identities = {}
-        self.otp_used = -1
-        self.access_revision = None
         self.jobs = {}
         self.attempts = {}
         self.reconnections = threading.BoundedSemaphore(24)
@@ -949,19 +1090,17 @@ class Panel(ThreadingHTTPServer):
         password = payload.get("password") if username=="admin" or viewer else None
         error="Invalid credentials or authentication code."
         settings = self.verify_password(address,password,error,401,viewer)
-        secret = policy["otp"] if username=="admin" else ""
+        secret = account_otp(policy, username)
         step = otp_step(secret,payload.get("otp"),time.time()) if secret else None
         session = secrets.token_urlsafe(32)
         with self.lock:
-            if (viewer is None and self.settings is not settings) or policy["revision"]!=access_policy()["revision"]:
-                raise APIError(401,error)
-            if policy["revision"] != self.access_revision:
-                self.access_revision=policy["revision"]
-                self.otp_used=-1
-            if secret:
-                if step is None or step<=self.otp_used:
+            with (STATE/".access.lock").open("a") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                current = access_policy()
+                if (viewer is None and self.settings is not settings) or policy != current:
                     raise APIError(401,error)
-                self.otp_used=step
+                if secret and not consume_otp(current, username, step):
+                    raise APIError(401,error)
             now = time.monotonic()
             self.attempts.pop(address, None)
             self.sessions = {k: v for k, v in self.sessions.items() if v > now}
@@ -1027,7 +1166,8 @@ class Panel(ThreadingHTTPServer):
                 raise APIError(409, "A workflow is already active on this server.")
             if len(self.jobs) >= 32:
                 self.jobs.pop(next(iter(self.jobs)))
-            job = Job(flow, owner, payload, settings, tunnel)
+            job = Job(flow, owner, payload, settings, tunnel,
+                      audit_actor=self.identities.get(owner, ("anonymous",))[0])
             self.jobs[job.id] = job
             return job.id
 
@@ -1511,6 +1651,7 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def reply(self, status, body, content_type="application/json; charset=utf-8", cookie=None, attachment=None):
+        self.audit_status = status
         if isinstance(body, dict) or isinstance(body, list):
             body = json.dumps(finite_json(body), ensure_ascii=False, allow_nan=False).encode("utf-8")
         self.send_response(status)
@@ -1549,11 +1690,15 @@ class Handler(BaseHTTPRequestHandler):
         return value
 
     def handle_route(self, write=False):
+        self.audit_actor = "anonymous"
+        self.audit_action = "unknown-request" if write else None
+        self.audit_status = 500
         try:
             host = self.headers.get("Host", "").lower()
             if host not in self.server.authorities:
                 raise APIError(421, "Use the panel IP address printed by the installer.")
             path = urlsplit(self.path).path
+            self.audit_action = kerov_audit.action_for(path, write)
             if not write and path in ASSETS:
                 filename, content_type = ASSETS[path]
                 web = ROOT / "web"
@@ -1571,12 +1716,17 @@ class Handler(BaseHTTPRequestHandler):
                 raise APIError(403, "Cross-origin request rejected.")
             session = self.session()
             if write and path == "/api/login":
-                token = self.server.sign_in(self.client_address[0], self.body())
+                payload = self.body()
+                username = payload.get("username")
+                if isinstance(username, str) and (username == "admin" or username in access_policy()["viewers"]):
+                    self.audit_actor = username
+                token = self.server.sign_in(self.client_address[0], payload)
                 self.reply(200, {"ok": True, **self.server.identity(token)}, cookie=f"{SESSION_COOKIE}={token}; Secure; HttpOnly; SameSite=Strict; Path=/")
                 return
             if not self.server.authenticated(session):
                 raise APIError(401, "Sign in to continue.")
             identity = self.server.identity(session)
+            self.audit_actor = identity["username"]
             if identity["viewer"]:
                 if not write and path in ("/api/snapshot","/api/timeline","/api/notices"):
                     monitor=self.server.monitor
@@ -1621,8 +1771,17 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(504, {"error": kerov.operation_error(error)})
         except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
             self.reply(500, {"error": kerov.operation_error(error)})
+        finally:
+            kerov_audit.record(STATE, self.audit_actor, self.audit_action, self.audit_status)
 
     def api(self, path, query, session, data, write):
+        if not write and path in ("/api/audit", "/api/doctor"):
+            if self.server.identity(session)["role"] != "admin":
+                raise APIError(403, "This account cannot perform that operation.")
+            if path == "/api/audit":
+                return kerov_audit.recent(STATE)
+            import kerov_doctor
+            return kerov_doctor.report()
         if path == "/api/direct-multitunnel":
             import kerov_direct
             if write:
