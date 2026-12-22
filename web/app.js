@@ -5,6 +5,18 @@ if(typeof Element!=="undefined"&&!Element.prototype.replaceChildren)Element.prot
 if(!AbortSignal.timeout)AbortSignal.timeout=ms=>{const c=new AbortController();setTimeout(()=>c.abort(),ms);return c.signal;};
 
 const translations = {
+  auditTitle:["Security audit","گزارش امنیتی"], auditHint:["Recent management events; secrets are never displayed.","رویدادهای اخیر مدیریت؛ اطلاعات محرمانه نمایش داده نمی‌شوند."],
+  auditUnavailable:["Audit storage is currently unavailable.","ذخیره‌سازی گزارش امنیتی در دسترس نیست."], auditEmpty:["No recorded security events.","رویداد امنیتی ثبت نشده است."],
+  auditActor:["Account","حساب"], auditAction:["Action","عملیات"], auditOutcome:["Result","نتیجه"], auditCode:["Status code","کد وضعیت"],
+  otpOn:["2FA enabled","ورود دومرحله‌ای فعال"], otpOff:["2FA disabled","ورود دومرحله‌ای غیرفعال"], otpUnknown:["2FA status unavailable","وضعیت ورود دومرحله‌ای نامشخص"],
+  otpAdmin:["Administrator","مدیر"], doctor:["Doctor","پزشک سیستم"], doctorHint:["Read-only checks of local platform, dependencies, cores, resources and services.","بررسی فقط‌خواندنی سیستم، وابستگی‌ها، هسته‌ها، منابع و سرویس‌های محلی."],
+  doctorRun:["Run diagnostics","اجرای بررسی"], doctorLoading:["Checking this server…","در حال بررسی سرور…"], doctorSupport:["Platform","سیستم"], doctorSupported:["Supported","پشتیبانی‌شده"],
+  doctorUnsupported:["Unsupported","پشتیبانی‌نشده"], doctorDeps:["Dependencies","وابستگی‌ها"], doctorServices:["Services","سرویس‌ها"], doctorReason:["Reason","علت"],
+  doctorRestarts:["Restarts","راه‌اندازی‌های مجدد"], doctorCpuTime:["CPU time","زمان پردازنده"], doctorConfig:["Configuration","پیکربندی"],
+  doctorOptional:["Optional","اختیاری"], doctorRequired:["Required","ضروری"], doctorMissing:["Missing","موجود نیست"], doctorPresent:["Available","موجود"],
+  doctorNoIssues:["No warnings reported.","هشداری گزارش نشده است."], doctorEncBackups:["Encrypted backups","پشتیبان‌های رمزگذاری‌شده"], doctorLegacyBackups:["Legacy backups","پشتیبان‌های قدیمی"],
+  fleetOther:["Other","سایر"],
+
   scopeTitle:["Tunnel permissions","دسترسی به تونل‌ها"],scopeEmpty:["Add accounts in CLI 09 → 6.","حساب جدید را از CLI در منوی ۰۹ و سپس ۶ بسازید."],
   future:["All current and future tunnels","همهٔ تونل‌های فعلی و آینده"],scopeSave:["Save and end sessions","ذخیره و خروج از نشست‌ها"],
   scopeAsk:["Change access and sign everyone out?","دسترسی تغییر کند و همه از حساب خارج شوند؟"],
@@ -94,7 +106,7 @@ const translations = {
   watchdog:["Watchdog & Telegram","واچ‌داگ و تلگرام"], watchdogDesc:["Enable recovery, set check intervals and configure Telegram alerts.","بازیابی خودکار، فاصلهٔ بررسی و اعلان‌های تلگرام را تنظیم کنید."],
   mtu:["Path MTU","MTU مسیر"], mtuDesc:["Measure the path MTU to a peer IP address.","حداکثر MTU مسیر را تا آدرس همتا اندازه بگیرید."],
   tune:["Kernel tuning","تنظیمات کرنل"], tuneDesc:["Apply Kerov’s existing BBR, TCP Fast Open and firewall settings.","تنظیمات BBR، TCP Fast Open و فایروال کروو را اعمال کنید."],
-  backup:["Create backup","ساخت پشتیبان"], backupDesc:["Save and download Kerov’s configuration and managed units.","پیکربندی و سرویس‌های کروو را ذخیره و دانلود کنید."],
+  backup:["Create backup","ساخت پشتیبان"], backupDesc:["Save a signed local backup of Kerov’s configuration and managed units. Use the CLI for encrypted portable backups.","پشتیبان امضاشدهٔ محلی از پیکربندی و سرویس‌ها؛ برای پشتیبان رمزگذاری‌شده و قابل انتقال از CLI استفاده کنید."],
   restore:["Restore backup","بازیابی پشتیبان"], restoreDesc:["Restore a signed panel backup stored on this server.","پشتیبان امضاشدهٔ پنل را که روی همین سرور ذخیره شده بازیابی کنید."],
   download:["Download backup","دانلود پشتیبان"], installed:["Installed","نصب شده"], missing:["Missing","نصب نشده"],
   toolOpen:["Open","باز کردن"], backupNotice:["Keep backups private. They contain tunnel secrets.","فایل پشتیبان را خصوصی نگه دارید. این فایل حاوی کلیدهای تونل است."],
@@ -172,7 +184,7 @@ const persianPrompts = new Map(Object.entries({
 }));
 
 Object.assign(translations,{
-  otpLabel:["Admin code if enabled","کد ورود مدیر در صورت فعال بودن"],
+  otpLabel:["Two-factor code, if enabled for your account","کد دومرحله‌ای، در صورت فعال بودن برای حساب شما"],
   operatorLabel:["Operator · Service controls","اپراتور · کنترل سرویس‌ها"],
   arrange:["Arrange dashboard cards","چیدمان کارت‌های داشبورد"],
   restoreOrder:["Restore default order","بازگشت به چیدمان اولیه"],
@@ -198,7 +210,7 @@ Object.assign(translations,{
   fontSize:["Text size","اندازهٔ متن"],fontFace:["Typeface","فونت"],systemFont:["Device default","پیش‌فرض دستگاه"],
   pollLabel:["Refresh interval","فاصلهٔ به‌روزرسانی"],resourcesLabel:["Server resources","منابع سرور"],motionLabel:["Reduce motion","کاهش حرکت"],
   resetDisplay:["Reset appearance","بازنشانی ظاهر"],accountTitle:["Panel access","دسترسی پنل"],
-  accountHint:["Manage users and two-factor login via CLI 09 → 6. Tunnel names define scope. Server statistics are shared.","ساخت حساب و ورود دومرحله‌ای در منوی ۰۹ و سپس ۶ انجام می‌شود. دسترسی بر اساس نام تونل است. آمار کلی سرور مشترک است."],
+  accountHint:["Manage users and per-account two-factor login via CLI Web Panel → Users & two-factor login. Tunnel names define scope. Server statistics are shared.","مدیریت کاربران و ورود دومرحله‌ای هر حساب از منوی CLI پنل وب، بخش کاربران و ورود دومرحله‌ای. دسترسی بر اساس نام تونل است؛ آمار کلی سرور مشترک است."],
   serviceAlerts:["Services needing attention","سرویس‌های نیازمند بررسی"],hold:["Resume updates","ادامهٔ به‌روزرسانی"],
   historyCount:["Saved results","نتایج ذخیره‌شده"],testRounds:["Rounds","دورها"],unknown:["Unknown","نامشخص"],
   rateHint:["Shown rates are samples. Missing counters are marked with a dash.","اعداد، نمونه‌های ثبت‌شده هستند. خط تیره یعنی داده‌ای در دسترس نیست."]
@@ -393,7 +405,7 @@ function toast(text, danger = false) {
 
 async function api(path, data) {
   const revision = state.authRevision;
-  const budget = path === "/api/direct-multitunnel" ? 270000 :
+  const budget = path === "/api/doctor" ? 65000 : path === "/api/direct-multitunnel" ? 270000 :
     path === "/api/tailscale" && data?.action === "setup" ? 290000 :
     path === "/api/tailscale" && data?.action === "forward" ? 65000 :
     path.endsWith("/overal-studio") && data?.mode === "certificate" ? 210000 :
@@ -438,6 +450,8 @@ function updateLanguage() {
   drawOrder();paintIcons();groupControls();
   renderPageHeader();
   if (state.page === "statistics") renderStatistics();
+  if (state.page === "settings"&&!state.viewer){if(state.auditData)renderAudit(state.auditData);if(state.otpData)renderOtpStatus(state.otpData);}
+  if (state.page === "tools"&&!state.viewer&&state.doctorData)renderDoctor(state.doctorData);
   if (state.page === "speed") {
     updateSpeedChoices(true);
     if (state.job?.flow === "managed") renderWorkflow(true);
@@ -499,6 +513,9 @@ function updateStatus() {
 
 function showLogin() {
   state.authRevision++;
+  state.auditData=state.doctorData=state.otpData=null;
+  for(const id of ["doctor-result","audit-result","otp-account-status"])$(id).replaceChildren();
+
   $("scope-body").replaceChildren();state.inventory={};groupLog.raw="";groupLog.filter="";groupLog.level="any";
   for(const id of ["notice-count","core-grid","core-info","balance-logs","group-filters","watch-report","route-counts","last-bench","print-sheet","modal-body"])$(id).replaceChildren();
   if($("modal").open)$("modal").close();
@@ -623,7 +640,7 @@ async function navigate(page) {
     await loadBalance();
   }
   if(page==="tools")showWatch();
-  if(page==="settings"&&!state.viewer)loadScopes();
+  if(page==="settings"&&!state.viewer){loadScopes();loadAudit();}
   if (page === "cores") {
     try {
       const [cores,inventory]=await Promise.all([api("/api/cores"),api("/api/inventory")]);
@@ -794,26 +811,37 @@ function drawChart(canvas = $("traffic-chart"), samples = state.samples, span = 
   }
 }
 
-function sparkline(canvas, key, color, ceiling) {
-  const points = state.samples.map(sample => sample[key]).filter(Number.isFinite).slice(-33);
-  canvas.width = 168;
-  canvas.height = 49;
-  if (points.length < 2) return;
-  const ctx = canvas.getContext("2d");
-  const maximum = ceiling || Math.max(...points,1);
-  const minimum = key === "uptime" ? points[0] : 0;
-  ctx.strokeStyle = color;
-  ctx.shadowColor = color;
-  ctx.shadowBlur = 9;
-  ctx.lineWidth = 2;
+function fleetCounts(rows) {
+  const count = {active:0,stopped:0,failed:0,other:0};
+  for (const row of rows) {
+    if (row.status === "active") count.active++;
+    else if (row.status === "inactive") count.stopped++;
+    else if (row.status === "failed") count.failed++;
+    else count.other++;
+  }
+  return count;
+}
+
+function drawFleetRing(canvas, counts) {
+  const width=180, radius=73;
+  canvas.width=canvas.height=width*2;
+  const ctx=canvas.getContext("2d");
+  ctx.scale(2,2);
+  ctx.lineWidth=19;
+  ctx.lineCap="butt";
+  ctx.strokeStyle=shade("--chart-grid");
   ctx.beginPath();
-  points.forEach((value,index) => {
-    const x = 4 + index * 160 / (points.length - 1);
-    const y = 43 - (value - minimum) * 35 / (Math.max(1,maximum - minimum));
-    if (index) ctx.lineTo(x,y);
-    else ctx.moveTo(x,y);
-  });
-  ctx.stroke();
+  ctx.arc(width/2,width/2,radius,0,Math.PI*2);ctx.stroke();
+  const total=Object.values(counts).reduce((a,b)=>a+b,0);
+  if (!total) return;
+  let start=-Math.PI/2;
+  for (const key of ["active","stopped","failed","other"]) {
+    if (!counts[key]) continue;
+    const end=start+Math.PI*2*counts[key]/total;
+    ctx.strokeStyle=shade("--fleet-"+key);
+    ctx.beginPath();ctx.arc(width/2,width/2,radius,start,end);ctx.stroke();
+    start=end;
+  }
 }
 
 function renderOverview() {
@@ -821,36 +849,36 @@ function renderOverview() {
   renderAlerts();
   renderOps(rows);
   const summaries = [
-    ["cpu",m.cpu,shade("--chart-rx"),t("cap"),"▥","violet"],
-    ["ram",m.ram,shade("--chart-tx"),m.memory ? num(m.memory[0] / 2**30,1) + " / " + num(m.memory[1] / 2**30,1) + " GiB" : "—","▰","teal"],
-    ["disk",m.disk,shade("--chart-rx"),m.storage ? num(m.storage[0] / 2**30,1) + " / " + num(m.storage[1] / 2**30,1) + " GiB" : "—","⬡","amber"],
-    ["uptime",m.uptime,shade("--chart-tx"),t("since"),"◷","cyan"]
+    ["cpu",m.cpu,t("cap")],
+    ["ram",m.ram,m.memory ? num(m.memory[0] / 2**30,1) + " / " + num(m.memory[1] / 2**30,1) + " GiB" : "—"],
+    ["disk",m.disk,m.storage ? num(m.storage[0] / 2**30,1) + " / " + num(m.storage[1] / 2**30,1) + " GiB" : "—"],
+    ["uptime",m.uptime,t("since")]
   ];
   const gauges = $("gauges");
   if (gauges.dataset.locale !== state.lang) {
     gauges.dataset.locale = state.lang;
-    gauges.replaceChildren(...summaries.map(([key,,, ,symbol,tone]) =>
-      make("article",{className:"card metric luminous-metric " + tone},
-        make("div",{className:"metric-info"},make("span",{className:"metric-caption"},make("i"),t(key)),
-          make("strong",{id:"metric-" + key}),make("small",{id:"metric-hint-" + key})),
+    gauges.replaceChildren(...summaries.map(([key]) =>
+      make("article",{className:"card metric metric-"+key},
         make("span",{className:"metric-symbol","aria-hidden":"true"},glyph(key)),
-        make("canvas",{id:"metric-chart-" + key,className:"metric-spark","aria-hidden":"true"}))));
+        make("div",{className:"metric-info"},make("span",{className:"metric-caption"},t(key)),
+          make("strong",{id:"metric-" + key}),make("small",{id:"metric-hint-" + key})),
+        key==="uptime"?null:make("canvas",{id:"metric-chart-" + key,className:"metric-ring","aria-hidden":"true"}))));
   }
-  for (const [key,value,color,hint] of summaries) {
+  for (const [key,value,hint] of summaries) {
     setText("metric-" + key,key === "uptime" ? uptime(value) : Number.isFinite(value) ? displayNumber(value) + "%" : "—");
     setText("metric-hint-" + key,hint);
-    sparkline($("metric-chart-" + key),key,color,key === "uptime" ? null : 100);
+    if(key!=="uptime")drawRing($("metric-chart-" + key),Number.isFinite(value)?value/100:0,
+      shade(value>=95?"--fleet-failed":value>=80?"--fleet-stopped":"--fleet-active"));
   }
   setText("rate-rx",displayNumber(m.rx));
   setText("rate-tx",displayNumber(m.tx));
   setText("overview-hostname",m.host || "—");
   setText("overview-sample",Number.isFinite(m.sample)
     ? t("lastSample") + " " + new Intl.DateTimeFormat(state.lang,{hour:"numeric",minute:"2-digit",second:"2-digit"}).format(m.sample * 1000) : t("waitingSamples"));
-  const active = rows.filter(row => row.status === "active").length;
+  const counts=fleetCounts(rows);
   setText("fleet-total",num(rows.length));
-  setText("fleet-active",num(active));
-  setText("fleet-other",num(rows.length - active));
-  drawRing($("fleet-canvas"),rows.length ? active / rows.length : 0,shade("--chart-rx"));
+  for(const key of Object.keys(counts))setText("fleet-"+key,num(counts[key]));
+  drawFleetRing($("fleet-canvas"),counts);
   const fleet = [...rows].sort((first,second) => Number(second.status === "failed") - Number(first.status === "failed")).slice(0,3);
   $("fleet-tunnels").replaceChildren(...fleet.map(row =>
     button(make("span",{className:"fleet-row-inner"},make("bdi",{},row.name),serviceStatus(row.status)),
@@ -878,15 +906,47 @@ function updateChartRange() {
 function serviceStatus(status) {
   if (status === "unknown") return tag(state.lang==="fa" ? "نامشخص" : "Unknown","");
   if (status === "active") return tag(t("activeService"),"good");
-  return tag(t(status || "other"),status === "failed" ? "bad" : "");
+  return tag(t(status || "other"),status === "failed" ? "bad" : status === "inactive" ? "warning" : "");
 }
 
+function overviewRate(row,key) {
+  const value=row.throughput?.[key==="rx"?0:1];
+  const samples=(state.tunnelSeries.get(row.name)||[]).filter(point=>Number.isFinite(point[key])&&Number.isFinite(point.sample));
+  const spark=samples.length<2?null:make("canvas",{className:"overview-spark","aria-hidden":"true",width:108,height:40});
+  if(spark) {
+    const ctx=spark.getContext("2d");
+    const span=Math.max(1,samples.at(-1).sample-samples[0].sample);
+    const max=Math.max(1,...samples.map(point=>point[key]));
+    ctx.strokeStyle=shade(key==="rx"?"--chart-rx":"--chart-tx");ctx.lineWidth=2.5;
+    ctx.lineJoin="round";ctx.lineCap="round";ctx.beginPath();
+    samples.forEach((point,index)=>{
+      const x=2+104*(point.sample-samples[0].sample)/span,y=37-34*point[key]/max;
+      if(index===0||point.sample-samples[index-1].sample>20)ctx.moveTo(x,y);else ctx.lineTo(x,y);
+    });
+    ctx.stroke();
+  }
+  return make("span",{className:"overview-rate "+key},make("strong",{},ltr(rate(value))),Number.isFinite(value)?" Mbps":"",spark);
+}
 function tunnelTable(rows, compact) {
   if (!rows.length) return message(t(state.snapshot.tunnels.length ? "noMatch" : "noTunnels"));
-  const headers = ["name","engine","transport",...(compact ? [] : ["direction","endpoint"]),"throughput","status","actions"].map(t);
+  if(compact){
+    const labels=["name","engine","status","rx","tx","lastSample","actions"].map(t);
+    const sample=state.snapshot.metrics.sample;
+    const values=rows.map(row=>[
+      make("span",{className:"overview-name"},glyph("tunnels"),make("strong",{},ltr(row.name))),
+      make("span",{className:"overview-engine"},glyph("cores"),make("span",{},ltr(row.engine),make("small",{},ltr(row.transport||"—")))),
+      serviceStatus(row.status),overviewRate(row,"rx"),overviewRate(row,"tx"),
+      make("span",{className:"overview-sample"},Number.isFinite(sample)?eventClock(sample):"—"),
+      make("div",{className:"row-actions"},button("⋯",{"aria-label":t("inspect")+" "+row.name,title:t("inspect"),onclick:()=>openTunnel(row.name)}))
+    ]);
+    return make("div",{className:"table-scroll"},
+      make("table",{},make("thead",{},make("tr",{},labels.map(v=>make("th",{scope:"col"},v)))),
+        make("tbody",{},values.map(row=>make("tr",{},row.map((v,i)=>make("td",{"data-label":labels[i]},v)))))));
+  }
+  const headers = ["name","engine","transport","direction","endpoint","throughput","status","actions"].map(t);
   return table(headers,rows.map(row => [
     make("strong",{},ltr(row.name)),ltr(row.engine),ltr(row.transport),
-    ...(compact ? [] : [t(row.direction),make("code",{},ltr(row.endpoint || "—"))]),
+    t(row.direction),make("code",{},ltr(row.endpoint || "—")),
     row.throughput ? ltr(row.throughput.map(rate).join(" / ")) : "—",serviceStatus(row.status),
     make("div",{className:"row-actions"},button(t("inspect"),{onclick:() => openTunnel(row.name)}))
   ]));
@@ -3703,6 +3763,7 @@ async function loadScopes(){
   const root=$("scope-body");
   try{
     const data=await api("/api/scopes");
+    state.otpData=data;renderOtpStatus(data);
     if(!data.users.length){root.replaceChildren(message(t("scopeEmpty")));return;}
     const select=make("select",{"aria-label":t("scopeTitle")},data.users.map(u=>make("option",{value:u.name},u.name+" · "+u.role)));
     const box=make("div",{className:"scope-list"});
@@ -3728,6 +3789,86 @@ async function loadScopes(){
     select.onchange=display;root.replaceChildren(select,box);display();
   }catch(e){root.replaceChildren(message(tr(e.message)));}
 }
+function otpBadge(enabled) {
+  return typeof enabled==="boolean" ? tag(t(enabled?"otpOn":"otpOff"),enabled?"good":"warning") : tag(t("otpUnknown"));
+}
+function renderOtpStatus(data) {
+  const box=$("otp-account-status");
+  const users=Array.isArray(data?.users)?data.users:[];
+  box.replaceChildren(make("div",{className:"diagnostic-summary"},
+    make("ul",{className:"diagnostic-list"},[
+      make("li",{},t("otpAdmin")," · ",otpBadge(data?.adminOtpEnabled)),
+      ...users.map(u=>make("li",{},ltr(u.name)," · ",otpBadge(u.otpEnabled)))
+    ])));
+}
+function renderAudit(report) {
+  const root=$("audit-result");
+  if(report.available===false){root.replaceChildren(message(t("auditUnavailable")));return;}
+  const rows=Array.isArray(report.events)?report.events:[];
+  if(!rows.length){root.replaceChildren(message(t("auditEmpty")));return;}
+  root.replaceChildren(table(["when","auditActor","auditAction","auditOutcome","auditCode"].map(t),rows.map(event=>{
+    const time=new Date(event.time);
+    const success=Number.isInteger(event.status)&&event.status<400&&event.status>=200;
+    const failure=Number.isInteger(event.status)&&event.status>=400;
+    return [
+      Number.isFinite(time.getTime())?time.toLocaleString(state.lang):"—",
+      ltr(event.actor||"—"),ltr(event.action||"—"),
+      tag(String(event.outcome||"—"),failure?"bad":success?"good":""),
+      Number.isInteger(event.status)?num(event.status):"—"
+    ];
+  })));
+}
+function renderDoctor(report) {
+  const root=$("doctor-result"), platform=report.platform||{}, resources=report.resources||{}, backups=report.backups||{};
+  const specs=(name,value,unit)=>[name,Number.isFinite(value)?num(value,1)+" "+unit:"—"];
+  const list=(items,label)=>make("section",{},make("h3",{},t(label)),
+    items.length?make("ul",{className:"diagnostic-list"},items.map(item=>
+      make("li",{},tag(t(item.present?"doctorPresent":"doctorMissing"),item.present?"good":item.optional?"warning":"bad"),
+        ltr(item.name)," · ",t(item.optional?"doctorOptional":"doctorRequired")))):message("—"));
+  const dependencies=Array.isArray(report.dependencies)?report.dependencies:[], cores=Array.isArray(report.cores)?report.cores:[];
+  const services=Array.isArray(report.services)?report.services:[], warnings=Array.isArray(report.warnings)?report.warnings:[];
+  root.replaceChildren(make("div",{className:"diagnostic-summary"},
+    make("div",{className:"op-row"},make("bdi",{},[platform.os,platform.version,platform.architecture].filter(Boolean).join(" · ")||"—"),
+      typeof platform.supported==="boolean"?tag(t(platform.supported?"doctorSupported":"doctorUnsupported"),platform.supported?"good":"bad"):null),
+    make("div",{className:"pulse"},pulse([
+      specs("cpu",resources.cpu_percent,"%"),specs("ram",resources.memory_percent,"%"),specs("disk",resources.disk_percent,"%"),
+      specs("ram",resources.memory_available_mib,"MiB"),specs("disk",resources.disk_free_gib,"GiB"),
+      ["doctorEncBackups",num(backups.encrypted_count)],["doctorLegacyBackups",num(backups.legacy_count)]
+    ])),
+    make("section",{},make("h3",{},t("warnings")),warnings.length?make("ul",{className:"diagnostic-list"},warnings.map(w=>make("li",{},String(w)))):message(t("doctorNoIssues"))),
+    list(dependencies,"doctorDeps"),list(cores,"cores"),
+    make("section",{},make("h3",{},t("doctorServices")),services.length?
+      table(["name","status","auditOutcome","doctorReason","ram","doctorCpuTime","doctorRestarts","doctorConfig"].map(t),
+        services.map(row=>[ltr(row.name),serviceStatus(row.status),ltr(row.result||"—"),ltr(row.reason||"—"),
+          Number.isFinite(row.memory_mib)?num(row.memory_mib,1)+" MiB":"—",Number.isFinite(row.cpu_seconds)?num(row.cpu_seconds,1)+" s":"—",
+          num(row.restarts),ltr(row.config||"—")])):message("—"))
+  ));
+}
+async function runDoctor() {
+  if(state.viewer||$("panel").hidden)return;
+  const root=$("doctor-result"), control=$("doctor-run"), revision=state.authRevision;
+  control.disabled=true;root.replaceChildren(message(t("doctorLoading")));
+  try {
+    const data=await api("/api/doctor");
+    if(state.authRevision!==revision||state.viewer||$("panel").hidden)return;
+    state.doctorData=data;renderDoctor(data);
+  }catch(error){if(state.authRevision===revision)root.replaceChildren(message(tr(error.message)));}
+  finally{control.disabled=false;}
+}
+async function loadAudit() {
+  if(state.viewer||$("panel").hidden)return;
+  const root=$("audit-result"),control=$("audit-refresh"),revision=state.authRevision;
+  control.disabled=true;
+  try {
+    const data=await api("/api/audit");
+    if(state.authRevision!==revision||state.viewer||$("panel").hidden)return;
+    state.auditData=data;renderAudit(data);
+  }catch(error){if(state.authRevision===revision)root.replaceChildren(message(tr(error.message)));}
+  finally{control.disabled=false;}
+}
+$("doctor-run").addEventListener("click",runDoctor);
+$("audit-refresh").addEventListener("click",loadAudit);
+
 const paths4={
   restart:"M4 11a8 8 0 1 1 2 7M4 4v7h7",power:"M12 2v10M6 5a9 9 0 1 0 12 0",
   check:"M4 12l5 5L20 6",reverse:"M21 12H3l7-7M3 12l7 7",direct:"M3 12h18l-7-7M21 12l-7 7",
@@ -3746,7 +3887,7 @@ const paths4={
  notifications:"M4 17h16l-2-4V9a6 6 0 1 0-12 0v4zM10 21h4M12 1v2",
  create:"M12 4v16M4 12h16",runningTunnel:"M6 4v16l14-8z",stoppedTunnel:"M5 5h14v14H5z",
  failedTunnel:"M12 2 2 21h20zM12 9v5m0 3v.4",down:"M5 9l7 7 7-7",up:"M5 15l7-7 7 7",
- mark:"M3 4v16M20 4 9 12l11 8M3 12h6M19 12h2",grip:"M7 5h1m8 0h1M7 12h1m8 0h1M7 19h1m8 0h1"
+ mark:"M4 3v18M20 3 6 13l9 8M9 15l4-3c3-2 4 3 8 1M9 18c4-3 7 3 12 0",grip:"M7 5h1m8 0h1M7 12h1m8 0h1M7 19h1m8 0h1"
 };
 function glyph(key){
   const alias={total:"cores",tune:"settings",coordinator:"bench",peer:"tunnels",mtu:"tunnels",tailscale:"balance",iran:"restore",foreign:"backup",rx:"backup",tx:"restore"};
@@ -3763,6 +3904,10 @@ function paintIcons(){
   }
   for(const n of document.querySelectorAll("button.close"))n.replaceChildren(glyph("close"));
   document.querySelector("#create-button>span").replaceChildren(glyph("create"));
+  for (const [selector,key] of [["#tile-traffic h2","statistics"],["#tile-fleet h2","cores"],["#tile-recent h2","tunnels"],["#tile-flow h2","balance"],["#tile-node h2","cores"]]) {
+    const heading=document.querySelector(selector);
+    if(heading&&!heading.querySelector("svg"))heading.prepend?.(glyph(key));
+  }
   if(!$("notice-button").querySelector("svg"))$("notice-button").prepend(glyph("notifications"));
 }
 function pulse(items){
@@ -3896,7 +4041,7 @@ $("verify-cores").addEventListener("click",()=>navigate("cores"));
 $("core-export").addEventListener("click",()=>exportRows("kerov-cores",[["core","installed","version","sha256","bundle_match"],
   ...Object.entries(state.inventory||{}).map(([k,r])=>[k,r.installed,r.version,r.sha256,r.match])]));
 
-const tileNames=["flow","node","resourcesLabel","traffic","fleet","recent"];
+const tileNames=["resourcesLabel","traffic","fleet","recent","flow","node"];
 const tiles=new Map(tileNames.map(k=>[k,k==="resourcesLabel"?$("gauges"):$("tile-"+k)]));
 let order=tileNames.slice(),dragKey=null;
 function validOrder(keys){
