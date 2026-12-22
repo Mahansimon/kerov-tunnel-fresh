@@ -23,12 +23,12 @@ target_arch="$host_arch"
 while (( $# )); do
   case "$1" in
     --target-os) (( $# >= 2 )) || err "Pass an Ubuntu version after --target-os."; target_os="$2"; shift ;;
-    --target-arch) (( $# >= 2 )) || err "Pass amd64 or arm64 after --target-arch."; target_arch="$2"; shift ;;
+    --target-arch) (( $# >= 2 )) || err "Pass amd64 after --target-arch."; target_arch="$2"; shift ;;
     *) err "Unknown bundle argument: $1" ;;
   esac
   shift
 done
-case "$target_arch" in amd64|arm64) ;; *) err "Unsupported target architecture: $target_arch" ;; esac
+case "$target_arch" in amd64) ;; *) err "Unsupported target architecture: $target_arch" ;; esac
 target_id="$ID"
 ubuntu_archive=false
 if [[ "$ID" == ubuntu || "$target_os" != "$VERSION_ID" ]]; then
@@ -101,6 +101,7 @@ if [[ "$ARCH" == amd64 ]]; then
   ok "ICMP Tunnel v1.1.0 included."
 fi
 
+[[ "${KEROV_INCLUDE_DEBS:-1}" == 1 ]] || err "Full offline builds require DEB packages."
 if [[ "${KEROV_INCLUDE_DEBS:-1}" == 1 ]]; then
   info "Collecting dependencies for $target_id $target_os / $ARCH..."
   (
@@ -119,9 +120,6 @@ if [[ "${KEROV_INCLUDE_DEBS:-1}" == 1 ]]; then
       [[ -r "$keyring" && "$keyring" == /* && "$keyring" != *[[:space:]]* ]] ||
         err "Ubuntu archive keyring missing. Install ubuntu-keyring on the build host."
       mirror=https://archive.ubuntu.com/ubuntu
-      if [[ "$ARCH" == arm64 ]]; then
-        mirror=https://ports.ubuntu.com/ubuntu-ports
-      fi
       mkdir -p "$STAGE"/{apt-sources,apt-lists/partial}
       printf 'deb [arch=%s signed-by=%s] %s %s main universe\n' "$ARCH" "$keyring" "$mirror" "$suite" > "$STAGE/ubuntu.list"
       printf 'deb [arch=%s signed-by=%s] %s %s-updates main universe\n' "$ARCH" "$keyring" "$mirror" "$suite" >> "$STAGE/ubuntu.list"
@@ -157,7 +155,7 @@ OUT_ZIP="$OUT_DIR/kerov-tunnel-full-offline.zip"
 )
 out_stage=$(mktemp -d "$OUT_DIR/.kerov-bundle.XXXXXXXX")
 trap 'rm -rf -- "$STAGE" "$out_stage"' EXIT
-(cd "$STAGE" && zip -qr "$out_stage/release.zip" kerov-tunnel)
+(cd "$STAGE" && zip -9qr "$out_stage/release.zip" kerov-tunnel)
 unzip -tq "$out_stage/release.zip"
 mv -fT "$out_stage/release.zip" "$OUT_ZIP"
 ok "Offline bundle created for $target_id $target_os / $ARCH: $OUT_ZIP"
