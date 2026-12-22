@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Kerov Tunnel v6.1.0 — Multi-Core Tunnel Manager & Smart Benchmark CLI
+Kerov Tunnel v6.2.0 — Multi-Core Tunnel Manager & Smart Benchmark CLI
 Engines:
   [Reverse] BrokenNode (12 transports incl. ip-spoofing)
             DaggerConnect v4.3.1 (13 transports)
@@ -105,7 +105,7 @@ def core_executable(engine):
     if engine == "backhaul":
         paths += ["/root/backhaul-core/backhaul_premium", "/usr/local/bin/backhaul-premium"]
     elif engine == "brokennode":
-        platform_suffix = {"x86_64":"amd64", "amd64":"amd64", "aarch64":"arm64", "arm64":"arm64"}
+        platform_suffix = {"x86_64":"amd64", "amd64":"amd64"}
         suffix = platform_suffix.get(platform.machine().lower())
         if suffix:
             paths.append(f"/usr/local/bin/brokennode-linux-{suffix}")
@@ -490,7 +490,7 @@ UI_MAX_W = 124
 def _compact():
     return console.width < 68 or os.environ.get("KEROV_COMPACT") == "1"
 
-KEROV_VERSION = "v6.1.0"
+KEROV_VERSION = "v6.2.0"
 CLI_PALETTES = ui.palettes(console)
 ACCENT, DIVIDER, CREAM, MUTED = CLI_PALETTES["copper"]
 OK_C, BAD_C, WARN_C, DOWN_C, UP_C = ui.semantic_colors(console)
@@ -6835,7 +6835,7 @@ def core_inventory():
 def repair_core(name,source,confirm):
     """Install one pinned, architecture-matched artifact without executing it."""
     from kerov_balance import write_atomic
-    arch={"x86_64":62,"amd64":62,"aarch64":183,"arm64":183,"armv7l":40}.get(platform.machine().lower())
+    arch={"x86_64":62,"amd64":62}.get(platform.machine().lower())
     if name not in RELEASE_CORES or arch is None:
         raise ValueError("No pinned build for this platform.")
     if not source.is_file() or source.is_symlink() or source.stat().st_size>256*1024*1024:

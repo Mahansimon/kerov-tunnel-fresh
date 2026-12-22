@@ -583,7 +583,7 @@ function showPanel(identity) {
   $("panel").classList.toggle("viewer",state.viewer);
   $("access-banner").hidden=!state.viewer;
   $("scope-panel").hidden=state.viewer;
-  document.querySelector(".brand small").textContent=identity.version||"v6.1.0";
+  document.querySelector(".brand small").textContent=identity.version||"v6.2.0";
   state.live=true;
   updateStatus();
   $("panel").hidden = false;

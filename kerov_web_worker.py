@@ -2,7 +2,6 @@
 import base64
 import builtins
 from datetime import datetime
-import hashlib
 import hmac
 import json
 from pathlib import Path

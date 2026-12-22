@@ -114,9 +114,9 @@ def copy_assets(engine):
         for digest, name in (line.split() for line in (ASSETS / "ASSETS-SHA256SUMS").read_text().splitlines())
     }
     arch = kerov.platform.machine().lower()
-    arch = {"x86_64":"amd64", "amd64":"amd64", "aarch64":"arm64", "arm64":"arm64"}.get(arch)
+    arch = {"x86_64":"amd64", "amd64":"amd64"}.get(arch)
     if arch is None:
-        raise ValueError("Direct-MultiTunnel binaries are bundled for Linux amd64 and arm64.")
+        raise ValueError("Direct-MultiTunnel binaries require Linux AMD64.")
     archive = f"{engine}-{arch}.xz"
     payload = (ASSETS / archive).read_bytes()
     if manifest.get(archive) != hashlib.sha256(payload).hexdigest():
@@ -128,7 +128,7 @@ def copy_assets(engine):
         write_atomic(RUNTIME / "psiphon.config", template, 0o644)
     with lzma.LZMAFile(io.BytesIO(payload)) as stream:
         binary = stream.read(32*1024*1024 + 1)
-    expected = 62 if arch == "amd64" else 183
+    expected = 62
     if (len(binary) > 32*1024*1024 or binary[:6] != b"\x7fELF\x02\x01"
             or int.from_bytes(binary[18:20],"little") != expected):
         raise RuntimeError(f"Invalid {engine} Linux executable.")
