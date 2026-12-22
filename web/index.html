@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#0e1219">
   <title>Kerov Tunnel</title>
   <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/kerov-advanced.css">
   <script src="/app.js" defer></script>
 </head>
 <body>
@@ -192,16 +193,20 @@
           </div>
         </section>
         <section id="bench" class="page" hidden>
-          <div class="tool-grid" id="benchmark-actions"></div>
-          <div id="last-bench" class="pulse"></div><div id="benchmark-workflow"></div>
+          <div id="last-bench"></div>
+          <div class="tool-grid" id="benchmark-actions"></div><div id="benchmark-workflow"></div>
           <article class="card table-card"><div class="card-heading"><div><h2 data-text="history">Benchmark history</h2><p data-text="historyHint">Latest measured results and winning transports</p></div></div><div class="group-tools"><input id="history-search" type="search" data-placeholder="searchResults" data-aria="searchResults"><button id="download-history" class="button ghost" data-text="exportCSV"></button></div><div id="history-table"></div></article>
         </section>
         <section id="tools" class="page" hidden>
-          <article class="card report-panel" id="watch-card"><div class="card-heading"><h2 data-text="watchdog"></h2><button id="watch-refresh" class="button ghost" data-text="logRefresh"></button></div><div id="watch-report"></div></article>
           <article class="card report-panel doctor-panel" id="doctor-card">
-            <div class="card-heading"><div><h2 data-text="doctor">Doctor</h2><p data-text="doctorHint"></p></div><button id="doctor-run" type="button" class="button ghost" data-text="doctorRun"></button></div>
+            <div class="card-heading"><div><h2 data-text="doctor">Doctor</h2><p data-text="doctorHint"></p></div><button id="doctor-run" type="button" class="button primary" data-text="doctorRun"></button></div>
             <div id="doctor-result" role="status" aria-live="polite"></div>
+            <div class="adv-doctor-placeholder">
+              <img src="/kerov-exploded.webp" alt="" aria-hidden="true" decoding="async">
+              <div><h3 data-text="advDoctorReady"></h3><p data-text="advDoctorReadyHint"></p></div>
+            </div>
           </article>
+          <article class="card report-panel" id="watch-card"><div class="card-heading"><h2 data-text="watchdog"></h2><button id="watch-refresh" class="button ghost" data-text="logRefresh"></button></div><div id="watch-report"></div></article>
           <div class="tool-grid" id="tool-actions"></div>
           <section id="direct-card" class="card form-card" hidden>
             <div class="card-heading">
@@ -251,7 +256,7 @@
             </article>
           </div>
           <div id="balance-workflow"></div>
-          <article class="card form-card settings-card">
+          <article class="card form-card settings-card adv-balance-control">
             <h2 data-text="balGroup">TCP / UDP balancing group</h2>
             <p id="balance-read-error" class="error" role="status"></p>
             <div class="pulse" id="route-counts"></div><div id="balance-status"></div>
