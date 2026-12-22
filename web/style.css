@@ -1000,6 +1000,8 @@ dialog.creation-dialog {
 .creation-dialog[open] { display:grid;grid-template-rows:auto minmax(0,1fr) }
 .creation-dialog .wizard-head { padding:18px 22px;min-height:60px;border-bottom:1px solid var(--line) }
 #creation-root { display:flex;flex-direction:column;min-height:0 }
+/* Keep the full stepper height even when the form has more rows than fit. */
+#creation-root > .wizard-steps,.balance-wizard-root > .wizard-steps { flex:0 0 auto }
 .wizard-steps {
   display:flex;
   align-items:center;
@@ -1021,7 +1023,7 @@ dialog.creation-dialog {
 .wizard-steps .current { color:var(--fg);font-weight:750 }
 .wizard-steps .current i { color:var(--accent);border-color:var(--accent);background:var(--base) }
 .wizard-steps .done i { color:var(--accent-ink);background:var(--accent);border-color:var(--accent) }
-#wizard-form { display:grid;grid-template-rows:minmax(0,1fr) auto;min-height:0 }
+#wizard-form { display:grid;grid-template-rows:minmax(0,1fr) auto;min-height:0;flex:1 1 auto }
 .wizard-body { min-height:0;overflow:auto;overscroll-behavior:contain;padding:22px 24px }
 .wizard-stack { display:grid;gap:13px }
 .wizard-stack :is(h3,p),.wizard-review h3 { margin:0 }
@@ -1123,7 +1125,7 @@ dialog.creation-dialog .wizard-head { background:var(--surface);border-color:var
 .meter-warm { color:var(--orange);font-size:11px;text-align:center;padding:2px 6px }
 #balance .settings-card { padding:17px }
 .balance-wizard-root { display:flex;flex-direction:column;min-height:0 }
-#balance-entry { display:grid;grid-template-rows:minmax(0,1fr) auto;min-height:0 }
+#balance-entry { display:grid;grid-template-rows:minmax(0,1fr) auto;min-height:0;flex:1 1 auto }
 .balance-route-grid { display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:9px }
 .balance-route { padding:10px;display:grid;gap:6px;min-width:0 }
 .balance-route.preferred { border-color:var(--accent) }
@@ -2067,3 +2069,14 @@ body #gauges .metric-uptime{grid-template-columns:auto minmax(0,1fr);grid-templa
  .incident-details[open] summary::before{content:"▾ "}
 }
 @media(min-width:851px){.incident-details:not([open]) summary{display:block;color:var(--fleet-stopped);cursor:pointer;padding:7px 14px}}
+
+/* Smaller layout viewport while the Android keyboard is open. Keep the
+   header, all step labels and the footer outside the independently scrolling form. */
+@media(max-height:440px){
+  dialog.creation-dialog .wizard-head{padding-block:5px;min-height:0;gap:6px}
+  dialog.creation-dialog .wizard-head h2{flex:1 1 75px;font-size:1rem}
+  dialog.creation-dialog .wizard-head > button{min-height:42px}
+  dialog.creation-dialog .wizard-steps{padding-block:5px;gap:4px}
+  dialog.creation-dialog .wizard-footer{padding-block:5px}
+  dialog.creation-dialog .wizard-body{padding-block:8px;scroll-padding-block:8px}
+}
