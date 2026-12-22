@@ -1780,3 +1780,37 @@ body #main .topbar.page-header{height:auto;backdrop-filter:none}
   #panel .sidebar .mobile-nav-toggle{grid-area:1/2;width:auto;min-width:100px}
   #panel .sidebar .panel-nav{grid-row:2}
 }
+
+/* Contain intrinsic widths: scroll the table, not the entire mobile page. */
+#panel .workspace,#main,.page,#tunnelDetail,#tunnel-detail,#detail-contents,
+#direct-view,#ts-status,#scope-body,#audit-result,#doctor-result,
+.diagnostic-summary,.card,.table-scroll,.workflow-prompt,.wizard-body,.wizard-stack,.wizard-form,
+.wizard-review,.report-panel,.port-row,.field-grid,.protocol-grid,.tunnel-expanded {
+  min-inline-size:0;max-inline-size:100%;
+}
+.page{grid-template-columns:minmax(0,1fr)}
+.table-scroll{inline-size:100%;overscroll-behavior-inline:contain}
+.card :is(bdi,p,small),.tunnel-expanded :is(h2,h3,bdi),.wizard-stack :is(p,label,legend){overflow-wrap:anywhere}
+.workflow-prompt input[type=checkbox],.log-toolbar input[type=checkbox],.check-label input[type=checkbox]{
+  inline-size:18px;block-size:18px;min-block-size:0;flex:none
+}
+@media(max-width:660px){
+  .tunnel-expanded .detail-tabs{inline-size:100%;min-inline-size:0;flex-wrap:wrap;overflow:visible}
+  .tunnel-expanded .detail-tabs .button{min-inline-size:0;min-block-size:44px;flex:1 1 42%;overflow-wrap:anywhere}
+  .tunnel-expanded-head,.tunnel-expanded-tools,.modal-head,.wizard-head,.wizard-footer{flex-wrap:wrap;min-inline-size:0}
+  .tunnel-expanded-head>*,.tunnel-expanded-tools>*,.modal-head>*,.wizard-head>*,.wizard-footer>*{min-inline-size:0;max-inline-size:100%}
+  dialog.modal,dialog.creation-dialog{inline-size:calc(100% - 20px);max-inline-size:calc(100% - 20px);min-inline-size:0}
+  .wizard-head h2{flex:1 1 100%;overflow-wrap:anywhere}
+  .wizard-footer>.button{min-inline-size:0;flex:1 1 auto}
+  .wizard-steps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+  .wizard-steps li{white-space:normal;overflow-wrap:anywhere}
+  .wizard-steps li::after{display:none}
+  .wizard-body>*{min-inline-size:0;max-inline-size:100%}
+  .field-grid,.protocol-grid,.port-row{grid-template-columns:minmax(0,1fr)}
+  .workflow-prompt>*,.log-toolbar>*{min-inline-size:0;max-inline-size:100%}
+  .check-label{display:flex;align-items:center;gap:8px;min-inline-size:0;overflow-wrap:anywhere}
+  #direct-view .log-toolbar .check-label{flex:1 1 88px}
+  .tunnel-expanded canvas{max-inline-size:100%}
+}
+.diagnostic-summary{grid-template-columns:minmax(0,1fr)}
+.diagnostic-summary>section{min-inline-size:0;max-inline-size:100%}

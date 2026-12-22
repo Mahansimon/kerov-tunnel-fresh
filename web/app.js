@@ -245,7 +245,7 @@ function saveDisplay(){
   applyDisplay();
 }
 function eventClock(epoch){
-  return new Date(epoch*1000).toLocaleString(state.lang,{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"});
+  return Number.isFinite(epoch) ? new Date(epoch*1000).toLocaleString(state.lang,{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"}) : "—";
 }
 function renderAlerts(){
   const issues=state.snapshot.tunnels.filter(row=>["failed","unknown"].includes(row.status));
@@ -355,25 +355,30 @@ function initDisplay(){
 const $ = id => document.getElementById(id);
 const state = {lang: localStorage.getItem("kerov-language") === "en" ? "en" : "fa", live:true, page:"overview", samples:[], range:120,
   snapshot:{metrics:{},tunnels:[]}, tunnelSeries:new Map(), tunnelPings:new Map(), history:[], cores:{}, job:null, tunnel:null, status:"loading", tableKey:""};
-const t = key => translations[key]?.[state.lang === "fa" ? 1 : 0] ?? key;
-const tr = text => state.lang === "fa" ? persianPrompts.get(text) ?? text : text;
+const shown = value => value == null || value === "" ? "—" : value;
+const joined = (sep,...values) => values.map(shown).join(sep);
+// Native DOM methods stringify null; optional view nodes must be filtered out.
+const present = items => items.filter(item => item != null);
+const replace = (node,...items) => node.replaceChildren(...present(items));
+const t = key => translations[key]?.[state.lang === "fa" ? 1 : 0] ?? shown(key);
+const tr = text => state.lang === "fa" ? persianPrompts.get(text) ?? shown(text) : shown(text);
 const num = (value, digits = 0) => Number.isFinite(value)
   ? new Intl.NumberFormat(state.lang, {maximumFractionDigits:digits}).format(value) : "—";
 const rate = value => num(value, value < 1 ? 3 : 1);
 const displayNumber = (value, digits = 1) => Number.isFinite(value)
   ? new Intl.NumberFormat("en-US",{maximumFractionDigits:digits}).format(value) : "—";
-const ltr = value => make("bdi", {dir:"ltr"}, value ?? "—");
-const setText = (id, value) => { const node = $(id); if (node.textContent !== String(value)) node.textContent = value; };
+const ltr = value => make("bdi", {dir:"ltr"}, shown(value));
+const setText = (id, value) => { const node = $(id); value=shown(value); if (node.textContent !== String(value)) node.textContent = value; };
 
 function make(tag, attributes = {}, ...children) {
   const element = document.createElement(tag);
   for (const [key, value] of Object.entries(attributes)) {
     if (key === "className") element.className = value;
-    else if (key === "value") element.value = value;
+    else if (key === "value") element.value = value ?? "";
     else if (key.startsWith("on")) { if (typeof value === "function") element.addEventListener(key.slice(2), value); }
     else if (value !== null && value !== undefined) element.setAttribute(key, value);
   }
-  element.append(...children.flat().filter(value => value !== null && value !== undefined));
+  element.append(...present(children.flat()));
   return element;
 }
 
@@ -855,8 +860,8 @@ function renderOverview() {
   renderOps(rows);
   const summaries = [
     ["cpu",m.cpu,t("cap")],
-    ["ram",m.ram,m.memory ? num(m.memory[0] / 2**30,1) + " / " + num(m.memory[1] / 2**30,1) + " GiB" : "—"],
-    ["disk",m.disk,m.storage ? num(m.storage[0] / 2**30,1) + " / " + num(m.storage[1] / 2**30,1) + " GiB" : "—"],
+    ["ram",m.ram,pairSize(m.memory)],
+    ["disk",m.disk,pairSize(m.storage)],
     ["uptime",m.uptime,t("since")]
   ];
   const gauges = $("gauges");
@@ -987,7 +992,7 @@ function renderTunnels(always = false) {
   let rows = tunnels.filter(row => [row.name,row.engine,row.transport,row.endpoint].join(" ").toLowerCase().includes(query)
     && (!status.value || status.value === row.status) && (!engine.value || engine.value === row.engine));
   const sorting=$("sort-by").value;
-  if(sorting==="rate")rows.sort((a,b)=>flowRate(b)-flowRate(a));
+  if(sorting==="rate")rows.sort((a,b)=>(flowRate(b)??-1)-(flowRate(a)??-1));
   else if(sorting==="failed")rows.sort((a,b)=>Number(b.status==="failed")-Number(a.status==="failed"));
   else rows.sort((a,b)=>a.name.localeCompare(b.name,"en",{numeric:true}));
   const selection=new Set(rows.filter(r=>r.engine!=="manual-ip").map(r=>r.name));
@@ -1105,7 +1110,7 @@ function renderDirect(result) {
     button(t("cancel"),{onclick:()=>{ http.checked=false; showLocations(); }})) : null;
   const rows = result.entries.map(row=>[
     ltr(row.engine),ltr(row.country),
-    ltr("127.0.0.1:"+row.socks+(row.http ? " · HTTP 127.0.0.1:"+row.http : "")),
+    ltr(joined(" · ",row.socks == null ? "—" : "127.0.0.1:"+row.socks,...(row.http ? ["HTTP 127.0.0.1:"+row.http] : []))),
     serviceStatus(row.status || "unknown"),
     make("div",{className:"inline-actions"},...[["start","start"],["stop","stop"],["logs","logs"],["remove","delete"]].map(([action,label])=>
       button(t(label),{onclick:()=>{
@@ -1115,7 +1120,7 @@ function renderDirect(result) {
   const group = rows.length ? make("div",{className:"inline-actions"},
     button(t("directStartAll"),{onclick:()=>directRequest({action:"start_all"})}),
     button(t("directStopAll"),{onclick:()=>directRequest({action:"stop_all"})})) : null;
-  $("direct-view").replaceChildren(install,add,group,rows.length ? table([t("engine"),t("name"),t("endpoint"),t("status"),t("actions")],rows) :
+  replace($("direct-view"),install,add,group,rows.length ? table([t("engine"),t("name"),t("endpoint"),t("status"),t("actions")],rows) :
     make("p",{className:"muted"},t("directNoRows")),
     make("pre",{id:"direct-logs",className:"tech-output",dir:"ltr"}),
     button(t("directUninstall"),{onclick:()=>{
@@ -1160,14 +1165,14 @@ async function tailscaleAction(data) {
       "Direct":["Direct","مستقیم"], "DERP":["DERP","رلهٔ DERP"],
       "Peer relay":["Peer relay","رلهٔ همتا"], "Idle":["Idle","بدون ترافیک جاری"],
     };
-    const localized = key => labels[key]?.[state.lang === "fa" ? 1 : 0] ?? key;
+    const localized = key => labels[key]?.[state.lang === "fa" ? 1 : 0] ?? shown(key);
     const peers = result.peers ?? [];
     const selected = $("ts-peer").value;
     $("ts-peer").replaceChildren(...peers.map(peer =>
       make("option",{value:peer.ip}, [peer.name,peer.ip].filter(Boolean).join(" · "))));
     if (peers.some(peer => peer.ip === selected)) $("ts-peer").value = selected;
     $("ts-form").hidden = result.state !== "Running" || !peers.length;
-    $("ts-status").replaceChildren(
+    replace($("ts-status"),
       make("p",{},localized(result.state),result.addresses?.length ? ltr(" · " + result.addresses.join(" / ")) : null),
       result.login ? make("a",{className:"button primary",href:result.login,target:"_blank",rel:"noopener noreferrer"},t("tsLogin")) : null,
       peers.length ? table([t("tsPeer"),t("status")],peers.map(peer =>
@@ -1226,7 +1231,7 @@ function renderHistory() {
   recentBench();
   const rows=historyRows().map(([ts,peer,mode,engine,transport,dl,ul,rtt,p95,loss,rounds])=>[
     ltr(ts),ltr(peer),t(mode),ltr([engine,transport].filter(Boolean).join(" / ")),
-    ltr(dl||ul?rate(dl)+" / "+rate(ul):"—"),ltr(num(rtt,1)),ltr(num(p95,1)),ltr(Number.isFinite(loss)?num(loss,1)+"%":"—"),num(rounds)]);
+    ltr(Number.isFinite(dl)||Number.isFinite(ul)?rate(dl)+" / "+rate(ul):"—"),ltr(num(rtt,1)),ltr(num(p95,1)),ltr(Number.isFinite(loss)?num(loss,1)+"%":"—"),num(rounds)]);
   $("history-table").replaceChildren(rows.length
     ? table(["when","localEndpoint","profile","transport","throughput","rtt","P95 (ms)","loss","testRounds"].map(t),rows)
     : message(t(state.history.length?"noMatch":"noHistory")));
@@ -1279,8 +1284,11 @@ function volume(value) {
   return displayNumber(value / 1024 ** index) + " " + units[index];
 }
 
+function pairSize(pair) {
+  return Array.isArray(pair) && pair.some(Number.isFinite) ? pair.slice(0,2).map(v=>num(Number.isFinite(v)?v/2**30:null,1)).join(" / ")+" GiB" : "—";
+}
 function sumTraffic(pair) {
-  return pair ? pair[0] + pair[1] : null;
+  return Array.isArray(pair) && Number.isFinite(pair[0]) && Number.isFinite(pair[1]) ? pair[0] + pair[1] : null;
 }
 
 function metricRate(value) {
@@ -1307,7 +1315,7 @@ function tunnelCard(row) {
       make("div",{className:"card-top"},serviceStatus(row.status),
         make("span",{className:"muted",dir:"auto","data-live":"ping",title:t("lastProbe")},"—")),
       make("div",{className:"tunnel-title-row"},make("bdi",{className:"tunnel-name"},row.name),
-        make("span",{className:"tunnel-subhead"},ltr(row.engine + " · " + row.transport))),
+        make("span",{className:"tunnel-subhead"},ltr(joined(" · ",row.engine,row.transport)))),
       make("div",{className:"tunnel-endpoint"},glyph("tunnels")," ",ltr(row.peer || row.endpoint || "—")),
       make("div",{className:"tunnel-metrics"},stat("rx","rx","accent-number"),stat("tx","tx"),stat("trafficToday","today")),
       make("div",{className:"tunnel-tags"},tag(t(row.direction)),tag(t(row.role)))),
@@ -1341,7 +1349,7 @@ function renderStatistics() {
 function renderTrafficFlow(rows) {
   const root = $("traffic-flow");
   if (!root || state.page !== "overview") return;
-  const items = [...rows].sort((a,b) => flowRate(b) - flowRate(a)).slice(0,5);
+  const items = [...rows].sort((a,b) => (flowRate(b)??-1) - (flowRate(a)??-1)).slice(0,5);
   setText("flow-count",num(rows.filter(row => row.status === "active").length) + " / " + num(rows.length));
   if (!items.length) {
     root.replaceChildren(message(t("noTunnels")));
@@ -1372,16 +1380,16 @@ function renderTrafficFlow(rows) {
   });
   root.replaceChildren(make("div",{className:"flow-grid"},
     make("div",{className:"flow-source"},make("small",{},t("visiblePaths")),
-      make("strong",{dir:"ltr"},items.some(row => row.throughput) ? displayNumber(total) : "—"),make("small",{},"Mbps")),
+      make("strong",{dir:"ltr"},items.every(row => Number.isFinite(flowRate(row))) ? displayNumber(total) : "—"),make("small",{},"Mbps")),
     canvas,
     make("div",{className:"flow-paths"},items.map(row => button(
       make("span",{},make("bdi",{},row.name),
-        make("small",{dir:"ltr"},row.throughput ? rate(flowRate(row)) + " Mbps" : row.engine)),
+        make("small",{dir:"ltr"},metricRate(flowRate(row)))),
       {className:"flow-path",onclick:() => openTunnel(row.name)})))));
 }
 
 function flowRate(row) {
-  return (row.throughput?.[0] ?? 0) + (row.throughput?.[1] ?? 0);
+  return sumTraffic(row.throughput);
 }
 
 function openTunnel(name, toggle = false) {
@@ -1407,7 +1415,7 @@ function renderTunnelModal() {
   const root = $("tunnel-detail");
   root.replaceChildren(make("article",{className:"card tunnel-expanded"},
     make("header",{className:"tunnel-expanded-head"},make("h2",{},ltr(tunnel.name)),
-      make("p",{className:"muted"},ltr(tunnel.engine + " / " + tunnel.transport)),
+      make("p",{className:"muted"},ltr(joined(" / ",tunnel.engine,tunnel.transport))),
       button(glyph("close"),{className:"button ghost icon-button","aria-label":t("close"),onclick:() => navigate("tunnels")})),
     make("div",{className:"tunnel-expanded-tools"},
       managedSpeedCompatible(tunnel) ? button([glyph("speed"),t("speed")],{onclick:() => startTunnelSpeed(tunnel.name)}) : null,
@@ -1614,7 +1622,7 @@ function renderTunnelDetails() {
       value?.ports?.length ? value.ports.map((mapping,index) => {
         if (value.ports.findIndex(row => row.bind === mapping.bind) !== index) return null;
         const targets = value.ports.filter(row => row.bind === mapping.bind)
-          .map(row => row.proto.toUpperCase() + " → " + row.target).join(" · ");
+          .map(row => joined(" → ",String(shown(row.proto)).toUpperCase(),row.target)).join(" · ");
         const input = make("input",{type:"number",min:1,max:65535,dir:"ltr",required:"",value:mapping.bind});
         return make("form",{className:"port-edit-form",onsubmit:event => {
           event.preventDefault();
@@ -1633,10 +1641,10 @@ function renderTunnelDetails() {
         selected => {view.overalPeriod = selected; renderTunnelDetails();}),
       button(t("logRefresh"),{disabled:view.busy ? "" : null,onclick:() => tunnelRequest("overal-usage")}),
       history.length ? table([t("entryPort"),t("protocol"),t("rx"),t("tx"),t("overalUnique")],
-        history.map(row => [ltr(row.port),row.protocol.toUpperCase(),volume(row.received),volume(row.sent),
+        history.map(row => [ltr(row.port),String(shown(row.protocol)).toUpperCase(),volume(row.received),volume(row.sent),
           row.protocol === "tcp" ? ltr(row.uniqueIPs) : "—"])) : message(t(value ? "overalNoUsage" : "loading")),
       value?.rows?.length ? table([t("entryPort"),t("protocol"),t("overalConnections")],
-        value.rows.map(row => [ltr(row.port),row.protocol.toUpperCase(),ltr(row.connections)])) : null));
+        value.rows.map(row => [ltr(row.port),String(shown(row.protocol)).toUpperCase(),ltr(row.connections)])) : null));
   } else if (view.tab === "overal-studio") {
     if (value) {
       const controls = [[null,"logRefresh"],["verify","overalVerify"],["tune","overalTune"]];
@@ -1687,7 +1695,7 @@ function renderTunnelDetails() {
     children.push(formCard(t("link"),value?.text ? copyLink(value.text,"link") :
       make("p",{className:"muted"},t(value ? "noLink" : "loading"))));
   }
-  root.replaceChildren(...children);
+  replace(root,...children);
   if (view.tab === "logs") updateLogText();
   refreshTunnelHeader();
 }
@@ -1841,7 +1849,7 @@ function updateSpeedChoices(force = false) {
   if (force || key !== state.speedChoicesKey) {
     const current = selector.value;
     state.speedChoicesKey = key;
-    selector.replaceChildren(...eligible.map(row => make("option",{value:row.name},row.name + " · " + row.engine + "/" + row.transport)));
+    selector.replaceChildren(...eligible.map(row => make("option",{value:row.name},joined(" · ",row.name,joined("/",row.engine,row.transport)))));
     if (eligible.some(row => row.name === current)) selector.value = current;
     if (!eligible.length) selector.append(make("option",{value:""},t("noSpeedTunnels")));
   }
@@ -2225,7 +2233,7 @@ function benchmarkBoard(job) {
     const route = cases[index];
     const current = rows[index];
     const live = make("div",{className:"bench-current","aria-live":"polite"},
-      make("strong",{dir:"auto"},route ? route[0] + " / " + route[1] : ""),
+      make("strong",{dir:"auto"},route ? joined(" / ",route[0],route[1]) : ""),
       route ? tag(t(route[2])) : null, current ? tag(t("benchState_" + current.status)) : null,
       current?.data?.carrierPort ? ltr(":" + current.data.carrierPort) : null);
     const matrix = table(["engine","transport","direction","status","throughput"].map(t),
@@ -2265,19 +2273,19 @@ function comparisonRows(rows, comparison = false, deploy = false, ranked = false
   return make("div",{className:"compare-results"},
     comparison ? make("div",{className:"compare-summary"},
       make("div",{},make("small",{},t("testSuccess")),make("b",{},num(passed.length) + " / " + num(rows.length))),
-      best ? make("div",{},make("small",{},t(ranked ? "balanceTop" : "testFastest")),make("b",{dir:"ltr"},best.engine + " / " + best.transport),
+      best ? make("div",{},make("small",{},t(ranked ? "balanceTop" : "testFastest")),make("b",{dir:"ltr"},joined(" / ",best.engine,best.transport)),
         make("span",{dir:"ltr"},best.mbps > 0 ? metricRate(best.mbps) : num(best.rtt,1) + " ms"),
         deploy ? button(t("testUseRoute"),{onclick:() => createFromBenchmark(best)},"primary") : null) : null) : null,
     make("div",{className:"compare-legend"},make("span",{},t("rx")),make("span",{},t("tx"))),
     sorted.map(row =>
       make("article",{className:"compare-row" + (comparison && row === best ? " fastest" : "")},
         make("div",{className:"compare-route"},
-          make("strong",{},ltr(row.engine + " / " + row.transport)),tag(row.display_status ? t("benchState_" + row.display_status) : "—",row.display_status === "OK" ? "good" : ""),
+          make("strong",{},ltr(joined(" / ",row.engine,row.transport))),tag(row.display_status ? t("benchState_" + row.display_status) : "—",row.display_status === "OK" ? "good" : ""),
           row.direction ? tag(t(row.direction)) : null,
           ranked && row.eligible ? tag(t("balEligible"),"good") : null,
           make("small",{},[t("rtt") + " " + num(row.rtt,1) + " ms",t("jitter") + " " + num(row.jitter,1) + " ms",
              t("loss") + " " + num(row.loss,1) + "%"].join(" · ")),
-          row.attempts ? make("small",{dir:"ltr"},"P95 " + num(row.p95,1) + " ms · " + row.replies + "/" + row.attempts + " · ×" + (row.rounds || 1)) : null,
+          row.attempts ? make("small",{dir:"ltr"},"P95 " + num(row.p95,1) + " ms · " + joined("/",row.replies,row.attempts) + " · ×" + (row.rounds || 1)) : null,
           row.udp && row.mbps ? make("small",{dir:"ltr"},"UDP P95 " + num(row.udp.p95,1) + " ms · " + row.udp.replies + "/" + row.udp.attempts) : null,
           row.carrierPort ? make("small",{},t("balCarrierPort") + " " + row.carrierPort) : null,
           row.reason ? make("small",{},tr(row.reason)) : null),
@@ -2689,8 +2697,8 @@ function renderCreation() {
       placeholder:"kerov://…",spellcheck:"false",oninput:event => {d.link = event.target.value;}})),
     passwordInput("import-pass"),make("p",{className:"muted"},t("trustedLink"))));
   else if (c.step === 1) body.append(wizardProtocols(c));
-  else body.append(make("div",{id:"dynamic-settings",className:"wizard-stack"}),
-    c.step === 3 ? make("div",{id:"create-summary"}) : null);
+  else body.append(...present([make("div",{id:"dynamic-settings",className:"wizard-stack"}),
+    c.step === 3 ? make("div",{id:"create-summary"}) : null]));
   body.append(make("div",{id:"deployment-result",className:"deployment-result"}));
   form.append(body,make("footer",{className:"wizard-footer"}));
   root.replaceChildren(steps,form);
@@ -2762,7 +2770,7 @@ function renderSettings() {
       required:field.required ? "" : null,placeholder:field.secret ? t("skip") : "",
       oninput:event => {d.values[field.id] = event.target.value;}}));
   });
-  target.replaceChildren(make("h3",{},t("wizardSecurity")),
+  replace(target,make("h3",{},t("wizardSecurity")),
     schema.requiresForeign || schema.ipVersion ? make("div",{className:"field-grid"},
       schema.ipVersion ? wizardAddress("iranIp",true,schema.ipVersion) : null,
       wizardAddress("foreignIp",schema.requiresForeign,schema.ipVersion)) : null,
@@ -2812,7 +2820,7 @@ function renderCreationSummary() {
         make("div",{},make("dt",{},key),make("dd",{},make("bdi",{},value || "—")))))));
   }
   const busyJob = finishedStep && job && !job.finished;
-  footer.replaceChildren(
+  replace(footer,
     c.step > 0 && !complete ? button(t("wizardPrevious"),{onclick:() => {c.step--;renderCreation();}}) :
       button(t("close"),{onclick:() => navigate(state.createFrom || "overview")}),
     busyJob ? button(t("cancelActiveWork"),{onclick:() => cancelWorkflow(job)},"danger") : null,
@@ -3167,7 +3175,7 @@ function renderBalanceStatus(view, force = false) {
   $("balance-probe-stop").hidden = !view.probeActive;
   $("balance-probe-status").textContent = t(view.probeActive ? "balOn" : "balOff");
   status.replaceChildren(make("p", {}, t(view.active ? "balOn" : "balOff") +
-    (view.active ? " · " + (view.protocols || ["tcp"]).join(" / ").toUpperCase() + " " + view.listenAddress + ":" + view.listenPort : "")));
+    (view.active ? " · " + (view.protocols || ["tcp"]).join(" / ").toUpperCase() + " " + joined(":",view.listenAddress,view.listenPort) : "")));
   const routes=view.routes||[];
   $("route-counts").replaceChildren(...(view.active?pulse([["tcpReady",num(routes.filter(r=>r.healthy).length)+" / "+num(routes.length)],["udpReady",num(routes.filter(r=>r.udpHealthy).length)+" / "+num(routes.length)],["drainCount",num(routes.filter(r=>r.draining).length)]]):[]));
   if (!view.active) return;
@@ -3189,8 +3197,8 @@ function renderBalanceStatus(view, force = false) {
     balanceMetric("balLastAssigned",view.lastAssigned || "—"),
     view.protocols?.includes("udp") ? balanceMetric("balPreferredUDP",view.udpPreferred || "—") : null,
     view.protocols?.includes("udp") ? balanceMetric("balLastUDP",view.lastUDP || "—") : null,
-    view.protocols?.includes("udp") ? balanceMetric("balUDPDrop",num(view.udpRejected || 0)) : null,
-    balanceMetric("balActive",num(view.routes.reduce((sum,row) => sum + (row.active || 0),0))),
+    view.protocols?.includes("udp") ? balanceMetric("balUDPDrop",num(view.udpRejected)) : null,
+    balanceMetric("balActive",num(view.routes.every(row=>Number.isFinite(row.active))?view.routes.reduce((sum,row)=>sum+row.active,0):null)),
     balanceMetric("balRejected",num(view.rejected))));
   if (view.appliedStrategy === "rotation") {
     for (const [protocol,bytes,next,pool] of [
@@ -3253,8 +3261,9 @@ function balanceRouteCard(route,current,preview = false) {
     route.protocols ? make("div",{className:"inline-actions"},route.protocols.map(protocol => {
       const tcp = protocol === "tcp";
       const ok = tcp ? route.healthy && route.routingBlock !== "destination" : route.udpHealthy;
+      const reasonKey = tcp ? route.reason : route.udpReason;
       const status = tcp && route.routingBlock === "destination" ? "balanceDestinationWaiting" :
-        ok ? "balHealthy" : "balReason_" + (tcp ? route.reason : route.udpReason);
+        ok ? "balHealthy" : reasonKey ? "balReason_" + reasonKey : "unknown";
       return tag(protocol.toUpperCase() + " · " + t(status),ok ? "good" : "");
     })) : null,
     !preview ? make("div",{className:"balance-route-metrics balance-route-pair"},
@@ -3290,7 +3299,7 @@ function balancePolicy() {
 function renderBalanceRoutes(view) {
   const members = view.compatibleMembers || [];
   $("balance-compatible-members").replaceChildren(...(members.length ? members.map(route =>
-    make("div",{className:"inline-actions"},ltr(route.name + " · " + route.engine + "/" + route.transport),
+    make("div",{className:"inline-actions"},ltr(joined(" · ",route.name,joined("/",route.engine,route.transport))),
       button(t("balAddMember"),{onclick:event => changeBalance(
         {mode:"entry",action:"add-member",route:route.name},event.currentTarget)}))) :
     [message(t("balNoCompatible"))]));
@@ -3302,7 +3311,7 @@ function renderBalanceRoutes(view) {
   if (!view.catalog.length) balFields.append(message(t("balNoTunnels")));
   if (view.catalogSkipped?.length) {
     balFields.append(make("details",{},make("summary",{},t("balSkipped")),
-      make("ul",{},view.catalogSkipped.map(row => make("li",{},ltr(row.name)," · ",t("balSkipped_" + row.reason))))));
+      make("ul",{},view.catalogSkipped.map(row => make("li",{},ltr(row.name)," · ",t(row.reason ? "balSkipped_" + row.reason : "unknown"))))));
   }
   for (const tunnel of view.catalog) {
     const saved = view.configured.find(route => route.name === tunnel.name);
@@ -3320,7 +3329,7 @@ function renderBalanceRoutes(view) {
     const selectors = [selector("traffic",traffic,saved ? saved.traffic + ":" + (saved.protocol || "tcp") : traffic[0]?.[0]),
                        selector("probe",probes,String(saved?.probe || 0))];
     balFields.append(make("fieldset", {"data-tunnel":tunnel.name},
-      make("legend", {}, make("label", {}, enabled, " " + tunnel.name + " · " + tunnel.engine + "/" + tunnel.transport)),
+      make("legend", {}, make("label", {}, enabled, " " + joined(" · ",tunnel.name,joined("/",tunnel.engine,tunnel.transport)))),
       selectors));
   }
   $("balance-address").value = view.listenAddress ?? "0.0.0.0";
@@ -3812,7 +3821,7 @@ function renderAudit(report) {
   const rows=Array.isArray(report.events)?report.events:[];
   if(!rows.length){root.replaceChildren(message(t("auditEmpty")));return;}
   root.replaceChildren(table(["when","auditActor","auditAction","auditOutcome","auditCode"].map(t),rows.map(event=>{
-    const time=new Date(event.time);
+    const time=new Date(event.time ?? NaN);
     const success=Number.isInteger(event.status)&&event.status<400&&event.status>=200;
     const failure=Number.isInteger(event.status)&&event.status>=400;
     return [
@@ -3840,7 +3849,7 @@ function renderDoctor(report) {
       specs("ram",resources.memory_available_mib,"MiB"),specs("disk",resources.disk_free_gib,"GiB"),
       ["doctorEncBackups",num(backups.encrypted_count)],["doctorLegacyBackups",num(backups.legacy_count)]
     ])),
-    make("section",{},make("h3",{},t("warnings")),warnings.length?make("ul",{className:"diagnostic-list"},warnings.map(w=>make("li",{},String(w)))):message(t("doctorNoIssues"))),
+    make("section",{},make("h3",{},t("warnings")),warnings.length?make("ul",{className:"diagnostic-list"},warnings.filter(w=>w!=null).map(w=>make("li",{},String(w)))):message(t("doctorNoIssues"))),
     list(dependencies,"doctorDeps"),list(cores,"cores"),
     make("section",{},make("h3",{},t("doctorServices")),services.length?
       table(["name","status","auditOutcome","doctorReason","ram","doctorCpuTime","doctorRestarts","doctorConfig"].map(t),
@@ -3920,7 +3929,7 @@ function pulse(items){
 }
 function recentBench(){
   const valid=state.history.map(h=>h.winner).filter(Boolean),last=valid[0];
-  $("last-bench").replaceChildren(...(last?pulse([["records",num(valid.length)],["lastWinner",last.engine+" / "+last.transport],["rx",rate(last.mbps)+" Mbps"],["rtt",num(last.rtt,1)+" ms"]]):[]));
+  $("last-bench").replaceChildren(...(last?pulse([["records",num(valid.length)],["lastWinner",joined(" / ",last.engine,last.transport)],["rx",rate(last.mbps)+" Mbps"],["rtt",num(last.rtt,1)+" ms"]]):[]));
 }
 const groupLog={filter:"",level:"any",raw:""};
 function filteredLogs(text,filter="",level="any"){
@@ -4108,9 +4117,9 @@ function renderArchive(){
   state.archiveKey=key;
   drawChart(chart,rows,(rows.length-1)*86400);
   $("archive-info").textContent=(timeline.persistent===false?t("archiveError")+" · ":"")+t("sampledDays")+" "+num(real.length)+" · "+t("missingDays")+" "+num(rows.length-real.length);
-  const n=real.reduce((a,r)=>a+r.count,0);
   $("archive-details").replaceChildren(...["rx","tx","cpu","ram"].map(k=>{
-    const avg=n?real.reduce((a,r)=>a+r[k]*r.count,0)/n:null;
+    const known=real.filter(r=>Number.isFinite(r[k])), n=known.reduce((a,r)=>a+r.count,0);
+    const avg=n?known.reduce((a,r)=>a+r[k]*r.count,0)/n:null;
     return make("div",{},make("small",{},t(k)),make("strong",{},ltr(n?num(avg,2)+(["rx","tx"].includes(k)?" Mbps":" %"):"—")));
   }));
 }
@@ -4132,7 +4141,7 @@ function renderOps(rows){
     controls.push(make("div",{className:"op-row"},back,ltr(num(page+1)+" / "+num(pages)),next));
   }
   $("ops").replaceChildren(...controls,...portion.map(r=>
-    make("div",{className:"op-row"},ltr(r.name+" · "+r.status),...(r.status==="active"?["restart","stop"]:["start"]).map(action=>
+    make("div",{className:"op-row"},ltr(joined(" · ",r.name,r.status)),...(r.status==="active"?["restart","stop"]:["start"]).map(action=>
       button(t(action),{onclick:async e=>{
         if(!confirm(t(action)+" · "+r.name+"?"))return;
         const b=e.currentTarget;b.disabled=true;
