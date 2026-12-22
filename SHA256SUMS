@@ -94,7 +94,7 @@ b16ceedb09fb58ac39eed766d9482de66d19e8e07d5b9005f3ff72013b0978b8  ./make-release
 168cbc3c813362b31377056b4dce7ab1b11cb322aa61a08a4630f4533ad65bac  ./setup-kerov.sh
 13eab54659f3ecab5b05918dcfb7b74112e103600a18f7cf9ae9c1e50ca4dddf  ./tests/advanced-ui.cjs
 e26078401c9ced69135a7d50c6e4e66e7a20deae3cf00c0730b7aea9f74e3ecc  ./tests/check_rakhsh.py
-d8ebd72542b96b1623868400026befd71cdfb313545f9486120dfccd6085f2fd  ./tests/mobile-ui.cjs
+d792def577fca3c87a9f99670a3efa8f165280bdd60944fd486f2e07771c6f7d  ./tests/mobile-ui.cjs
 84289a9fad71f73998029b26a8eb2021afa0d7872968e19457580a4b183b862d  ./tests/rakhsh_loopback.py
 be4fb8f53ab3bd4f2705bd192e1057dbdf5f6241adc7a40edd0bb4355a9e2486  ./tests/test_250.py
 d7cabc98dcc53ff9371ecb3a22d3f3d5d85505d514eb7b527304b917ae29ddba  ./tests/test_300.py
@@ -127,7 +127,7 @@ e6f4ce7b6c830d5a25a4f8ac777c267cd7d3c180bc2a7150ca57cbb9b280c4b7  ./web/LICENSE-
 09941fb1c169c38fd414536b37690057fc01b3117a5c63dd6571186540c8f370  ./web/cinzel-latin-wght-normal.woff2
 d80df8ff5aecd299a61549f9e29ab1ed0b9b05f4ea71d50fe978e07d5240b235  ./web/cormorant-garamond-latin-wght-normal.woff2
 5dbdd0323fcab70881266369b5b51937ed622bab2dedbcbf77cb06bfa0240e05  ./web/index.html
-007b659281088a918feaf6c9773d5cb805445044c88685e22a0a08ee032739bc  ./web/kerov-advanced.css
+66822396807a4fde8146173412ae6f0625f68a72b9121ceaa63f6be75a03f3b7  ./web/kerov-advanced.css
 9dddc9eca41a5a55939bfe2eb30567ac0739676eae02f065fe4a6f40f99121b1  ./web/kerov-exploded.webp
 4bf9226c302862fb8b3103e3a3d3d1e20d38d3ed78063cbff3ec7ed713263d9e  ./web/kerov-hero.webp
 92d14cb94aa79819a3b5d1aa71577f1b7da3fc5f64a193d3cb47c0f25213d31f  ./web/kerov-node.webp
