@@ -41,7 +41,7 @@ async function serve(route){
   }
   const f=pathname==="/"?path.join(web,"index.html"):path.join(web,pathname.slice(1));
   if(!f.startsWith(web)||!fs.existsSync(f))return route.fulfill({status:404});
-  const contentType=pathname.endsWith(".js")?"application/javascript":pathname.endsWith(".css")?"text/css":pathname.endsWith(".woff2")?"font/woff2":pathname.endsWith(".ttf")?"font/ttf":pathname.endsWith(".png")?"image/png":"text/html";
+  const contentType=pathname.endsWith(".js")?"application/javascript":pathname.endsWith(".css")?"text/css":pathname.endsWith(".woff2")?"font/woff2":pathname.endsWith(".ttf")?"font/ttf":pathname.endsWith(".webp")?"image/webp":pathname.endsWith(".png")?"image/png":"text/html";
   await route.fulfill({status:200,contentType,body:fs.readFileSync(f)});
 }
 (async()=>{
@@ -84,6 +84,13 @@ async function serve(route){
     for(const screen of pages){
       await p.evaluate(screen=>navigate(screen),screen);
       await scan(screen);
+      if(screen==="tunnels"&&process.env.KEROV_SCREENSHOT_DIR)await p.screenshot({path:path.join(process.env.KEROV_SCREENSHOT_DIR,"Kerov-Tunnels-"+width+"-"+lang+"-"+theme+".png"),fullPage:true});
+      if(screen==="overview"){
+        const node=p.locator("#traffic-flow [data-topo-node]").first();
+        await node.click();await p.waitForFunction(()=>!!document.querySelector("#traffic-flow .topo-inspector-card"));
+        await scan("topology-inspector");await p.locator("#traffic-flow .topo-inspector-card header button").click();
+        if(width>850){await p.locator("#topology-query").fill("Iran");await p.locator("#topology-command button").click();}else await p.locator(".shell-header [data-act=search]").click();await p.waitForFunction(()=>$("jump-dialog").open);await scan("topology-search");await p.locator("#jump-dialog .close").click();await p.waitForFunction(()=>!$("jump-dialog").open);await p.evaluate(()=>window.scrollTo(0,0));
+      }
       if(screen==="overview"&&process.env.KEROV_SCREENSHOT_DIR){
         // Illustrative fixture values ONLY. The production view never synthesizes history.
         await p.evaluate(()=>{
@@ -91,19 +98,36 @@ async function serve(route){
           const timestamp=m.sample;
           state.samples=Array.from({length:25},(_,i)=>({sample:timestamp-(24-i)*5,rx:75+4*i+22*Math.sin(i*.75),tx:28+2*i+9*Math.sin(i*.6),cpu:19+9*Math.sin(i*.4),ram:34+5*Math.sin(i*.45),disk:38+4*Math.sin(i*.55)}));
           const engines=["backhaul","rakhsh","overal","ctunnel"];
-          state.snapshot.tunnels=engines.map((engine,i)=>({name:["Backhaul","Rakhsh","Overal","C-Tunnel"][i],engine,transport:"tcp",status:i===3?"failed":"active",throughput:[118.6-i*35,63.9-i*18],role:"iran"}));
-          state.snapshot.tunnels[3].throughput=[0,0];
+          state.snapshot.tunnels=engines.map((engine,i)=>({name:["Backhaul","Rakhsh","Overal","C-Tunnel"][i],engine,transport:"tcp",status:i===3?"failed":"active",throughput:[118.6-i*35,63.9-i*18],role:"iran",direction:"reverse",endpoint:"198.51.100."+(i+10)+":51820",peer:"10.8."+i+".2",device:"tun"+i,uptime:44800}));
+          state.snapshot.tunnels[3].throughput=[0,0];state.tunnelPings=new Map(state.snapshot.tunnels.map((row,i)=>[row.name,{latency:21+i*19,loss:0}]));
           state.tunnelSeries=new Map(state.snapshot.tunnels.map((row,j)=>[row.name,state.samples.map((point,i)=>({sample:point.sample,rx:j===3?0:Math.max(0,point.rx/(j+1)/2+Math.sin(i*.8)*8),tx:point.tx/(j+1)/2}))]));
-          renderOverview();
+          topology.overview.closed=mobileTopology();renderOverview();
         });
         await p.screenshot({path:path.join(process.env.KEROV_SCREENSHOT_DIR,"Kerov-"+width+"-"+lang+"-"+theme+".png"),fullPage:width>500});
         if(width<500)await p.screenshot({path:path.join(process.env.KEROV_SCREENSHOT_DIR,"Kerov-"+width+"-"+lang+"-"+theme+"-full.png"),fullPage:true});
         await p.evaluate(()=>{state.snapshot.tunnels=[];});await p.reload();await p.waitForFunction(()=>!$("panel").hidden && state.snapshot.tunnels.length>0);
       }
-      if(screen==="overview"&&width<=850){await p.locator(".mobile-nav-toggle").click();await scan("open-navigation");await p.locator(".mobile-nav-toggle").click();await p.locator("#bottom-more").focus();await p.keyboard.press("Enter");await scan("bottom-more");await p.keyboard.press("Enter");}
+      if(screen==="overview"&&width<=850){await p.locator(".mobile-nav-toggle").click();await scan("open-navigation");await p.locator(".mobile-nav-toggle").click();await p.locator("#bottom-more").focus();await p.keyboard.press("Enter");await p.waitForFunction(()=>state.page==="settings");await scan("bottom-settings");await p.locator(".bottom-nav [data-page=overview]").click();}
       if(screen==="tunnels"){
-        await p.evaluate(()=>openTunnel("the-longest-allowed-tunnel-name32"));
+        const row=p.locator('[data-tunnel-card="the-longest-allowed-tunnel-name32"]');
+        await row.locator(".tunnel-main").click();
+        if(width>850){
+          await p.waitForFunction(()=>state.page==="tunnels"&&topology.roster.selected==="the-longest-allowed-tunnel-name32");
+          await scan("roster-selected");await row.locator(".roster-more").click();
+        }
+        await p.waitForFunction(()=>state.page==="tunnelDetail");
         await scan("tunnel-health");
+        if(width<=850){
+          await p.waitForTimeout(200);
+          const geo=await p.evaluate(()=>{const r=document.querySelector(".tunnel-expanded-tools").getBoundingClientRect();return [r.bottom,innerHeight,r.height];});
+          if(Math.abs(geo[0]-geo[1])>2||geo[2]<40)findings.push([width,lang,theme,"detail-footer-geometry",geo]);
+        }
+        if(process.env.KEROV_SCREENSHOT_DIR){
+          await p.evaluate(()=>{const row=state.snapshot.tunnels.find(r=>r.name===state.tunnel.name);state.previewSaved={...row};Object.assign(row,{name:row.name,engine:"rakhsh",transport:"tcp",status:"active",throughput:[428.6,97.4],peer:"10.8.0.2",endpoint:"203.0.113.10:51820",device:"tun0",uptime:44800,direction:"reverse"});const sample=state.snapshot.metrics.sample;state.tunnelSeries.set(row.name,Array.from({length:25},(_,i)=>({sample:sample-(24-i)*5,rx:260+80*Math.sin(i*.7)+i*4,tx:60+16*Math.sin(i*.8)+i})));renderTunnelModal();window.scrollTo(0,0);});
+          await p.screenshot({path:path.join(process.env.KEROV_SCREENSHOT_DIR,"Kerov-Detail-"+width+"-"+lang+"-"+theme+".png"),fullPage:width>500});
+          if(width<500)await p.screenshot({path:path.join(process.env.KEROV_SCREENSHOT_DIR,"Kerov-Detail-"+width+"-"+lang+"-"+theme+"-full.png"),fullPage:true});
+          await p.evaluate(()=>{Object.assign(state.snapshot.tunnels.find(r=>r.name===state.tunnel.name),state.previewSaved);delete state.previewSaved;state.tunnelSeries.clear();renderTunnelModal();});
+        }
         for(const tab of ["logs","config","edit","ports","link"]){
           await p.evaluate(tab=>switchTunnelTab(tab),tab);await scan("tunnel-"+tab);
         }
@@ -111,7 +135,7 @@ async function serve(route){
       if(screen==="tools"){await p.evaluate(()=>runDoctor());await scan("doctor");await p.evaluate(()=>openDirect());await scan("direct");await p.evaluate(()=>openTailscale());await scan("tailscale");}
       if(screen==="create"){
         await p.waitForFunction(()=>!!state.catalog);
-        for(const step of [1,2,3]){await p.evaluate(async step=>{state.create.step=step;renderCreation();if(step>=2)await loadSettings(true);},step);await scan("create-"+step);}
+        for(const step of [1,2,3]){await p.evaluate(async step=>{state.create.step=step;renderCreation();if(step>=2)await loadSettings(true);},step);await scan("create-"+step);if(step===2&&process.env.KEROV_SCREENSHOT_DIR)await p.screenshot({path:path.join(process.env.KEROV_SCREENSHOT_DIR,"Kerov-Wizard-"+width+"-"+lang+"-"+theme+".png")});}
         await p.evaluate(()=>navigate("overview"));
       }
     }

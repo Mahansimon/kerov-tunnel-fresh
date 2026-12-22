@@ -40,7 +40,7 @@ async function serve(route){
   }
   const f=p==="/"?path.join(web,"index.html"):path.join(web,p.slice(1));
   if(!f.startsWith(web)||!fs.existsSync(f))return route.fulfill({status:404});
-  const mime=p.endsWith(".js")?"application/javascript":p.endsWith(".css")?"text/css":p.endsWith(".woff2")?"font/woff2":p.endsWith(".ttf")?"font/ttf":"text/html";
+  const mime=p.endsWith(".js")?"application/javascript":p.endsWith(".css")?"text/css":p.endsWith(".webp")?"image/webp":p.endsWith(".woff2")?"font/woff2":p.endsWith(".ttf")?"font/ttf":"text/html";
   await route.fulfill({status:200,contentType:mime,body:fs.readFileSync(f)});
 }
 const options={executablePath:process.env.KEROV_CHROMIUM_PATH||undefined,headless:true,args:JSON.parse(process.env.KEROV_CHROMIUM_ARGS||'["--no-sandbox","--disable-dev-shm-usage"]')};
@@ -56,8 +56,8 @@ const cases=(process.env.KEROV_WIZARD_CASES||"320x480:fa:dark,360x640:en:light,3
       await p.addInitScript(({lang,theme,textSize})=>{localStorage.setItem("kerov-language",lang);localStorage.setItem("kerov-display-theme",theme);localStorage.setItem("kerov-display-v2",JSON.stringify({size:textSize}));},{lang,theme,textSize});
       await p.route("http://kerov.test/**",serve);
       await p.goto("http://kerov.test/");await p.waitForFunction(()=>!$("panel").hidden && state.snapshot.metrics.sample);
-      if(width<600)await p.locator("#bottom-more").click();
-      await p.locator("#create-button").click();
+      if(width<600)await p.locator(".bottom-nav [data-page=create]").click();
+      else await p.locator("#create-button").click();
       await p.waitForFunction(()=>!!state.catalog);
       const issues=async(stage,scrollName)=>{
         const issues=await p.evaluate(({stage,scrollName})=>{

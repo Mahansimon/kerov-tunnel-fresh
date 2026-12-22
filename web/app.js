@@ -220,7 +220,7 @@ Object.assign(translations,{
   noEvents:["No recent changes","تغییری ثبت نشده است"],exportCSV:["Export CSV","دریافت CSV"],
   searchResults:["Filter by date, peer or transport","جست‌وجوی تاریخ، سرور یا ترنسپورت"],
   displayTitle:["Appearance & dashboard","ظاهر و داشبورد"],localDisplay:["Saved in this browser","تنظیمات در همین مرورگر ذخیره می‌شود."],
-  engineCount:["engines","موتور"],teal:["Teal & violet","فیروزه‌ای و بنفش"],testShort:["Test","تست"],moreNav:["More","بیشتر"],commandStatus:["Tunnel status (active / stopped / failed)","وضعیت تونل‌ها (فعال / متوقف / خطا)"],accentLabel:["Color","رنگ"],copper:["Copper","مسی"],wine:["Velvet red","زرشکی مخملی"],jade:["Jade","یشمی"],sky:["Sky","آبی آسمانی"],
+  engineCount:["engines","موتور"],teal:["Ice blue & bronze","آبی یخی و برنزی"],testShort:["Test","تست"],moreNav:["More","بیشتر"],commandStatus:["Tunnel status (active / stopped / failed)","وضعیت تونل‌ها (فعال / متوقف / خطا)"],accentLabel:["Color","رنگ"],copper:["Copper","مسی"],wine:["Velvet red","زرشکی مخملی"],jade:["Jade","یشمی"],sky:["Sky","آبی آسمانی"],
   fontSize:["Text size","اندازهٔ متن"],fontFace:["Typeface","فونت"],systemFont:["Device default","پیش‌فرض دستگاه"],
   pollLabel:["Refresh interval","فاصلهٔ به‌روزرسانی"],resourcesLabel:["Server resources","منابع سرور"],motionLabel:["Reduce motion","کاهش حرکت"],
   resetDisplay:["Reset appearance","بازنشانی ظاهر"],accountTitle:["Panel access","دسترسی پنل"],
@@ -228,6 +228,15 @@ Object.assign(translations,{
   serviceAlerts:["Services needing attention","سرویس‌های نیازمند بررسی"],hold:["Resume updates","ادامهٔ به‌روزرسانی"],
   historyCount:["Saved results","نتایج ذخیره‌شده"],testRounds:["Rounds","دورها"],unknown:["Unknown","نامشخص"],
   rateHint:["Shown rates are samples. Missing counters are marked with a dash.","اعداد، نمونه‌های ثبت‌شده هستند. خط تیره یعنی داده‌ای در دسترس نیست."]
+});
+Object.assign(translations,{
+  brandCaption:["Tunnel Manager","مدیریت تونل"],navTests:["Tests","تست‌ها"],navTools:["Tools","ابزارها"],
+  tunnelDetailsTitle:["Tunnel Details","جزئیات تونل"],createShort:["Create","ایجاد"],reportsShort:["Reports","گزارش‌ها"],networkOverview:["Network Overview","نمای کلی شبکه"],
+  liveTopology:["Live tunnel topology","توپولوژی زنده تونل‌ها"],nodesOnline:["Nodes online","گره‌های متصل"],issues:["Issues","ایرادات"],
+  bandwidthFlow:["Bandwidth Flow","جریان پهنای باند"],serverCapacity:["Server Capacity","ظرفیت سرور"],
+  topologySearch:["Search a tunnel or page…","جستجوی تونل یا صفحه…"],serviceRoster:["Service roster","فهرست سرویس‌ها"],
+  topologyCore:["KEROV Core","هستهٔ KEROV"],routeOnline:["Route online","مسیر متصل"],remoteSite:["Remote site","مقصد"],
+  createFourSteps:["Set up a network tunnel in four steps","راه‌اندازی تونل در چهار مرحله"]
 });
 const viewerPages=["overview","statistics","settings"];
 const chosen=new Set();
@@ -500,15 +509,20 @@ function updateLanguage() {
 function setMobileMenu(open) {
   $("panel-nav").classList.toggle("nav-open",open);
   $("mobile-nav-toggle").setAttribute("aria-expanded",String(open));
-  $("bottom-more").setAttribute("aria-expanded",String(open));
+  document.querySelectorAll(".v7-nav .nav-group").forEach(group=>{if(!open)group.open=false;});
   $("panel").classList.toggle("nav-open",open);
 }
 
 function renderPageHeader() {
   const page = state.page === "create" ? state.createFrom : state.page === "tunnelDetail" ? "tunnels" : state.page;
-  setText("page-title",t(page));
+  setText("page-title",t(state.page==="tunnelDetail"?"tunnelDetailsTitle":page));
+  const mobileToggle=$("mobile-nav-toggle");mobileToggle.dataset.act=state.page==="tunnelDetail"?"back-tunnels":"mobile-navigation";mobileToggle.setAttribute("aria-label",t(state.page==="tunnelDetail"?"wizardPrevious":"panelNav"));
+  mobileToggle.querySelector("span:last-child")?.replaceChildren(glyph(state.page==="tunnelDetail"?"back":"menu"));
   setText("mobile-nav-label",t(page));
   setText("page-summary",t(page + "Desc"));
+  $("panel").dataset.page=state.page;
+  $("tunnel-layout").hidden=state.page==="tunnelDetail";$("tunnel-stats").hidden=state.page==="tunnelDetail";
+  for(const group of document.querySelectorAll(".v7-nav .nav-group")){group.classList.toggle("current",!!group.querySelector(`[data-page="${page}"]`));}
   $("create-button").hidden = !["overview","tunnels"].includes(page);
   document.querySelectorAll(".page").forEach(section => {
     section.hidden = section.id !== page && !(section.id === "tunnelDetail" && state.page === "tunnelDetail");
@@ -538,6 +552,7 @@ function updateStatus() {
 }
 
 function showLogin() {
+  for(const [kind,m] of Object.entries(topology)){m.selected=null;m.offset=0;m.closed=kind==="overview"&&mobileTopology();}
   state.authRevision++;
   state.auditData=state.doctorData=state.otpData=null;
   for(const id of ["doctor-result","audit-result","otp-account-status"])$(id).replaceChildren();
@@ -816,6 +831,21 @@ function drawChart(canvas = $("traffic-chart"), samples = state.samples, span = 
     ctx.beginPath();
     const gap=(right-left)*(full>86400?125000:full>120?95:15)/span;
     points.forEach(([x,y], i) => i && x-points[i-1][0]<=gap ? ctx.lineTo(x,y) : ctx.moveTo(x,y));
+    if(canvas.id==="traffic-chart"&&rect.width>=480){
+      // Low depth, perspective-style ribbon from each pair of actual measurements.
+      // Break at missing readings rather than joining unrelated samples.
+      const depthX=8,depthY=9;
+      const mesh=ctx.createLinearGradient(0,top,0,bottom);
+      mesh.addColorStop(0,color+"75");mesh.addColorStop(1,color+"08");
+      for(let i=1;i<points.length;i++){
+        const [x0,y0]=points[i-1],[x1,y1]=points[i];if(x1-x0>gap)continue;
+        ctx.beginPath();ctx.moveTo(x0,y0);ctx.lineTo(x1,y1);ctx.lineTo(x1+depthX,y1-depthY);ctx.lineTo(x0+depthX,y0-depthY);ctx.closePath();
+        ctx.fillStyle=mesh;ctx.fill();
+        ctx.strokeStyle=color+"55";ctx.lineWidth=.6;ctx.stroke();
+        ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x1,bottom);ctx.strokeStyle=color+"20";ctx.stroke();
+      }
+      ctx.beginPath();points.forEach(([x,y],i)=>i&&x-points[i-1][0]<=gap?ctx.lineTo(x,y):ctx.moveTo(x,y));
+    }
     ctx.strokeStyle = color;
     ctx.lineWidth = 2;
     ctx.shadowColor = color;
@@ -886,7 +916,7 @@ function renderOverview() {
     ["disk",m.disk,pairSize(m.storage)],
     ["uptime",m.uptime,t("since")]
   ];
-  const gauges = $("gauges");
+  const gauges = $("gauges");gauges.dataset.caption=t("serverCapacity");
   if (gauges.dataset.locale !== state.lang) {
     gauges.dataset.locale = state.lang;
     gauges.replaceChildren(...summaries.map(([key]) =>
@@ -899,7 +929,7 @@ function renderOverview() {
   for (const [key,value,hint] of summaries) {
     setText("metric-" + key,key === "uptime" ? uptime(value) : Number.isFinite(value) ? displayNumber(value) + "%" : "—");
     setText("metric-hint-" + key,hint);
-    if(key!=="uptime")drawMetricSpark($("metric-chart-" + key),key);
+    if(key!=="uptime")drawRing($("metric-chart-" + key),Number.isFinite(value)?value/100:0,shade(key==="ram"?"--chart-rx":"--chart-rx"));
   }
   setText("rate-rx",displayNumber(m.rx));
   setText("rate-tx",displayNumber(m.tx));
@@ -907,6 +937,9 @@ function renderOverview() {
   setText("overview-sample",Number.isFinite(m.sample)
     ? t("lastSample") + " " + new Intl.DateTimeFormat(state.lang,{hour:"numeric",minute:"2-digit",second:"2-digit"}).format(m.sample * 1000) : t("waitingSamples"));
   const counts=fleetCounts(rows);
+  setText("topo-mobile-total",num(rows.length));setText("topo-mobile-active",num(counts.active));setText("topo-mobile-issues",num(rows.filter(r=>!r.status||["failed","unknown"].includes(r.status)).length));
+  setText("topo-total",num(rows.length));setText("topo-online",num(counts.active)+" / "+num(rows.length));
+  setText("topo-down",metricRate(m.rx));setText("topo-up",metricRate(m.tx));
   setText("fleet-total",num(rows.length));
   setText("fleet-active-ring",num(counts.active));setText("fleet-mobile-active",num(counts.active));setText("fleet-mobile-total",num(rows.length));
   $("fleet-segments").replaceChildren(...Object.entries(counts).filter(([,n])=>n>0).flatMap(([key,n])=>rows.length<=12?Array.from({length:n},()=>make("span",{className:"segment "+key,style:"flex:1"})):[make("span",{className:"segment "+key,style:"flex:"+n})]));
@@ -1048,6 +1081,7 @@ function renderTunnels(always = false) {
     card.querySelector('[data-live="today"]').textContent = volume(sumTraffic(row.traffic?.today));
     card.querySelector('[data-live="ping"]').textContent = pingLabel(row);
   });
+  renderRosterTopology();
 }
 
 function renderActions() {
@@ -1334,7 +1368,7 @@ function tunnelCard(row) {
     row.engine==="manual-ip"?null:make("label",{className:"pick-box"},make("input",{type:"checkbox","data-pick":row.name,"aria-label":row.name,
       onchange:event=>{if(event.target.checked)chosen.add(row.name);else chosen.delete(row.name);updateBatch();}}),make("span",{},state.lang==="fa"?"انتخاب":"Select")),
     make("button",{type:"button",className:"tunnel-main","aria-expanded":String(expanded),"aria-controls":"tunnelDetail",
-      onclick:() => openTunnel(row.name,true)},
+      onclick:() => {if(!mobileTopology()&&state.page==="tunnels")selectTopology(row.name,"roster");else openTunnel(row.name,true);}},
       make("div",{className:"card-top"},serviceStatus(row.status),
         make("span",{className:"muted",dir:"auto","data-live":"ping",title:t("lastProbe")},"—")),
       make("div",{className:"tunnel-title-row"},make("bdi",{className:"tunnel-name"},row.name),
@@ -1352,7 +1386,8 @@ function tunnelCard(row) {
           row.status === "active" ? "ghost" : "primary")
       ],
       button(glyph(expanded?"up":"down"),{className:"button ghost tunnel-expand","aria-label":t(expanded ? "close" : "inspect"),
-        "aria-expanded":String(expanded),"aria-controls":"tunnelDetail",onclick:() => openTunnel(row.name,true)})));
+        "aria-expanded":String(expanded),"aria-controls":"tunnelDetail",onclick:() => openTunnel(row.name,true)})),
+    button("⋯",{className:"button ghost roster-more","aria-label":t("inspect")+" "+row.name,onclick:()=>openTunnel(row.name)}));
 }
 
 function renderStatistics() {
@@ -1369,25 +1404,89 @@ function renderStatistics() {
   if(state.live)readTimeline();
 }
 
-function renderTrafficFlow(rows) {
-  const root=$("traffic-flow");if(!root||state.page!=="overview")return;
-  setText("flow-count",num(rows.filter(r=>r.status==="active").length)+" / "+num(rows.length));
-  const items=rows.slice(0,4);
-  if(!items.length){root.replaceChildren(message(t("noTunnels")));return;}
-  root.replaceChildren(make("div",{className:"command-graph"},
-    commandLinks(items),make("div",{className:"command-logo","aria-hidden":"true"},glyph("mark")),
-    ...items.map((row,i)=>button(make("span",{},make("bdi",{},row.name),make("small",{},t(row.status||"unknown"))),{
-      className:"command-node flow-path node-"+i+" "+(row.status==="active"?"active":row.status==="failed"?"failed":row.status==="inactive"?"stopped":"other"),
-      title:metricRate(flowRate(row)),onclick:()=>openTunnel(row.name)}))));
-}
-function commandLinks(items){
+const mobileTopology=()=>typeof matchMedia==="function"&&matchMedia("(max-width:850px)").matches;
+const topology={overview:{selected:null,offset:0,closed:mobileTopology()},roster:{selected:null,offset:0,closed:false}};
+function nodeTone(row){return row.status==="active"?"active":row.status==="failed"?"failed":row.status==="inactive"?"stopped":"other";}
+function art(file,cls){return make("img",{src:"/kerov-"+file+".webp",className:cls,alt:"",draggable:"false","aria-hidden":"true"});}
+function topologyLinks(items){
   if(!document.createElementNS)return null;
   const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
-  svg.setAttribute("class","command-links");svg.setAttribute("viewBox","0 0 300 180");svg.setAttribute("preserveAspectRatio","none");svg.setAttribute("aria-hidden","true");
-  const paths=["M96 45Q114 45 123 67T150 90","M204 45Q186 45 177 67T150 90","M96 135Q114 135 123 113T150 90","M204 135Q186 135 177 113T150 90"];
-  items.forEach((row,i)=>{const path=document.createElementNS(svg.namespaceURI,"path");path.setAttribute("d",paths[i]);path.setAttribute("class",row.status==="active"?"active":row.status==="failed"?"failed":row.status==="inactive"?"stopped":"other");svg.append(path);});
-  return svg;
+  for(const [k,v] of Object.entries({class:"topo-links",viewBox:"0 0 1000 500",preserveAspectRatio:"none","aria-hidden":"true"}))svg.setAttribute(k,v);
+  const routes=["M465 280C365 280 340 150 175 140","M535 280C635 280 660 150 825 140","M460 300C365 315 320 400 170 410","M540 300C635 315 680 400 830 410"];
+  items.forEach((row,i)=>{
+    for(const style of ["route-glow","route-rail","route-core","route-pulse"]){
+      const p=document.createElementNS(svg.namespaceURI,"path");p.setAttribute("d",routes[i]);p.setAttribute("class",style+" "+nodeTone(row));svg.append(p);
+    }
+  });return svg;
 }
+function topologyPanel(row,kind){
+  if(!row)return make("div",{className:"topo-inspector-empty"},message(t("noTunnels")));
+  const m=topology[kind];
+  return make("div",{className:"topo-inspector-card"},
+    make("header",{},art("node","topo-inspect-art"),make("div",{},make("h3",{},ltr(row.name)),serviceStatus(row.status)),
+      kind==="overview"?button(glyph("close"),{"aria-label":t("close"),onclick:()=>{m.closed=true;renderTrafficFlow(state.snapshot.tunnels);}}):null),
+    make("dl",{className:"topo-inspector-list"},
+      [[t("engine"),joined(" / ",row.engine,row.transport)],[t("endpoint"),row.endpoint],[t("lastProbe"),pingLabel(row)],
+       [t("direction"),t(row.direction)],[t("rx"),metricRate(row.throughput?.[0])],[t("tx"),metricRate(row.throughput?.[1])],
+       [t("routeInterface"),row.device],[t("uptime"),Number.isFinite(row.uptime)?uptime(row.uptime):"—"]].map(([label,value])=>make("div",{},make("dt",{},label),make("dd",{},ltr(value))))),
+    state.viewer?null:make("div",{className:"topo-inspector-actions"},
+      button([glyph("tunnels"),t("inspect")],{onclick:()=>openTunnel(row.name)},"primary"),
+      managedSpeedCompatible(row)?button(glyph("speed"),{"aria-label":t("speed"),onclick:()=>startTunnelSpeed(row.name)}):null));
+}
+function selectTopology(name,kind){
+  const m=topology[kind];m.selected=name;m.closed=false;
+  if(kind==="overview")renderTrafficFlow(state.snapshot.tunnels,true);else renderRosterTopology(true);
+}
+function topologyScene(items,kind){
+  const m=topology[kind],metrics=state.snapshot.metrics;
+  const selected=items.find(r=>r.name===m.selected);
+  return make("div",{className:"topo-stage "+(kind==="roster"?"topo-roster-stage":"")},
+    art("platform","topo-platform"),topologyLinks(items),
+    make("div",{className:"topo-core"},art("hero","topo-core-art"),
+      make("div",{className:"topo-core-label"},make("strong",{},t("topologyCore")),
+        make("small",{},state.status==="live"?t("live"):t(state.status)),make("span",{},t("cpu")+" "+(Number.isFinite(metrics.cpu)?num(metrics.cpu)+"%":"—")+" · "+t("ram")+" "+(Number.isFinite(metrics.ram)?num(metrics.ram)+"%":"—")))),
+    ...items.map((row,i)=>button([art("node","topo-node-art"),
+      make("span",{className:"topo-node-label"},make("strong",{},make("i",{className:"topo-dot"}),ltr(row.name)),
+        make("small",{},joined(" · ",row.engine,pingLabel(row))),
+        make("small",{className:"topo-node-rate"},ltr("↓ "+metricRate(row.throughput?.[0])+" · ↑ "+metricRate(row.throughput?.[1]))))],
+      {className:"button topo-node node-"+i+" "+nodeTone(row)+(selected?.name===row.name&&!m.closed?" selected":""),
+       "aria-pressed":String(selected?.name===row.name&&!m.closed),"data-topo-node":row.name,onclick:()=>selectTopology(row.name,kind)})),
+    items.length?null:make("p",{className:"topo-empty"},t("noTunnels")));
+}
+function renderTrafficFlow(rows,force=false) {
+  const root=$("traffic-flow");if(!root||state.page!=="overview")return;
+  const m=topology.overview;
+  m.offset=Math.min(m.offset,Math.max(0,Math.floor((rows.length-1)/4)*4));
+  const items=rows.slice(m.offset,m.offset+4);
+  if(!items.some(r=>r.name===m.selected))m.selected=items[0]?.name||null;
+  setText("flow-count",num(rows.filter(r=>r.status==="active").length)+" / "+num(rows.length));
+  $("topology-prev").disabled=m.offset===0;$("topology-next").disabled=m.offset+4>=rows.length;
+  const focus=document.activeElement,focusName=focus?.dataset?.topoNode;
+  if(!force&&root.contains(focus)&&!focusName)return;
+  root.replaceChildren(make("div",{className:"topo-layout"+(m.closed?" inspector-closed":"")},
+    topologyScene(items,"overview"),
+    !m.closed&&items.length?make("aside",{className:"topo-inspector"},topologyPanel(items.find(r=>r.name===m.selected),"overview")):null));
+  if(focusName)Array.from(root.querySelectorAll("[data-topo-node]")).find(n=>n.dataset.topoNode===focusName)?.focus({preventScroll:true});
+}
+function renderRosterTopology(force=false){
+  if(state.page!=="tunnels")return;
+  const root=$("tunnel-map"),inspector=$("roster-inspector"),m=topology.roster;
+  const visible=state.snapshot.tunnels.filter(r=>visibleNames.includes(r.name));
+  const source=visible.length?visible:state.snapshot.tunnels;
+  const selectedIndex=source.findIndex(r=>r.name===m.selected);
+  const offset=selectedIndex<0?0:Math.floor(selectedIndex/4)*4;
+  const items=source.slice(offset,offset+4);
+  if(!items.some(r=>r.name===m.selected))m.selected=items[0]?.name||null;
+  const focus=document.activeElement,focusName=focus?.dataset?.topoNode;
+  if(!force&&(root.contains(focus)||inspector.contains(focus))&&!focusName)return;
+  root.replaceChildren(topologyScene(items,"roster"));
+  inspector.replaceChildren(topologyPanel(items.find(r=>r.name===m.selected),"roster"));
+  for(const card of $("tunnels-table").querySelectorAll("[data-tunnel-card]"))card.dataset.topoSelected=String(card.dataset.tunnelCard===m.selected);
+  if(focusName)Array.from(root.querySelectorAll("[data-topo-node]")).find(n=>n.dataset.topoNode===focusName)?.focus({preventScroll:true});
+}
+$("topology-prev").addEventListener("click",()=>{topology.overview.offset=Math.max(0,topology.overview.offset-4);renderTrafficFlow(state.snapshot.tunnels,true);});
+$("topology-next").addEventListener("click",()=>{topology.overview.offset+=4;renderTrafficFlow(state.snapshot.tunnels,true);});
+$("topology-command").addEventListener("submit",event=>{event.preventDefault();openJumpSearch();$("jump-query").value=$("topology-query").value;$("topology-query").value="";renderJumpResults();$("jump-query").focus();});
 function engineIcon(engine){
   return ({backhaul:"tunnels",rakhsh:"horse",overal:"layers",ctunnel:"ring"})[engine]||"layers";
 }
@@ -1428,8 +1527,12 @@ function renderTunnelModal() {
   const root = $("tunnel-detail");
   root.replaceChildren(make("article",{className:"card tunnel-expanded"},
     make("header",{className:"tunnel-expanded-head"},make("h2",{},ltr(tunnel.name)),
-      make("p",{className:"muted"},ltr(joined(" / ",tunnel.engine,tunnel.transport))),
+      make("p",{className:"muted"},ltr(joined(" / ",tunnel.engine,tunnel.transport))),make("div",{className:"inline-actions",id:"tunnel-hero-status"}),
       button(glyph("close"),{className:"button ghost icon-button","aria-label":t("close"),onclick:() => navigate("tunnels")})),
+    make("div",{className:"tunnel-route-scene"},
+      make("div",{className:"route-site"},art("node","route-node-art"),make("strong",{},t("localEndpoint")),ltr(tunnel.peer)),
+      make("div",{className:"route-connection "+nodeTone(tunnel)},make("span",{id:"route-status"},serviceStatus(tunnel.status)),make("i",{"aria-hidden":"true"})),
+      make("div",{className:"route-site"},art("node","route-node-art"),make("strong",{},t("remoteSite")),ltr(tunnel.endpoint))),
     make("div",{className:"tunnel-expanded-tools"},
       managedSpeedCompatible(tunnel) ? button([glyph("speed"),t("speed")],{onclick:() => startTunnelSpeed(tunnel.name)}) : null,
       tunnel.peer && tunnel.engine !== "manual-ip" ? button([glyph("watchdog"),t("runPing")],{onclick:() => tunnelRequest("ping")}) : null,
@@ -1440,7 +1543,12 @@ function renderTunnelModal() {
         const active = current.status === "active";
         if (!active || window.confirm(t("confirmStop"))) tunnelRequest(active ? "stop" : "start");
       }}) : null,
-      make("div",{className:"inline-actions",id:"tunnel-hero-status"})),
+      null),
+    make("div",{className:"detail-throughput-grid"},
+      ...[["rx","tunnel-chart"],["tx","tunnel-upload-chart"]].map(([key,id])=>make("section",{className:"card detail-throughput"},
+        make("header",{},make("h3",{},glyph(key==="rx"?"download":"upload"),t(key)),make("strong",{id:"detail-"+key,dir:"ltr"},"—")),
+        make("canvas",{id,role:"img","aria-label":t(key)}))),
+      make("p",{id:"detail-traffic-source",className:"muted"})),
     make("div",{className:"detail-tabs",role:"group","aria-label":t("tunnelDetail")},tabs.map(id => button(t(id),{
       "aria-pressed":String(view.tab === id), onclick:() => switchTunnelTab(id)
     }))),
@@ -1471,7 +1579,9 @@ function refreshTunnelHeader() {
   }
   setTextIfPresent("detail-ping",pingLabel(tunnel));
   setTextIfPresent("detail-device",tunnel.device || "—");
-  if ($("tunnel-chart")) drawChart($("tunnel-chart"), state.tunnelSeries.get(tunnel.name) || [],120);
+  if ($("tunnel-chart")) drawChart($("tunnel-chart"), state.tunnelSeries.get(tunnel.name) || [],120,["rx"]);
+  if ($("tunnel-upload-chart")) drawChart($("tunnel-upload-chart"), state.tunnelSeries.get(tunnel.name) || [],120,["tx"]);
+  $("route-status")?.replaceChildren(serviceStatus(tunnel.status));
 }
 function setTextIfPresent(id, value) {
   if ($(id)) setText(id,value);
@@ -1571,11 +1681,6 @@ function renderTunnelDetails() {
       make("div",{className:"tunnel-stat"},make("small",{},t(label)),make("strong",{id:"traffic-" + key,dir:"ltr"},"—"),
         make("small",{id:"traffic-split-" + key,dir:"ltr"},"—")))));
     children.push(make("div",{className:"tunnel-data-grid"},
-      formCard(t("health"),make("div",{className:"traffic-live-grid"},[["rx","↓"],["tx","↑"]].map(([side,icon]) =>
-        make("div",{className:"transfer-tile " + (side === "rx" ? "accent-number" : "")},
-          make("span",{},glyph(side),t(side)),make("strong",{id:"detail-" + side,dir:"ltr"},"—")))),
-        make("canvas",{id:"tunnel-chart",role:"img","aria-label":t("traffic")}),
-        make("p",{id:"detail-traffic-source",className:"muted"})),
       formCard(t("details"),make("dl",{className:"detail-list"},[[t("endpoint"),tunnel.endpoint],
         [t("localEndpoint"),tunnel.peer],[t("routeInterface"),tunnel.device]].map(([label,content],index) =>
         make("div",{},make("dt",{},label),make("dd",{id:index === 2 ? "detail-device" : null},ltr(content || "—"))))),
@@ -3934,6 +4039,7 @@ document.addEventListener("click",async event => {
       else {clearTimeout(state.poll);clearTimeout(balanceTimer);}
       updateStatus();
       break;
+    case "back-tunnels": navigate("tunnels");break;
     case "more-navigation": {const opening=control.getAttribute("aria-expanded")!=="true";setMobileMenu(opening);if(opening)$("mobile-nav-toggle").scrollIntoView({block:"start"});break;}
     case "mobile-navigation": setMobileMenu(control.getAttribute("aria-expanded") !== "true"); break;
     case "search": openJumpSearch(); break;
@@ -4112,7 +4218,7 @@ const paths4={
   restart:"M4 11a8 8 0 1 1 2 7M4 4v7h7",power:"M12 2v10M6 5a9 9 0 1 0 12 0",
   check:"M4 12l5 5L20 6",reverse:"M21 12H3l7-7M3 12l7 7",direct:"M3 12h18l-7-7M21 12l-7 7",
  overview:"M3 10l9-7 9 7v11h-6v-8H9v8H3z",
- tunnels:"M3 8h18l-5-5M21 16H3l5 5",layers:"M12 2 2 7l10 5 10-5zM2 12l10 5 10-5M2 17l10 5 10-5",horse:"M5 21c-3-7 0-13 6-15l1-4 7 5 2 6-5 2-4-4M7 21h11",ring:"M20 6a9 9 0 1 0 0 12M18 9a5 5 0 1 0 0 6",menu:"M3 6h18M3 12h18M3 18h18",more:"M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z",download:"M12 3v18m-6-6 6 6 6-6",upload:"M12 21V3m-6 6 6-6 6 6",statistics:"M3 3v18h18M6 15l4-6 4 3 6-8",
+ tunnels:"M3 8h18l-5-5M21 16H3l5 5",layers:"M12 2 2 7l10 5 10-5zM2 12l10 5 10-5M2 17l10 5 10-5",horse:"M5 21c-3-7 0-13 6-15l1-4 7 5 2 6-5 2-4-4M7 21h11",ring:"M20 6a9 9 0 1 0 0 12M18 9a5 5 0 1 0 0 6",menu:"M3 6h18M3 12h18M3 18h18",back:"M20 12H4m7-7-7 7 7 7",more:"M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z",download:"M12 3v18m-6-6 6 6 6-6",upload:"M12 21V3m-6 6 6-6 6 6",statistics:"M3 3v18h18M6 15l4-6 4 3 6-8",
  bench:"M4 20V9h4v11zM10 20V4h4v16zM16 20v-7h4v7z",speed:"M13 2 3 14h8l-1 8 11-13h-9z",
  balance:"M3 12h4c6 0 4-7 10-7h4m-3-3 3 3-3 3M7 12c6 0 4 7 10 7h4m-3-3 3 3-3 3",
  tools:"M14 4a6 6 0 0 0-5 8L3 18l3 3 6-6a6 6 0 0 0 8-6l-4 3-4-4 2-4z",
@@ -4134,13 +4240,12 @@ function glyph(key){
   const svg=document.createElementNS("http://www.w3.org/2000/svg","svg"),p=document.createElementNS(svg.namespaceURI,"path");
   for(const [k,v] of Object.entries({viewBox:"0 0 24 24",class:"k-icon","aria-hidden":"true",fill:"none",stroke:"currentColor","stroke-width":"1.8","stroke-linecap":"round","stroke-linejoin":"round"}))svg.setAttribute(k,v);
   if(key==="mark"){
-    p.setAttribute("d","M2 19 14 5h7L9 19z");p.setAttribute("fill","#29f4ce");p.setAttribute("stroke","none");svg.append(p);
-    const q=document.createElementNS(svg.namespaceURI,"path");q.setAttribute("d","M12 19 24 5h7L19 19z");q.setAttribute("fill","#a783ff");q.setAttribute("stroke","none");svg.setAttribute("viewBox","0 0 33 24");svg.append(q);
+    p.setAttribute("d","M4 3h4v8L18 3h6L13 12l11 9h-6L8 13v8H4z");p.setAttribute("fill","currentColor");p.setAttribute("stroke","none");svg.append(p);
   }else{p.setAttribute("d",paths4[key]||paths4[alias[key]]||paths4.cores);svg.append(p);}return svg;
 }
 function paintIcons(){
   for(const n of document.querySelectorAll(".nav-item[data-page]"))n.prepend(glyph(n.dataset.page));
-  if(!$("bottom-more").querySelector("svg"))$("bottom-more").prepend?.(glyph("more"));
+  for(const group of document.querySelectorAll(".nav-group")){const summary=group.querySelector("summary");if(!summary.querySelector("svg"))summary.prepend(glyph(group.dataset.group==="tests"?"watchdog":"tools"));}
   for(const n of document.querySelectorAll(".brand-mark,.login-glyph"))n.replaceChildren(glyph("mark"));
   for(const [selector,key] of [[".settings-heading .node-icon","settings"],[".fleet .node-icon","tunnels"],["#mobile-nav-toggle>span:last-child","menu"]]){
     for(const n of document.querySelectorAll(selector))n.replaceChildren(glyph(key));

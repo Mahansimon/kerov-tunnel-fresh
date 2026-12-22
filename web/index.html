@@ -25,13 +25,27 @@
 
   <div id="panel" class="layout" hidden>
     <header class="topbar page-header shell-header">
-        <a class="brand" href="#" data-page="overview"><span class="brand-mark" aria-hidden="true">⌁</span><span class="brand-type"><strong>KEROV</strong><small>v6.3.0</small></span></a>
+        <a class="brand" href="#" data-page="overview"><span class="brand-mark" aria-hidden="true">⌁</span><span class="brand-type"><strong>KEROV</strong><small>v6.3.0</small><span class="brand-caption" data-text="brandCaption">Tunnel Manager</span></span></a>
         <button type="button" id="mobile-nav-toggle" class="button ghost mobile-nav-toggle"
           data-act="mobile-navigation" data-aria="panelNav" aria-controls="panel-nav" aria-expanded="false">
           <span id="mobile-nav-label"></span><span aria-hidden="true">☰</span>
         </button>
 
-        <div class="page-heading"><div><h1 id="page-title"></h1><p id="page-summary"></p></div></div>
+        <nav id="panel-nav" class="panel-nav v7-nav" aria-label="Panel navigation" data-aria="panelNav">
+          <button type="button" class="nav-item" data-page="overview" data-text="overview">Overview</button>
+          <button type="button" class="nav-item" data-page="tunnels" data-text="tunnels">Tunnels</button>
+          <details class="nav-group" data-group="tests"><summary><span data-text="navTests">Tests</span></summary><div>
+            <button type="button" class="nav-item" data-page="speed" data-text="speed">Speed test</button>
+            <button type="button" class="nav-item" data-page="bench" data-text="bench">Benchmark</button>
+            <button type="button" class="nav-item" data-page="statistics" data-text="statistics">Statistics</button>
+          </div></details>
+          <details class="nav-group" data-group="utilities"><summary><span data-text="navTools">Tools</span></summary><div>
+            <button type="button" class="nav-item" data-page="tools" data-text="tools">Server tools</button>
+            <button type="button" class="nav-item" data-page="balance" data-text="balance">Load balancing</button>
+            <button type="button" class="nav-item" data-page="cores" data-text="cores">Core status</button>
+          </div></details>
+          <button type="button" class="nav-item" data-page="settings" data-text="settings">Settings</button>
+        </nav>
         <div class="header-controls">
           <span id="live-badge" class="online"><i></i><span>—</span></span>
           <button type="button" class="button icon-button" data-act="pause" id="live-toggle" data-aria="pauseLive" aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg></button>
@@ -44,23 +58,20 @@
         </div>
         <button class="button primary" type="button" data-page="create" id="create-button"><span aria-hidden="true">＋</span> <span data-text="create">Create tunnel</span></button>
       </header>
-    <aside class="sidebar">
-        <nav id="panel-nav" class="panel-nav" aria-label="Panel navigation" data-aria="panelNav">
-          <button type="button" class="nav-item" data-page="overview" data-text="overview">Overview</button>
-          <button type="button" class="nav-item" data-page="tunnels" data-text="tunnels">Tunnels</button>
-          <button type="button" class="nav-item" data-page="statistics" data-text="statistics">Statistics</button>
-          <button type="button" class="nav-item" data-page="speed" data-text="speed">Speed test</button>
-          <button type="button" class="nav-item" data-page="bench" data-text="bench">Benchmark</button>
-          <button type="button" class="nav-item" data-page="balance" data-text="balance">Load balancing</button>
-          <button type="button" class="nav-item" data-page="tools" data-text="tools">Server tools</button>
-          <button type="button" class="nav-item" data-page="cores" data-text="cores">Core status</button>
-          <button type="button" class="nav-item" data-page="settings" data-text="settings">Settings</button>
-        </nav>
-    </aside>
     <div class="workspace">
       <main id="main">
+        <div class="page-heading v7-page-heading"><div><h1 id="page-title"></h1><p id="page-summary"></p></div></div>
         <div id="access-banner" class="tag" hidden data-text="viewerLabel"></div>
         <section id="overview" class="page">
+          <div class="topology-headline">
+            <div><h2 data-text="networkOverview">Network Overview</h2><p data-text="liveTopology">Live tunnel topology</p></div>
+            <div class="topology-kpis">
+              <div><strong id="topo-total">—</strong><small data-text="tunnels">Tunnels</small></div>
+              <div><strong id="topo-online">—</strong><small data-text="nodesOnline">Nodes online</small></div>
+              <div><strong id="topo-down">—</strong><small data-text="rx">Download</small></div>
+              <div><strong id="topo-up">—</strong><small data-text="tx">Upload</small></div>
+            </div>
+          </div>
 
           <div id="ops" hidden class="card report-panel"></div>
           <details class="arrange"><summary data-text="arrange"></summary>
@@ -69,7 +80,7 @@
           <div class="overview-grid" id="gauges"></div>
           <div class="dashboard-grid">
             <article id="tile-traffic" class="card network">
-              <div class="card-heading"><div><h2 data-text="traffic">Network traffic</h2><p id="traffic-range-label" class="muted"></p></div>
+              <div class="card-heading"><div><h2 data-text="bandwidthFlow">Bandwidth Flow</h2><p id="traffic-range-label" class="muted"></p></div>
                 <div class="chart-ranges" role="group" aria-label="Traffic time range" data-aria="trafficRange">
                   <select id="overview-range" data-aria="trafficRange"><option value="30">30s</option><option value="60">60s</option><option value="120" selected>120s</option></select>
                   <button class="button ghost range" type="button" data-range="30" aria-pressed="false"></button>
@@ -85,6 +96,7 @@
             </article>
             <article id="tile-fleet" class="card fleet">
               <div class="card-heading"><div><h2 data-text="fleet">Tunnel health</h2><p data-text="fleetHint">Managed service status</p></div><span class="mobile-fleet-number"><b id="fleet-mobile-active">—</b> / <span id="fleet-mobile-total">—</span> <span data-text="active">Active</span></span></div>
+              <div class="v7-mobile-health"><div><small data-text="tunnels">Tunnels</small><strong id="topo-mobile-total">—</strong></div><div><small data-text="active">Active</small><strong id="topo-mobile-active">—</strong></div><div><small data-text="issues">Issues</small><strong id="topo-mobile-issues">—</strong></div></div>
               <div class="fleet-center">
                 <div id="fleet-ring" class="fleet-ring"><canvas id="fleet-canvas" aria-hidden="true"></canvas><strong><span id="fleet-active-ring">—</span><small> / <span id="fleet-total">—</span></small></strong><small data-text="active">Active</small></div>
                 <div class="fleet-key">
@@ -106,8 +118,12 @@
           </div>
           <div class="overview-lead">
             <article id="tile-flow" class="card flow-card">
-              <div class="card-heading"><div><h2 class="display-heading" data-text="flow">Command center</h2><p data-text="flowHint">Tunnel status</p></div><span class="tag" id="flow-count"></span></div>
+              <div class="card-heading topology-toolbar"><span class="tag" id="flow-count"></span><button type="button" class="button ghost" id="topology-prev" data-aria="pagePrev">‹</button><button type="button" class="button ghost" id="topology-next" data-aria="pageNext">›</button></div>
               <div id="traffic-flow"></div>
+              <form id="topology-command" class="topology-command" role="search">
+                <span aria-hidden="true">›_</span><input id="topology-query" type="search" data-placeholder="topologySearch" data-aria="topologySearch" autocomplete="off">
+                <button class="button ghost" type="submit" data-aria="jumpSearch">↵</button>
+              </form>
             </article>
             <article id="tile-node" class="card node-summary">
               <div class="card-heading"><div><h2 data-text="node">Server node</h2><strong id="overview-hostname" dir="ltr">—</strong></div><span id="server-bbr" class="tag"></span></div>
@@ -118,7 +134,9 @@
         </section>
         <section id="tunnels" class="page" hidden>
           <div id="tunnel-stats" class="overview-grid"></div>
-          <article class="tunnel-list">
+          <div class="v7-tunnel-layout" id="tunnel-layout">
+          <article class="tunnel-topology card"><div class="card-heading"><h2 data-text="liveTopology">Live topology</h2></div><div id="tunnel-map"></div></article>
+          <article class="tunnel-list"><div class="card-heading"><h2 data-text="serviceRoster">Service roster</h2></div>
             <div class="tunnel-toolbar">
               <input id="tunnel-search" class="search" type="search" data-placeholder="search" data-aria="search">
               <select id="status-filter" data-aria="filterStatus"></select>
@@ -139,7 +157,7 @@
               <button class="button ghost" id="tunnel-next" data-text="pageNext"></button>
             </div>
             <div id="tunnels-table"></div>
-          </article>
+          </article><aside class="card tunnel-roster-inspector" id="roster-inspector"></aside></div>
           <section id="tunnelDetail" class="page" hidden><div id="tunnel-detail"></div></section>
         </section>
         <section id="statistics" class="page" hidden>
@@ -363,8 +381,9 @@
     <nav class="bottom-nav" data-aria="panelNav" aria-label="Panel navigation">
       <button type="button" class="nav-item" data-page="overview" data-text="overview">Overview</button>
       <button type="button" class="nav-item" data-page="tunnels" data-text="tunnels">Tunnels</button>
-      <button type="button" class="nav-item" data-page="speed" data-text="testShort">Test</button>
-      <button type="button" id="bottom-more" class="nav-item" data-act="more-navigation" data-text="moreNav" aria-controls="panel-nav" aria-expanded="false">More</button>
+      <button type="button" class="nav-item dock-create" data-page="create" data-text="createShort">Create</button>
+      <button type="button" class="nav-item" data-page="statistics" data-text="reportsShort">Reports</button>
+      <button type="button" class="nav-item" id="bottom-more" data-page="settings" data-text="settings">Settings</button>
     </nav>
   </div>
 
@@ -413,7 +432,7 @@
   </dialog>
   <dialog id="creation-dialog" class="modal creation-dialog" aria-labelledby="create-dialog-title">
     <div class="modal-head wizard-head">
-      <h2 id="create-dialog-title" data-text="create">Create tunnel</h2>
+      <div class="wizard-title"><span class="wizard-brand" aria-hidden="true">KEROV</span><h2 id="create-dialog-title" data-text="create">Create tunnel</h2><p data-text="createFourSteps">Set up a network tunnel in four steps</p></div><img class="wizard-shield" src="/kerov-shield.webp" alt="" aria-hidden="true">
       <button id="ts-from-create" type="button" class="button ghost">Tailscale</button>
       <button type="button" class="button ghost close" data-act="close-create" data-aria="close" aria-label="Close">×</button>
     </div>
