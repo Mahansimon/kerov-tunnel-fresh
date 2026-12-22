@@ -503,7 +503,7 @@ function updatePasswordToggle() {
 
 function updateStatus() {
   const badge = $("live-badge");
-  badge.classList.toggle("offline", state.status === "stale");
+  badge.classList.toggle("offline", state.status === "stale" || !state.live);
   badge.querySelector("span").textContent = t(state.live ? state.status : "livePaused");
   const liveToggle = $("live-toggle");
   liveToggle.setAttribute("aria-label",t(state.live ? "pauseLive" : "resumeLive"));
@@ -738,7 +738,7 @@ function drawChart(canvas = $("traffic-chart"), samples = state.samples, span = 
   canvas.height = Math.round(rect.height * dpr);
   const ctx = canvas.getContext("2d");
   ctx.scale(dpr, dpr);
-  const left = 38, top = 7, bottom = rect.height - 24, right = rect.width - 17;
+  const top = 12, bottom = rect.height - 24, right = rect.width - 17;
   const plot=bindChart(canvas,samples,span,keys,ceiling);
   const base=samples.at(-1)?.sample;
   const full=span;
@@ -753,14 +753,19 @@ function drawChart(canvas = $("traffic-chart"), samples = state.samples, span = 
   ctx.font = "12px Vazirmatn, sans-serif";
   ctx.fillStyle = shade("--muted");
   ctx.strokeStyle = shade("--chart-grid");
-  for (let i = 0; i < 4; i++) {
-    const y = top + (bottom - top) * i / 3;
+  const precision=max>=10?0:max>=1?1:3;
+  const tickLabels=Array.from({length:6},(_,i)=>num(max*(1-i/5),precision));
+  const widest=Math.max(...tickLabels.map(label=>ctx.measureText(label).width));
+  const left=Math.max(38,Math.min(widest+13,Math.max(38,rect.width*.3)));
+  if(plot)Object.assign(plot,{left,right});
+  for (let i = 0; i < tickLabels.length; i++) {
+    const y = top + (bottom - top) * i / 5;
     ctx.beginPath();
     ctx.moveTo(left,y);
     ctx.lineTo(right,y);
     ctx.stroke();
     ctx.textAlign = "right";
-    ctx.fillText(num(max * (1 - i / 3), 2), left - 7, y + 4);
+    ctx.fillText(tickLabels[i], left - 7, y + 4);
   }
   for (let index = 0; index <= 4; index++) {
     const seconds = Math.round(span * (4 - index) / 4);
@@ -4014,8 +4019,9 @@ function bindChart(canvas,source,interval,keys,ceiling){
       cfg.anchor=Math.min(1,Math.max(0,1-(cfg.source.at(-1).sample-row.sample)/cfg.interval));
       out.textContent=eventClock(row.sample)+" · "+cfg.keys.map(k=>t(k)+" "+num(row[k],2)+(k==="tx"||k==="rx"?" Mbps":"%")).join(" · ");
     };
-    canvas.addEventListener("pointermove",e=>inspect((e.clientX-canvas.getBoundingClientRect().left-38)/Math.max(1,canvas.clientWidth-55)));
-    canvas.addEventListener("pointerdown",e=>inspect((e.clientX-canvas.getBoundingClientRect().left-38)/Math.max(1,canvas.clientWidth-55)));
+    const pointerPosition=e=>(e.clientX-canvas.getBoundingClientRect().left-(cfg.left??38))/Math.max(1,(cfg.right??canvas.clientWidth-17)-(cfg.left??38));
+    canvas.addEventListener("pointermove",e=>inspect(pointerPosition(e)));
+    canvas.addEventListener("pointerdown",e=>inspect(pointerPosition(e)));
     canvas.addEventListener("keydown",e=>{
       if(["+","-","ArrowLeft","ArrowRight"].includes(e.key)){
         e.preventDefault();
