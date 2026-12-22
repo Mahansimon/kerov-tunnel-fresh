@@ -113,7 +113,14 @@ def core_executable(engine):
         if suffix:
             paths.append(f"/usr/local/bin/brokennode-linux-{suffix}")
         paths.append("/usr/local/bin/BrokenNode")
-    return next((path for path in paths if Path(path).is_file() and os.access(path, os.X_OK)), paths[0])
+    for path in paths:
+        try:
+            if Path(path).is_file() and os.access(path, os.X_OK):
+                return path
+        except PermissionError:
+            # An inaccessible legacy directory must not block other candidates.
+            continue
+    return paths[0]
 
 
 

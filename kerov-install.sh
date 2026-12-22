@@ -3,6 +3,7 @@
 #  Kerov Tunnel v6.0.0 — All-in-One Installer (11 Engines • Offline-First • Ubuntu 22+)
 # ==============================================================================
 set -euo pipefail
+[[ "$(uname -m)" == x86_64 && "$(dpkg --print-architecture)" == amd64 ]] || { echo "Kerov requires Linux AMD64." >&2; exit 2; }
 
 C_C='\033[1;37m'; C_M='\033[1;31m'; C_G='\033[1;37m'; C_Y='\033[1;33m'; C_R='\033[0;31m'; C_N='\033[0m'
 ok()   { echo -e "${C_G}  [✔]${C_N} $*"; }
@@ -135,7 +136,7 @@ verify_release_assets() {
 63100d0c2e168f447c1478b08544dfb145c0c2a6bc84318ed2862c7e4131b25e DaggerConnect
 6931b4cefad948af639ad97984356ce04d4e61c4d2efdd9877eea455ef6514b1 backhaul_premium
 4a330bd6b3a5a1e2f2c397c13d113c4b989a941fe59e1a8c8ebd463e0b81c1ec runtime.tar.gz
-131391c7f060a95d9deab1b6d9e3027f4bed3f6c45f973b6c28e7762157e4c33 paqet-plus-SHA256SUMS
+f3cf77fb92088a1a74278b1da0d48a07fe6a045bcfdfca3390c9d15708087bc1 paqet-plus-SHA256SUMS
 87b8ae0b27222d950fd2b9f38abf62d53b7d2d539a3d58fbc856e9ca8e5308e0 rakhsh/rakhsh-x86_64-unknown-linux-musl
 HASHES
 }
@@ -164,7 +165,6 @@ install_paqet_core() {
   local arch source target=/opt/paqet-plus/paqet-plus staging
   case "$(uname -m)" in
     x86_64|amd64) arch=amd64 ;;
-    aarch64|arm64) arch=arm64 ;;
     *) warn "No bundled paqet-plus core for this architecture."; return 0 ;;
   esac
   source="paqet-plus-linux-$arch"
@@ -316,8 +316,6 @@ install_ctunnel_core() (
   local arch work_dir stage source target mode changed=false
   case "$(uname -m)" in
     x86_64|amd64) arch=amd64 ;;
-    aarch64|arm64) arch=arm64 ;;
-    armv7l|armv7|armv8l|armhf) arch=armv7 ;;
     *) err "C-Tunnel has no Linux binary for $(uname -m)." ;;
   esac
   work_dir="$(mktemp -d)"
@@ -449,7 +447,6 @@ overal_archive() {
   local asset digest
   case "$1" in
     amd64) digest=d0d2d71165c41c77787f1c9aafe0ae31d1b5fb677ad20071200067382976178d ;;
-    arm64) digest=dda815b56e6a49f12456a7127bf0177213a16bd6c8bbed680b3fcb206aba7b8c ;;
     *) return 1 ;;
   esac
   asset="$CORES_DIR/overal/frp_0.63.0_linux_$1.tar.gz"
@@ -477,7 +474,7 @@ install_overal_core() (
 
 install_direct_assets() {
   local arch file
-  arch=$(kerov_udp2raw_arch) || err "Direct-MultiTunnel supports Linux amd64 and arm64."
+  arch=$(kerov_udp2raw_arch) || err "Direct-MultiTunnel supports Linux amd64."
   install -d -m 0755 "$KEROV_DIR/direct-assets"
   for file in "psiphon-$arch.xz" "opera-$arch.xz" psiphon.config ASSETS-SHA256SUMS; do
     install_release_file 0644 "$CORES_DIR/direct/$file" "$KEROV_DIR/direct-assets/$file" ||
@@ -557,8 +554,6 @@ if [[ "$offline" == true && "$upgrade" == false ]]; then
       printf '%s  %s\n' 4cb34a6d0faf9292d1dc21b01fbeb1e1b176d2d4c728422934b7a1944d772c77 "$CORES_DIR/ICMPTunnel-linux-amd64" | sha256sum -c --status || err "Invalid optional ICMP asset."
     fi
     [[ -n "$icmp_core" || -s "$CORES_DIR/ICMPTunnel-linux-amd64" || -x /usr/local/bin/ICMPTunnel || -x /usr/local/lib/kerov/cores/ICMPTunnel ]] || warn "Optional ICMP binary not included."
-  else
-    warn "ARM64 bundle lacks native Rakhsh, Dagger, Backhaul and BrokenNode."
   fi
   (cd "$CORES_DIR" && sha256sum --check --status paqet-plus-SHA256SUMS) || err "Paqet release verification failed."
   if [[ -d "$SRC_DIR/offline-debs" ]] && ! command -v xz >/dev/null 2>&1 &&
@@ -642,7 +637,6 @@ command -v apt-get >/dev/null 2>&1 || err "apt-get not found. Ubuntu/Debian is r
 
 case "$(uname -m)" in
   x86_64|amd64) ARCH="amd64" ;;
-  aarch64|arm64) ARCH="arm64" ;;
   *) err "Unsupported architecture: $(uname -m)" ;;
 esac
 

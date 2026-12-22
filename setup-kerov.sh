@@ -130,6 +130,9 @@ PYVER
 )
 
 main() {
+  if [[ "$MODE" != bundle ]]; then
+    [[ "$(uname -m)" == x86_64 && "$(dpkg --print-architecture)" == amd64 ]] || { echo "Kerov requires Linux AMD64." >&2; exit 2; }
+  fi
   if [[ "$MODE" == update ]]; then
     if [[ "$(id -u)" != 0 || ! -f /opt/kerov/kerov.py ]]; then
       echo "Run the update as root on a server with Kerov installed." >&2

@@ -65,6 +65,21 @@ class Release400(unittest.TestCase):
                 self.assertEqual(out["bytes"] if inspect else out,2 if inspect else None)
             self.assertFalse((self.root/"etc").exists())
 
+
+    def test_inaccessible_legacy_backhaul(self):
+        default = "/usr/local/bin/backhaul_premium"
+        legacy = "/root/backhaul-core/backhaul_premium"
+        fallback = "/usr/local/bin/backhaul-premium"
+        def probe(path):
+            if str(path) == legacy:
+                raise PermissionError(13, "Permission denied", legacy)
+            return str(path) == fallback
+        with patch.dict(k.BINS, backhaul=default), patch.object(Path, "is_file", probe):
+            with patch.object(k.os, "access", return_value=True):
+                self.assertEqual(k.core_executable("backhaul"), fallback)
+            with patch.object(k.os, "access", return_value=False):
+                self.assertEqual(k.core_executable("backhaul"), default)
+
     def test_core_restore(self):
         source=Path(__file__).resolve().parents[1]/"cores/rakhsh/rakhsh-x86_64-unknown-linux-musl"
         target=self.root/"engine"

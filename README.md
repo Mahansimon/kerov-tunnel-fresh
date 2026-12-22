@@ -1,11 +1,11 @@
 # Kerov Tunnel v6.0.0
 
-Multi-core tunnel manager & smart benchmark CLI for Ubuntu 22.04+ (amd64 / arm64).
+Multi-core tunnel manager & smart benchmark CLI for Ubuntu 22.04+ (amd64 only).
 
 [Direct-MultiTunnel setup and offline installation](docs/Release-6.0.0-FA.md) · [Overal-Tun setup and pairing](docs/Release-5.0.3-FA.md)
 The original [4.0.0 release notes](docs/Release-4.0.0-FA.md) describe the earlier maintenance changes.
 
-Use the same Kerov release on both hosts. The base ZIP includes the existing cores and Overal-Tun FRP for Linux amd64 and arm64. Run
+Use the same Kerov release on both hosts. The base ZIP includes the existing cores and Overal-Tun FRP for Linux amd64. Run
 `sudo bash make-offline-bundle.sh` on a matching online Ubuntu host to collect dependencies.
 A prepared bundle is specific to the Ubuntu release and architecture. Verify its SHA256 on transfer.
 The CLI and web panel can exchange protected `kerov-sealed://` tunnel links. Use a separate
@@ -278,7 +278,7 @@ sudo bash kerov-install.sh --offline
 The offline option installs bundled OS dependencies if offline-debs is present and skips network downloads. It
 installs C-Tunnel and the bundled BrokenNode, DaggerConnect, Backhaul Premium,
 paqet-plus and udp2raw binaries for their supported architectures. paqet-plus v1.0.0-alpha.41 is bundled
-for Linux amd64 and arm64, with per-binary SHA-256 checks during installation and
+for Linux amd64, with per-binary SHA-256 checks during installation and
 its MIT license in `cores/`. The Linux amd64 BrokenNode build is included. On a fresh offline host, DaggerConnect also needs an installed libpcap
 runtime. A new offline ICMP installation needs the local binary
 passed with `--icmp-core`. Older engines that have not already been installed
@@ -288,8 +288,7 @@ may need the full Kerov installer and distribution packages.
 
 The ZIP includes a static Linux amd64 udp2raw build from the upstream 20261129.0
 source tag, its MIT license and a SHA-256 manifest. The installer and bundle
-builder reuse that file without downloading it. The arm64 online and bundle
-paths download and verify the corresponding upstream release. Install
+builder reuse that file without downloading it. Install
 WireGuard tools and kernel support on hosts that will use Kerov-UDP.
 
 ## ICMP Tunnel
@@ -327,7 +326,7 @@ Test traffic through the Iran SOCKS5 endpoint, port 1010 by default.
 ## C-Tunnel
 
 `cores/ctunnel/` contains the unmodified official C-Tunnel v2.1.0 CLI and engine
-binaries for Linux amd64, arm64 and armv7 in per-architecture XZ archives, plus the kernel helper, the systemd files,
+binaries for Linux amd64 in an XZ archive, plus the kernel helper, the systemd files,
 the upstream installer, and the corresponding source archive. Kerov verifies
 the official SHA-256 manifest and the assets it installs. On a server with
 systemd, install only the C-Tunnel core directly from the ZIP by running
@@ -337,7 +336,7 @@ directory. The installer extracts these binaries with xz-utils or Python 3's sta
 
 The native panel and watchdog files are included for standalone use. Kerov's
 installer leaves those standalone services inactive and uses its own management
-menu. ARMv7 support here is for C-Tunnel and does not extend to every Kerov core.
+menu.
 
 Based on C-Tunnel by CIAUB  
 https://github.com/CIAUB/C-Tunnel

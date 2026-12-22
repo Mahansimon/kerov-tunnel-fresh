@@ -2,7 +2,6 @@
 kerov_udp2raw_arch() {
   case "$(uname -m)" in
     x86_64|amd64) printf '%s\n' amd64 ;;
-    aarch64|arm64) printf '%s\n' arm64 ;;
     *) return 1 ;;
   esac
 }
@@ -14,7 +13,6 @@ kerov_udp2raw_matches_arch() {
   [[ "$header" == 7f454c460201 ]] || return 1
   case "$2" in
     amd64) [[ "$machine" == 3e00 ]] ;;
-    arm64) [[ "$machine" == b700 ]] ;;
     *) return 1 ;;
   esac
 }
@@ -40,7 +38,6 @@ kerov_udp2raw_download() (
   local arch="$1" destination="$2" digest tmp member
   case "$arch" in
     amd64) digest=78ae0506693d628083bcb0c34d1d6cf22ccc5c2dfb4a569c73aaefe6538378e8 ;;
-    arm64) digest=404398c46831e273a306759706da68bde6687fc878a6233a879871812f04e714 ;;
     *) return 1 ;;
   esac
 
