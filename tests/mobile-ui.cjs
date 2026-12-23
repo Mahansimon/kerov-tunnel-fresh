@@ -175,6 +175,8 @@ async function serve(route){
         }
         if(process.env.KEROV_SCREENSHOT_DIR){
           await p.evaluate(()=>{const row=state.snapshot.tunnels.find(r=>r.name===state.tunnel.name);state.previewSaved={...row};state.previewName=row.name;row.name="Prod-DC-Tunnel";state.tunnel.name=row.name;Object.assign(row,{name:row.name,engine:"rakhsh",transport:"tcp",status:"active",throughput:[428.6,97.4],peer:"10.8.0.2",endpoint:"203.0.113.10:51820",device:"tun0",uptime:44800,direction:"reverse"});const sample=state.snapshot.metrics.sample;state.tunnelSeries.set(row.name,Array.from({length:25},(_,i)=>({sample:sample-(24-i)*5,rx:260+80*Math.sin(i*.7)+i*4,tx:60+16*Math.sin(i*.8)+i})));state.tunnelPings.set(row.name,{latency:12,loss:0});state.tunnel.tab="config";state.tunnel.views.config={editable:false,text:"Fixture configuration (illustrative)"};renderTunnelModal();window.scrollTo(0,0);});
+          await p.waitForTimeout(300);
+          await p.evaluate(()=>{window.scrollTo(0,0);document.querySelector("#main").scrollTop=0;});
           await p.screenshot({path:path.join(process.env.KEROV_SCREENSHOT_DIR,"Kerov-Detail-"+width+"-"+lang+"-"+theme+".png"),fullPage:width>500});
           if(width<500)await p.screenshot({path:path.join(process.env.KEROV_SCREENSHOT_DIR,"Kerov-Detail-"+width+"-"+lang+"-"+theme+"-full.png"),fullPage:true});
           await p.evaluate(()=>{Object.assign(state.snapshot.tunnels.find(r=>r.name===state.tunnel.name),state.previewSaved);state.tunnel.name=state.previewName;delete state.previewName;delete state.previewSaved;state.tunnelSeries.clear();state.tunnel.tab="health";delete state.tunnel.views.config;renderTunnelModal();});
