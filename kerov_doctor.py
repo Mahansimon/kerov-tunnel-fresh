@@ -18,7 +18,6 @@ import stat
 import subprocess
 
 import psutil
-from rich.table import Table
 from rich.text import Text
 
 # Keep discovery and subprocess output bounded on crowded/low-memory VPSes.
@@ -524,8 +523,8 @@ def set_budget(name, *, cpu=None, memory_mib=None, confirmed=False):
 
 def _table(title, headings):
     import kerov
-    table = Table(title=title, title_style=f"bold {kerov.ACCENT}", header_style=kerov.ACCENT,
-                  border_style=kerov.DIVIDER, expand=True)
+    table = kerov._cli_table(title=title, title_style=f"bold {kerov.ACCENT}", header_style=kerov.ACCENT,
+                            border_style=kerov.DIVIDER)
     for heading in headings:
         table.add_column(heading, overflow="fold")
     return table

@@ -100,19 +100,19 @@ def test_speed_test_link_error_returns_to_cli():
 def test_control_center_navigation_width_and_selection(width,height):
     console=Console(file=io.StringIO(),width=width,height=height,color_system=None,force_terminal=True)
     with patch.object(k,"console",console),patch.dict("os.environ",{"TERM":"xterm-256color","KEROV_ASCII":"0"}):
-        k._render_main_menu(selected="08")
+        k._render_main_menu(selected="08",full=True)
     out=console.file.getvalue()
     assert all(cell_len(line)<=width for line in out.splitlines())
     assert "08" in out and "Uninstall" in out
     if height>=23:
-        for name in ("M A I N  M E N U","Create tunnel","Load balancing","Doctor / tools","Speed test"):
+        for name in ("CONTROL CENTER","Create tunnel","Load balancing","Doctor / tools","Speed test"):
             assert name in out
 
 
-def test_selected_navigation_uses_truecolor_orange():
+def test_selected_navigation_uses_approved_blue_full_width():
     console=Console(file=io.StringIO(),width=80,color_system="truecolor",force_terminal=True)
     line=ui.navigation_line(console,"01","Create Tunnel","",selected=True,accent="#46f1d8",cream="white",muted="cyan",warn="#ffae46",width=76)
-    assert line.cell_len<76 and line.style=="bold #ffae46"
+    assert line.cell_len==76 and line.style=="bold #46f1d8 on #10212d"
     assert "[C]" not in line.plain
     assert "[C]" in ui.navigation_line(console,"01","Create Tunnel","",selected=True,accent="#46f1d8",cream="white",muted="cyan",warn="#ffae46",width=76,show_hotkey=True).plain
 
@@ -181,24 +181,23 @@ def test_vertical_chart_uses_only_samples(width,height,ascii_mode):
     if ascii_mode: assert out.isascii()
     else: assert any(0x2800<ord(c)<=0x28ff for c in out)
 
-@pytest.mark.parametrize("width,height",[(32,16),(40,34),(80,40),(124,50)])
+@pytest.mark.parametrize("width,height",[(32,16),(40,20),(40,34),(48,39),(56,24),(80,40),(124,50)])
 @pytest.mark.parametrize("ascii_mode",[False,True])
 def test_main_full_vertical_screen(width,height,ascii_mode):
-    from rich.text import Text
     console=Console(file=io.StringIO(),width=width,height=height,color_system=None,force_terminal=True)
-    colors=dict(accent="cyan",divider="cyan",cream="white",muted="white",ok="green",bad="red",warn="yellow",down="cyan",up="magenta")
-    with patch.object(k,"console",console),patch.dict("os.environ",{"TERM":"xterm-256color","KEROV_ASCII":"1" if ascii_mode else "0"}):
-        console.print(ui.dashboard_header(console,k.KEROV_VERSION,Text("4/4 active"),uptime="4d",cpu=4,memory=28,disk=21,tunnels=4,rx=12.4,tx=2.3,metadata=Text(""),**colors))
-        k._render_main_menu(selected="08")
-        with patch.object(k,"_main_system_line",ui.system_line(console,cpu=4,memory=28,disk=21,uptime="4d",free_gb=2.1,cream="white",muted="white",accent="cyan")):
-            k.render_footer_bar()
-    lines=console.file.getvalue().splitlines()
-    assert len(lines)<=height
+    fixture=dict(active=3,tunnels=4,cpu=24,memory=41,cores=8,used_gb=1.6,rx=245.8,tx=81.2,uptime="2d 3h 4m")
+    with patch.object(k,"console",console),patch.object(k,"_main_snapshot",fixture),patch.dict("os.environ",{"TERM":"xterm-256color","KEROV_ASCII":"1" if ascii_mode else "0"}):
+        k._render_main_menu(selected="08",full=True)
+    lines=console.file.getvalue().splitlines();out="\n".join(lines)
+    assert len(lines)<height # one row reserved for actual prompt
     assert all(cell_len(line)<=width for line in lines)
-    assert "08  Uninstall" in "\n".join(lines)
+    assert "08  Uninstall" in out and "CONTROL CENTER" in out
+    if height>=39:
+        for item in ("TUNNELS","SERVER","ROUTING","HOST","CPU","RAM","245.8","81.2"):assert item in out
     if ascii_mode: assert all(line.isascii() for line in lines)
-    elif width>=40 and height>=34:
-        assert any(0x2800<ord(c)<=0x28ff for line in lines for c in line)
+    else:assert "▌ 08" in out
+
+
 
 def test_reference_status_and_benchmark_ticks():
     from rich.text import Text
@@ -221,26 +220,42 @@ def test_reference_truecolor_surface_emits_ansi_background_and_accent():
     output=io.StringIO()
     console=Console(file=output,width=56,height=45,color_system="truecolor",force_terminal=True,no_color=False)
     with patch.dict("os.environ",{"TERM":"xterm-256color","KEROV_ASCII":"0"}):
-        console.print(ui.surface(Text("KEROV",style="#55d6ef")))
+        console.print(ui.surface(Text("KEROV",style="#65cafa")))
     ansi=output.getvalue()
-    assert "\x1b[38;2;85;214;239" in ansi
-    assert "48;2;8;9;10" in ansi
+    assert "\x1b[38;2;101;202;250" in ansi
+    assert "48;2;8;12;17" in ansi
     assert "KEROV" in ansi
 
 def test_reference_roomy_menu_actual_geometry():
-    console=Console(file=io.StringIO(),width=56,height=45,color_system=None,force_terminal=True)
-    colors=dict(accent="cyan",divider="cyan",cream="white",muted="white",ok="green",bad="red",warn="yellow",down="cyan",up="magenta")
-    from rich.text import Text
-    with patch.object(k,"console",console),patch.dict("os.environ",{"TERM":"xterm-256color","KEROV_ASCII":"0"}):
-        console.print(ui.brand_banner(console,k.KEROV_VERSION,Text("● online  |  4 tunnels"),accent="cyan",cream="white",muted="white"))
-        k._render_main_menu(selected="03")
-        with patch.object(k,"_main_system_line",ui.system_line(console,cpu=4,memory=28,disk=21,uptime="4d",free_gb=2.1,cream="white",muted="white",accent="cyan",health="healthy")):
-            k.render_footer_bar()
-    lines=console.file.getvalue().splitlines()
-    assert len(lines)<=44
-    assert "03  Smart benchmark" in "\n".join(lines)
-    assert "12  Speed test" in "\n".join(lines)
-    assert all(cell_len(line)<=56 for line in lines)
+    console=Console(file=io.StringIO(),width=48,height=39,color_system="truecolor",force_terminal=True,no_color=False)
+    fixture=dict(active=3,tunnels=4,cpu=24,memory=41,cores=8,used_gb=1.6,rx=245.8,tx=81.2,uptime="2d 3h 4m")
+    with patch.object(k,"console",console),patch.object(k,"_main_snapshot",fixture),patch.dict("os.environ",{"TERM":"xterm-256color","KEROV_ASCII":"0"}):
+        k._render_main_menu(selected="03",full=True)
+    ansi=console.file.getvalue()
+    import re
+    lines=re.sub(r"\x1b\[[0-9;]*m","",ansi).splitlines();out="\n".join(lines)
+    assert len(lines)<39 and all(cell_len(line)<=48 for line in lines)
+    assert "03  Smart benchmark" in out and "12  Speed test" in out
+    assert "48;2;16;33;45" in ansi # exactly the selected prototype's blue focus surface
+    assert "245.8 Mb/s" in out and "81.2 Mb/s" in out and "8 cores" in out
+    assert out.index("TUNNELS")<out.index("SERVER")<out.index("ROUTING")<out.index("HOST")
+
+
+def test_main_header_unknown_measurements_are_not_fake_zeroes():
+    console=Console(file=io.StringIO(),width=48,height=39,color_system=None,force_terminal=True)
+    with patch.object(k,"console",console),patch.object(k,"_main_snapshot",{}):k._render_main_menu(full=True)
+    out=console.file.getvalue();assert "-- Mb/s" in out and "-- tunnels" in out
+    assert "0.0 Mb/s" not in out
+
+
+def test_header_network_sampling_missing_first_and_real_delta():
+    from types import SimpleNamespace
+    first=SimpleNamespace(bytes_recv=1000,bytes_sent=2000);second=SimpleNamespace(bytes_recv=1001000,bytes_sent=502000)
+    with patch.object(k,"_header_network",None),patch.object(k.psutil,"net_io_counters",return_value={"eth0":first}),patch.object(k,"link_rates",side_effect=[[first],[second],[]]),patch.object(k.time,"monotonic",side_effect=[10,11]):
+        assert k._sample_net_mbps()==(None,None)
+        assert k._sample_net_mbps()==[8.0,4.0]
+        assert k._sample_net_mbps()==(None,None)
+
 
 @pytest.mark.parametrize("width", [32,40,56,80])
 @pytest.mark.parametrize("include_detail", [False,True])
@@ -251,3 +266,21 @@ def test_benchmark_comparison_always_shows_measured_upload(width,include_detail)
     rendered=out.getvalue()
     assert "584.6 Mb/s" in rendered and "UL --" in rendered and "0.0 Mb/s" in rendered
     assert all(cell_len(l)<=width for l in rendered.splitlines())
+
+@pytest.mark.parametrize("width,height",[(32,16),(40,24),(48,39),(56,30),(80,40)])
+def test_control_center_monitor_fits_and_keeps_real_directions(width,height):
+    out=io.StringIO();console=Console(file=out,width=width,height=height,color_system=None,force_terminal=True)
+    palette=dict(accent="cyan",cream="white",muted="white",ok="green",bad="red",warn="yellow",down="cyan",up="magenta")
+    rows=[dict(name="route-"+str(i),status="active",engine="backhaul",transport="tcp",endpoint="192.0.2.1:443") for i in range(10)]
+    console.print(ui.monitor_view(console,version="v6.5.0",window=60,cpu=24,memory=41,connections=12,rx=245.8,tx=81.2,rx_hist=[1,4,0,9],tx_hist=[2,8,3,7],cpu_hist=[24],mem_hist=[41],times=[1,2,3,4],tunnels=rows,tunnel_samples={},**palette))
+    text=out.getvalue();assert "245.80" in text and "81.20" in text and "Q Back" in text
+    assert len(text.splitlines())<=height and all(cell_len(l)<=width for l in text.splitlines())
+
+
+def test_vertical_record_list_preserves_all_fields_without_table_borders():
+    out=io.StringIO();console=Console(file=out,width=32,color_system=None,force_terminal=True)
+    records=ui.table(console,"Port","Protocol","Received (bytes)","Sent (bytes)","Unique TCP IPs")
+    records.add_row("443","TCP","12345","67890","15")
+    console.print(records);text=out.getvalue()
+    assert records.row_count==1 and all(v in text for v in ("443","TCP","12345","67890","15"))
+    assert "┏" not in text and "┃" not in text
