@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Kerov Tunnel v6.3.0 — Multi-Core Tunnel Manager & Smart Benchmark CLI
+Kerov Tunnel v6.4.0 — Multi-Core Tunnel Manager & Smart Benchmark CLI
 Engines:
   [Reverse] BrokenNode (12 transports incl. ip-spoofing)
             DaggerConnect v4.3.1 (13 transports)
@@ -491,7 +491,7 @@ UI_MAX_W = 124
 def _compact():
     return console.width < 68 or os.environ.get("KEROV_COMPACT") == "1"
 
-KEROV_VERSION = "v6.3.0"
+KEROV_VERSION = "v6.4.0"
 CLI_PALETTES = ui.palettes(console)
 ACCENT, DIVIDER, CREAM, MUTED = CLI_PALETTES["teal"]
 OK_C, BAD_C, WARN_C, DOWN_C, UP_C = ui.semantic_colors(console)
@@ -612,13 +612,15 @@ def render_footer_bar(hints: str = None):
     if hints:
         console.print(Text(hints, style=MUTED))
         return
-    arrows=ui.glyph(console,"↑↓","UP/DOWN")
-    line=Text.assemble((arrows+" Navigate  ",CREAM),("Enter",f"bold {WARN_C}"),(" Open  ",CREAM),
-                       ("Q",f"bold {WARN_C}"),(" Exit  ",CREAM),("1-12 / Search ? Help H Theme A Picker",MUTED))
-    console.print(line)
+    if _main_system_line is not None:
+        console.print(ui.surface(_main_system_line() if callable(_main_system_line) else _main_system_line))
+    console.print(ui.surface(Text(ui.glyph(console,"─","-") * min(console.width,68),style=ACCENT)))
+    arrows=ui.glyph(console,"↑↓","^v")
+    console.print(ui.surface(Text.assemble((f"[{arrows}] ",ACCENT),("Select  ",CREAM),("[Enter] ",ACCENT),("Run  ",CREAM),("[q] ",ACCENT),("Quit",CREAM))))
 
 
 _main_header_cache = None
+_main_system_line = None
 
 
 def _uptime_label():
@@ -631,38 +633,36 @@ def _uptime_label():
 
 
 def render_header(*, main_menu=False):
-    global _main_header_cache
+    global _main_header_cache, _main_system_line
     w = _ui_width()
     console.clear()
     tunnels=list_tunnels()
     active=sum(t["status"]=="active" for t in tunnels)
     stopped=sum(t["status"] in ("inactive","failed","dead","stopped") for t in tunnels)
     other=len(tunnels)-active-stopped
-    status=Text.assemble((ui.glyph(console,"●","*")+f" {active} ACTIVE",f"bold {OK_C}"),
-                         (f"  {ui.glyph(console,'·','-')}  {stopped} STOPPED",CREAM))
-    if other:status.append(f"  {ui.glyph(console,'·','-')}  {other} OTHER",style=MUTED)
-    cpu=psutil.cpu_percent();memory=psutil.virtual_memory()
-    try:disk=psutil.disk_usage("/").percent
-    except (OSError,psutil.Error):disk=None
-    rx,tx=_sample_net_mbps()
-    bbr=run_cmd(["sysctl","-n","net.ipv4.tcp_congestion_control"]).stdout.strip()
-    wd_active=run_cmd(["systemctl","is-active","kerov-watchdog"]).stdout.strip()=="active"
-    installed_cores=sum(1 for k in ("brokennode","dagger","backhaul","paqet","udp2raw","ipsec")
-                        if os.access(core_executable(k),os.X_OK) and (k!="udp2raw" or os.access(BINS["wg"],os.X_OK)))
-    installed_cores+=int(os.access(BINS["icmp"],os.X_OK))+int(_ctunnel_ready())+int(shutil.which("tailscale") is not None)
-    installed_cores+=int(os.access(BINS["rakhsh"],os.X_OK))
-    from kerov_overal import problem as overal_problem
-    installed_cores+=int(not overal_problem())
-    metadata=Text(f"{installed_cores}/11 cores  {ui.glyph(console,'·','-')}  ",style=MUTED)
-    metadata.append("Watchdog "+("ON" if wd_active else "OFF"),style=OK_C if wd_active else MUTED)
-    metadata.append(f"  {ui.glyph(console,'·','-')}  BBR "+("ON" if bbr=="bbr" else "OFF"),style=OK_C if bbr=="bbr" else MUTED)
-    metadata.append(f"  {ui.glyph(console,'·','-')}  {get_public_ip()}  {ui.glyph(console,'·','-')}  "+get_os_name().replace(" LTS",""),style=MUTED)
-    view=ui.dashboard_header(console,KEROV_VERSION,status,uptime=_uptime_label(),cpu=cpu,memory=memory.percent,disk=disk,
-                             tunnels=len(tunnels),rx=rx,tx=tx,metadata=metadata,accent=ACCENT,divider=DIVIDER,
-                             cream=CREAM,muted=MUTED,ok=OK_C,bad=BAD_C,warn=WARN_C,down=DOWN_C,up=UP_C,
-                             compact=not main_menu or w<52 or _compact())
-    if main_menu:_main_header_cache=view
-    console.print(view)
+    status=Text()
+    healthy_tunnels=bool(tunnels) and active==len(tunnels)
+    dot=ui.glyph(console,"●","*")
+    if healthy_tunnels:
+        status.append(dot+" online",style=OK_C)
+    else:
+        status.append(f"{active}/{len(tunnels)} active",style=OK_C if active else MUTED)
+    status.append(f"  |  {len(tunnels)} tunnels",style=CREAM)
+    if main_menu:
+        cpu=psutil.cpu_percent();memory=psutil.virtual_memory()
+        try:disk=psutil.disk_usage("/").percent
+        except (OSError,psutil.Error):disk=None
+        uptime=_uptime_label()
+        _main_header_cache=lambda:ui.brand_banner(console,KEROV_VERSION,status,accent=ACCENT,cream=CREAM,
+                                                   muted=MUTED,compact=os.environ.get("KEROV_COMPACT")=="1",ok=OK_C,rack_color=OK_C if healthy_tunnels else MUTED)
+        view=_main_header_cache()
+        _main_system_line=lambda:ui.system_line(console,cpu=cpu,memory=memory.percent,disk=disk,uptime=uptime,
+                                         free_gb=memory.available/1e9,cream=CREAM,muted=MUTED,accent=ACCENT,
+                                         health="healthy" if not (stopped or other) and cpu<85 and memory.percent<90 and disk is not None and disk<90 else "attention" if (stopped or other or cpu>=85 or memory.percent>=90 or disk is not None and disk>=90) else "unknown",
+                                         ok=OK_C,warn=WARN_C)
+    else:
+        view=Text.assemble((ui.glyph(console,"●","*")+" ",OK_C),(f"KEROV Linux {KEROV_VERSION}  |  ",CREAM),status)
+    console.print(ui.surface(view))
     return tunnels
 
 
@@ -1399,13 +1399,7 @@ wg-quick down {wg_if} 2>/dev/null || true
 
 def _select_transport(label, options, default):
     numbered = {str(index): option for index, option in enumerate(options, 1)}
-    console.print(_cli_rule(_section_title(label.upper()), style=DIVIDER, align="left"))
-    table = _cli_table(box=box.SIMPLE_HEAD, border_style=DIVIDER, header_style=f"bold {CREAM}")
-    table.add_column("#", style=f"bold {ACCENT}", width=4, justify="right")
-    table.add_column("Option", style="bold white")
-    for number, option in numbered.items():
-        table.add_row(number, option)
-    console.print(table)
+    _print_cli_options(label.upper(),[(number,option,"") for number,option in numbered.items()])
     number = str(options.index(default) + 1)
     _option_help.clear()
     _option_help.update({n:(n,item,label) for n,item in numbered.items()})
@@ -2316,14 +2310,7 @@ BROKENNODE_TRANSPORTS = [
 
 def wizard_brokennode(name: str, iran_ip: str, *, transport=None) -> dict:
     transports = BROKENNODE_TRANSPORTS
-    console.print(_cli_rule(_section_title("BROKENNODE / TRANSPORT"), style=DIVIDER, align="left"))
-    tbl = _cli_table(box=box.SIMPLE_HEAD, border_style=DIVIDER, header_style=f"bold {CREAM}")
-    tbl.add_column("#", style=f"bold {ACCENT}", width=4)
-    tbl.add_column("Transport", style="bold white", width=12)
-    tbl.add_column("Features", style="dim")
-    for idx, (t, desc) in enumerate(transports, 1):
-        tbl.add_row(str(idx), t, desc)
-    console.print(tbl)
+    _print_cli_options("BROKENNODE / TRANSPORT",[(str(idx),t,desc) for idx,(t,desc) in enumerate(transports,1)])
 
     if transport is None:
         t_idx = IntPrompt.ask("Select Transport [1-12]", default=4)
@@ -2401,14 +2388,7 @@ DAGGER_TRANSPORTS = [
 
 def wizard_dagger(name: str, iran_ip: str, *, transport=None) -> dict:
     transports = DAGGER_TRANSPORTS
-    console.print(_cli_rule(_section_title("DAGGERCONNECT / TRANSPORT"), style=DIVIDER, align="left"))
-    tbl = _cli_table(box=box.SIMPLE_HEAD, border_style=DIVIDER, header_style=f"bold {CREAM}")
-    tbl.add_column("#", style=f"bold {ACCENT}", width=4)
-    tbl.add_column("Transport", style="bold white", width=16)
-    tbl.add_column("Features", style="dim")
-    for idx, (t, desc) in enumerate(transports, 1):
-        tbl.add_row(str(idx), t, desc)
-    console.print(tbl)
+    _print_cli_options("DAGGERCONNECT / TRANSPORT",[(str(idx),t,desc) for idx,(t,desc) in enumerate(transports,1)])
 
     if transport is None:
         t_idx = IntPrompt.ask("Select Transport [1-13]", default=6)
@@ -2482,14 +2462,7 @@ BACKHAUL_TRANSPORTS = [
 
 def wizard_backhaul(name: str, iran_ip: str, *, transport=None) -> dict:
     transports = BACKHAUL_TRANSPORTS
-    console.print(_cli_rule(_section_title("BACKHAUL PREMIUM / TRANSPORT"), style=DIVIDER, align="left"))
-    tbl = _cli_table(box=box.SIMPLE_HEAD, border_style=DIVIDER, header_style=f"bold {CREAM}")
-    tbl.add_column("#", style=f"bold {ACCENT}", width=4)
-    tbl.add_column("Transport", style="bold white", width=12)
-    tbl.add_column("Features", style="dim")
-    for idx, (t, desc) in enumerate(transports, 1):
-        tbl.add_row(str(idx), t, desc)
-    console.print(tbl)
+    _print_cli_options("BACKHAUL PREMIUM / TRANSPORT",[(str(idx),t,desc) for idx,(t,desc) in enumerate(transports,1)])
 
     if transport is None:
         t_idx = IntPrompt.ask("Select Transport [1-10]", default=2)
@@ -2677,28 +2650,13 @@ def manage_tunnels_menu(query=""):
             console.print(Text(f"Filter: {query}", style=MUTED))
             tunnels = [t for t in tunnels if any(query in str(t.get(field, "")).casefold()
                        for field in ("name", "engine", "transport", "status", "direction", "role"))]
-        size=max(4,min(25,(console.height-12)//(3 if _compact() or console.width<88 else 1)))
+        size=max(2,min(25,(console.height-10)//5))
         page=min(page,max(0,(len(tunnels)-1)//size))
         start=page*size
         visible=tunnels[start:start+size]
-        tbl = _cli_table(title=_section_title("MANAGED TUNNELS"), box=box.SIMPLE_HEAD, border_style=DIVIDER, header_style=f"bold {CREAM}", expand=True)
-        tbl.add_column("#", style="bold cyan", width=4)
-        tbl.add_column("Name", style="bold white")
-        tbl.add_column("Engine", style="magenta")
-        tbl.add_column("Direction / Role", style="yellow")
-        tbl.add_column("Transport", style="cyan")
-        tbl.add_column("Status", style="bold")
-        for idx, t in enumerate(visible, start+1):
-            label = _instance_status(t["engine"], t["status"])
-            st_str = f"[bold green]● {label}[/]" if t["status"] == "active" else f"[bold red]○ {label}[/]"
-            engine = "Retired Private IP" if t["engine"] == RETIRED_PRIVATE_IP_ENGINE else t["engine"]
-            tbl.add_row(str(idx), Text(t["name"]), Text(engine), Text(f"{t['direction']} ({t['role']})"),
-                        Text(t["transport"]), st_str)
-        if console.width < 88 or _compact():
-            for number,tunnel in enumerate(visible,start+1):
-                _small_tunnel(tunnel,number,True)
-        else:
-            console.print(tbl)
+        console.print(ui.heading(console,Text("MANAGED TUNNELS",style=f"bold {CREAM}"),accent=ACCENT))
+        for number,tunnel in enumerate(visible,start+1):
+            _small_tunnel(tunnel,number,True)
         if not tunnels:
             console.print(Text("No matching tunnels. Clear the filter or enter a different one.", style=WARN_C))
         if len(tunnels)>size:
@@ -3579,37 +3537,17 @@ def _show_bench_history():
         console.print(Text("No readable results yet.", style=WARN_C))
         pause()
         return
-    if console.width < 94 or _compact():
-        for record in hist:
-            m = record.get("winner") or record["measurement"]
-            console.print(Text(f"{record.get('ts','—')} · {record.get('mode','—')}",style=ACCENT))
-            console.print(Text(f"{record.get('foreign_ip','—')} · {m.get('engine','—')} / {m.get('transport','—')}"))
-            if m.get("mbps") or m.get("ul_mbps"):
-                console.print(_rate_pair(m.get("mbps"), m.get("ul_mbps"), "Mbps"))
-            console.print(Text(f"RTT {m.get('rtt',0):.1f} ms · Loss {m.get('loss',0):.1f}%",style=MUTED))
-        pause()
-        return
-    tbl = _cli_table(title=_section_title("BENCHMARK HISTORY · LAST 100"), box=box.SIMPLE_HEAD, border_style=DIVIDER, header_style=f"bold {CREAM}", expand=True)
-    tbl.add_column("Date & Time", style="dim")
-    tbl.add_column("Peer IP", style="white")
-    tbl.add_column("Mode", style="yellow")
-    tbl.add_column("Engine / Transport", style="bold green")
-    tbl.add_column("DL / UL", style="cyan")
-    tbl.add_column("RTT", style="white")
-    for h in hist:
-        w = h.get("winner") or h.get("measurement", {})
-        method = Text(f"{w.get('engine', '-')} / {w.get('transport', '-')}")
-        if w.get("engine") == "kerov-udp" and w.get("display_status", "ESTIMATE") == "ESTIMATE":
-            method.append(" · estimate", style=WARN_C)
-        tbl.add_row(
-            h.get("ts", "-"),
-            h.get("foreign_ip", "-"),
-            h.get("mode", "full"),
-            method,
-            _rate_pair(w.get("mbps"), w.get("ul_mbps"), "Mbps"),
-            f"{w.get('rtt',0):.1f} ms",
-        )
-    console.print(tbl)
+    console.print(ui.heading(console,Text("BENCHMARK HISTORY · LAST 100",style=f"bold {CREAM}"),accent=ACCENT))
+    for record in hist:
+        m=record.get("winner") or record.get("measurement",{})
+        console.print(Text(f"{record.get('ts','—')} · {record.get('mode','—')}",style=ACCENT))
+        line=Text(f"{record.get('foreign_ip','—')} · {m.get('engine','—')} / {m.get('transport','—')}",style=CREAM)
+        if m.get("engine")=="kerov-udp" and m.get("display_status","ESTIMATE")=="ESTIMATE":
+            line.append(" · estimate",style=WARN_C)
+        console.print(line)
+        if m.get("mbps") is not None or m.get("ul_mbps") is not None:
+            console.print(_rate_pair(m.get("mbps"),m.get("ul_mbps"),"Mbps"))
+        console.print(Text(f"RTT {ui.fmt(m.get('rtt'))} ms · Loss {ui.fmt(m.get('loss'))}%",style=MUTED))
     pause()
 
 
@@ -4691,7 +4629,9 @@ class BenchmarkBoard:
         self.current = 0
         self.completed = 0
         self.recent_indices = []
-        self.live = Live(console=console, auto_refresh=False, transient=True, redirect_stdout=False, redirect_stderr=False)
+        self._view_lock=threading.RLock()
+        self.live = Live(console=console, auto_refresh=console.is_terminal, refresh_per_second=2,
+                         get_renderable=self.render, transient=True, redirect_stdout=False, redirect_stderr=False)
 
     def __enter__(self):
         self.live.update(self.render())
@@ -4706,18 +4646,19 @@ class BenchmarkBoard:
         self.live.update(self.render(), refresh=True)
 
     def record(self, index, status, **data):
-        self.current = index
-        # A re-run must never present the previous round's measurements as its current values.
-        if status == "SETUP" and data.get("round"):
-            self.rows[index].clear()
-        elif self.rows[index].get("status") != status:
-            for field in ("livePhase", "liveRate", "liveProgress", "warming"):
-                self.rows[index].pop(field, None)
-        self.rows[index].update(status=status, **data)
-        self.completed = sum(row["status"] in BENCH_TERMINAL_STATES for row in self.rows)
-        if status in BENCH_TERMINAL_STATES:
-            if index in self.recent_indices:self.recent_indices.remove(index)
-            self.recent_indices.append(index)
+        with self._view_lock:
+            self.current = index
+            # A re-run must never present the previous round's measurements as its current values.
+            if status == "SETUP" and data.get("round"):
+                self.rows[index].clear()
+            elif self.rows[index].get("status") != status:
+                for field in ("livePhase", "liveRate", "liveProgress", "warming"):
+                    self.rows[index].pop(field, None)
+            self.rows[index].update(status=status, **data)
+            self.completed = sum(row["status"] in BENCH_TERMINAL_STATES for row in self.rows)
+            if status in BENCH_TERMINAL_STATES:
+                if index in self.recent_indices:self.recent_indices.remove(index)
+                self.recent_indices.append(index)
 
     def probe(self, index, phase, echoes, down=None):
         current_round = self.rows[index].get("round",1)
@@ -4738,93 +4679,40 @@ class BenchmarkBoard:
         """Collect existing probe samples without rendering in a timed transfer."""
         if phase not in ("DOWNLOAD","UPLOAD") or not isinstance(mbps,(int,float)) or not math.isfinite(mbps) or mbps<0:return
         key="downloadSamples" if phase=="DOWNLOAD" else "uploadSamples"
-        series=self.rows[self.current].setdefault(key,[]);series.append(mbps)
-        del series[:-120]
+        with self._view_lock:
+            row=self.rows[self.current]
+            series=row.setdefault(key,[]);series.append(mbps)
+            times=row.setdefault(key+"Times",[]);times.append(time.monotonic())
+            del series[:-120];del times[:-120]
+            # Updating plain in-memory display fields is cheap; the Live
+            # renderer refreshes independently, not within the measured transfer.
+            row.update(livePhase=phase,liveRate=mbps,liveProgress=max(0.0,min(1.0,progress)),warming=warming)
 
     def render(self):
-        return ui.benchmark_board(console, self.title, self.cases, self.rows, self.current,
-                                  self.completed, BENCH_TERMINAL_STATES, version=KEROV_VERSION,
+        with self._view_lock:
+            rows=[{key:(value.copy() if isinstance(value,list) else value) for key,value in row.items()} for row in self.rows]
+            current,completed,recent=self.current,self.completed,self.recent_indices.copy()
+        return ui.surface(ui.benchmark_board(console, self.title, self.cases, rows, current,
+                                  completed, BENCH_TERMINAL_STATES, version=KEROV_VERSION,
                                   accent=ACCENT, divider=DIVIDER, cream=CREAM, muted=MUTED,
                                   ok=OK_C, bad=BAD_C, warn=WARN_C, down=DOWN_C, up=UP_C,
-                                  compact=_compact(), recent_indices=self.recent_indices)
+                                  compact=_compact(), recent_indices=recent))
 
 
 def _render_bench_results(results, title="BENCHMARK RESULTS"):
     successful=sum(row.get("display_status")=="OK" for row in results)
-    if results:
-        summary = Text(f"{successful}/{len(results)} OK  ", style=f"bold {OK_C}")
-        summary.append_text(ui.progress(console, successful, len(results), accent=OK_C, muted=MUTED, width=12))
-        console.print(_cli_panel(summary, border_style=ACCENT, title=title))
-    if _compact():
-        console.print(_cli_rule(_section_title(title),style=DIVIDER))
-        peak=max([1]+[r.get("mbps") or 0 for r in results])
-        for i,row in enumerate(results,1):
-            if row.get("mbps"):
-                console.print(ui.progress(console, row["mbps"], peak, accent=DOWN_C, muted=MUTED, width=14))
-            console.print(Text(f"{i:02}  {row['engine']} / {row['transport']}",style=f"bold {CREAM}"))
-            status = row["display_status"]
-            line = Text(f"{row['direction']} · ", style=MUTED)
-            line.append_text(_bench_status(status))
-            console.print(line)
-            if row.get("mbps") or row.get("ul_mbps"):
-                console.print(_rate_pair(row["mbps"], row.get("ul_mbps"), "Mbps"))
-            if row.get("rtt") is not None and row.get("loss",100)<100:
-                console.print(Text(f"RTT {row['rtt']:.1f} ms · Loss {row['loss']:.1f}%"))
-                if row.get("p95") is not None:
-                    console.print(Text(f"P95 {row['p95']:.1f} ms · {row.get('replies',0)}/{row.get('attempts',0)} replies",style=MUTED))
-            if row.get("reason"):
-                console.print(Text(str(row["reason"]),style=MUTED))
-        return
-    wide = console.width >= 104
-    max_speed = max((row["mbps"] for row in results), default=1) or 1
-    table = _cli_table(title=_section_title(title), box=box.SIMPLE_HEAD, expand=True, border_style=DIVIDER,
-                  header_style=f"bold {CREAM}", padding=(0, 1))
-    table.add_column("#", justify="right", no_wrap=True, style=MUTED)
-    table.add_column("Engine / Transport", min_width=18 if wide else 12, ratio=2, overflow="fold")
-    if wide:
-        table.add_column("Mode", style=MUTED)
-        table.add_column("Status")
-        table.add_column("↓ / ↑ Mbps", justify="right")
-        table.add_column("Speed")
-        table.add_column("RTT / Jitter", justify="right")
-        table.add_column("Echo loss", justify="right")
-        table.add_column("Grade", justify="right")
-    else:
-        table.add_column("Measurement", ratio=3)
-    for index, row in enumerate(results, 1):
-        name = Text(f"{row['engine']} / {row['transport']}", style=CREAM)
-        if row.get("p95") is not None:
-            name.append(f"\nP95 {row['p95']:.1f} ms · {row['replies']}/{row['attempts']} · ×{row.get('rounds',1)}", style=MUTED)
-        status = row["display_status"]
-        grade = "—" if status in ("SKIPPED", "START FAIL") else _grade_badge(row["mbps"], row["rtt"], row["loss"])
-        failed = row["loss"] == 100
-        down, up = row["mbps"], row.get("ul_mbps", 0)
-        udp_only = bool(row.get("udp") and not down and not up)
-        rate = "—" if failed or udp_only else " / ".join(_bench_rate(value) if value else "Failed" for value in (down, up))
-        if udp_only or status != "OK":
-            grade = "—"
-        elif row.get("p95") is not None:
-            grade = _grade_badge(min(down, up), row["p95"], row["loss"])
-        timing = "—" if failed else f"{row['rtt']:.1f} / {row['jitter']:.1f} ms"
-        bar = _speed_bar(row["mbps"], max_speed, 8)
-        loss = "—" if status in ("SKIPPED", "START FAIL", "NO ECHO") else f"{row['loss']:.0f}%"
-        if wide:
-            table.add_row(str(index), name, row["direction"].upper(), _bench_status(status),
-                          _rate_pair(down, up) if not failed and not udp_only and down and up else rate, bar, timing, loss, grade)
-        else:
-            name.append(f"\n{row['direction'].upper()}", style=MUTED)
-            measurement = _bench_status(status)
-            stats = f"↓/↑ {rate} Mbps · RTT/jitter {timing} · Echo loss {loss}" if not failed else f"Echo loss {loss}"
-            measurement.append(f"\n{stats}\n", style=CREAM)
-            measurement.append_text(Text.from_markup(f"{bar}  {grade}"))
-            table.add_row(str(index), name, measurement)
-    console.print(table)
-    reasons = {}
-    for result in results:
-        if reason := result.get("reason"):
-            reasons[reason] = reasons.get(reason, 0) + 1
-    for reason, count in reasons.items():
-        console.print(Text(f"{count} case(s) · {reason}", style=MUTED))
+    console.print(ui.heading(console,Text(title,style=f"bold {CREAM}"),accent=ACCENT))
+    console.print(Text(f"{successful}/{len(results)} OK",style=OK_C))
+    entries=[]
+    for i,row in enumerate(results,1):
+        name=f"{i:02}  {row['engine']} / {row['transport']}  {row['direction']}"
+        status=row["display_status"]
+        if status=="OK":
+            grade=_grade_badge(min(row["mbps"],row.get("ul_mbps",row["mbps"])) if row.get("p95") is not None else row["mbps"],row.get("p95") if row.get("p95") is not None else row["rtt"],row["loss"])
+            name+="  "+Text.from_markup(grade).plain
+        entries.append((name,row))
+    console.print(ui.comparison_rows(console,entries,accent=ACCENT,cream=CREAM,muted=MUTED,ok=OK_C,bad=BAD_C,
+                                     warn=WARN_C,down=DOWN_C,up=UP_C))
 
 
 def _managed_bench_eligible(tunnel):
@@ -5911,8 +5799,10 @@ class TunnelTraffic:
 def live_monitor_menu():
     _ui_width()
     window=24
+    page=0
     cpu_hist,mem_hist=deque(maxlen=120),deque(maxlen=120)
     rx_hist,tx_hist=deque(maxlen=120),deque(maxlen=120)
+    sample_times=deque(maxlen=120)
     prev = psutil.net_io_counters()
     prev_t = time.monotonic()
     tunnel_traffic = TunnelTraffic()
@@ -5932,67 +5822,18 @@ def live_monitor_menu():
         mem = psutil.virtual_memory()
         cpu_hist.append(cpu)
         mem_hist.append(mem.percent)
-        def series(history,width):
-            values=list(history)[-window:]
-            width=min(width,len(values))
-            return [max(values[i*len(values)//width:(i+1)*len(values)//width]) for i in range(width)]
-        def percent_graph(history):
-            width=max(5,min(26,console.width//2-8))
-            return "".join(SPARK_CHARS[max(0,min(7,round(v*7/100)))] for v in series(history,width))
-        graphs=f"CPU {percent_graph(cpu_hist)}  RAM {percent_graph(mem_hist)}"
+        sample_times.append(now_t)
         try:
             conns = str(len(psutil.net_connections(kind="inet")))
         except psutil.AccessDenied:
-            conns = "—"
+            conns = "--"
         tunnels = list_tunnels(traffic=True)
         tunnel_samples = tunnel_traffic.sample(tunnels, network_counters())
-
-        if _compact() or console.width<88:
-            panel=Text(f"CPU {cpu:.0f}% · RAM {mem.percent:.0f}% · {conns} conns\n",style=CREAM)
-            panel.append(graphs+"\n",style=ACCENT)
-            for arrow,val,hist in (("↓",rx,rx_hist),("↑",tx,tx_hist)):
-                panel.append(f"{arrow} {max(0,val):.2f} Mbps  ",style=DOWN_C if arrow == "↓" else UP_C)
-                panel.append("".join(SPARK_CHARS[min(7,round(7*x/max(.001,max(hist))))] for x in series(hist,max(3,console.width-23)))+"\n",style=MUTED)
-            for row in tunnels:
-                sample=tunnel_samples.get(row["name"])
-                rates=sample[2] if sample else None
-                panel.append(row["name"]+" · "+row["status"]+"\n",style=CREAM)
-                panel.append((f"↓ {rates[0]:.2f} ↑ {rates[1]:.2f} Mbps" if rates else "No rate sample")+"\n",style=MUTED)
-            return _cli_panel(panel,title=f"LIVE {window}s · +/- · Q")
-        net_panel = _cli_panel(
-            f"[bold cyan]↓ RX (Download):[/] [bold white]{rx:6.2f} Mbps[/]   {_sparkline(series(rx_hist,34), 'cyan', 34)}\n"
-            f"[bold magenta]↑ TX (Upload):  [/] [bold white]{tx:6.2f} Mbps[/]   {_sparkline(series(tx_hist,34), 'magenta', 34)}\n\n"
-            f"[bold cyan]CPU:[/] {_mini_bar(cpu, 14, 'cyan')} {cpu:4.1f}%   "
-            f"[bold cyan]RAM:[/] {_mini_bar(mem.percent, 14, 'magenta')} {mem.used/1e9:.1f}/{mem.total/1e9:.1f} GB   "
-            f"[bold cyan]Conns:[/] [white]{conns}[/]\n{graphs}",
-            title=f"[bold cyan]LIVE · {window}s · +/- Zoom · Q Exit[/]",
-            border_style="cyan", box=box.ROUNDED
-        )
-
-        tbl = _cli_table(title=_section_title("ACTIVE TUNNEL HEALTH"), box=box.SIMPLE_HEAD, border_style=DIVIDER, header_style=f"bold {CREAM}", expand=True)
-        tbl.add_column("Name", style="bold white")
-        tbl.add_column("Engine", style="magenta")
-        tbl.add_column("Transport", style="cyan")
-        tbl.add_column("Endpoint", style="dim")
-        tbl.add_column("↓ / ↑ Mbps", justify="right")
-        tbl.add_column("Counter", style="dim")
-        tbl.add_column("Health", style="bold")
-        for t in tunnels:
-            label = _instance_status(t["engine"], t["status"], "ONLINE")
-            badge = f"[bold green]● {label}[/]" if t["status"] == "active" else f"[bold red]○ {label}[/]"
-            sample = tunnel_samples.get(t["name"])
-            rates = sample[2] if sample else None
-            speed = _rate_pair(rates[0], rates[1]) if rates is not None else "—"
-            source = sample[0] if sample else ""
-            counter = "TCP" if source.startswith("tcp:") else "Service IP" if source.startswith("service:") else source or "—"
-            tbl.add_row(t["name"], t["engine"], t["transport"], t.get("endpoint", "-"), speed, counter, badge)
-        if not tunnels:
-            tbl.add_row("[dim]No tunnels[/]", "-", "-", "-", "-", "-", "[dim]-[/]")
-
-        grid = Table.grid(expand=True)
-        grid.add_row(net_panel)
-        grid.add_row(tbl)
-        return grid
+        return ui.monitor_view(console,version=KEROV_VERSION,window=window,cpu=cpu,memory=mem.percent,connections=conns,
+                               rx=max(0,rx),tx=max(0,tx),rx_hist=list(rx_hist)[-window:],tx_hist=list(tx_hist)[-window:],
+                               cpu_hist=list(cpu_hist)[-window:],mem_hist=list(mem_hist)[-window:],times=list(sample_times)[-window:],
+                               tunnels=tunnels,tunnel_samples=tunnel_samples,accent=ACCENT,cream=CREAM,muted=MUTED,
+                               ok=OK_C,bad=BAD_C,warn=WARN_C,down=DOWN_C,up=UP_C,page=page)
 
     console.clear()
     try:
@@ -6015,6 +5856,10 @@ def live_monitor_menu():
                             window=max(6,window//2)
                         if key==b"-":
                             window=min(120,window*2)
+                        if key in (b"n",b"N"):
+                            page+=1
+                        if key in (b"p",b"P"):
+                            page=max(0,page-1)
                     live.update(build_view())
         finally:
             if old:
@@ -6896,12 +6741,6 @@ def repair_core(name,source,confirm):
 def server_core_status():
     render_header()
     console.print(_cli_rule(_section_title("CORE STATUS"), style=DIVIDER, align="left"))
-    tbl = _cli_table(box=box.SIMPLE_HEAD, border_style=DIVIDER, header_style=f"bold {CREAM}", expand=True)
-    tbl.add_column("Core Engine", style="bold white")
-    tbl.add_column("Direction", style=MUTED)
-    tbl.add_column("Binary Path", style=MUTED, overflow="fold")
-    tbl.add_column("Status", style="bold")
-
     rows = [
         ("BrokenNode (12 Transports + Spoof)", "Reverse (Iran=Srv)", core_executable("brokennode")),
         ("DaggerConnect (13 Transports)", "Reverse (Iran=Srv)", BINS["dagger"]),
@@ -6926,9 +6765,10 @@ def server_core_status():
             status = "[yellow]CORE FILE REQUIRED[/]"
         if path == BINS["udp2raw"] and ok_bin and not os.access(BINS["wg"], os.X_OK):
             status = "[yellow]WIREGUARD TOOLS REQUIRED[/]"
-        tbl.add_row(label, d, path, status)
-    if not _compact():
-        console.print(tbl)
+        line=Text(label+"  ",style=f"bold {CREAM}")
+        line.append_text(Text.from_markup(status))
+        console.print(line)
+        console.print(Text("  "+d+"  "+str(path),style=MUTED))
     for name,item in core_inventory().items():
         identity="bundle match" if item["match"] else "unrecognized build" if item["sha256"] else "missing"
         console.print(Text(f"{name} {item['version']} · {identity} · {item['sha256'][:12]}",style=ACCENT if item["installed"] else WARN_C))
@@ -7571,25 +7411,25 @@ def update_menu():
 
 
 MAIN_MENU_LEFT = (
-    ("01", "Create Tunnel", "Direct / Reverse"),
-    ("02", "Manage Tunnels", "Services, logs & sync"),
-    ("03", "Smart Benchmark", "Test & compare"),
-    ("04", "Live Monitor", "Traffic & resources"),
-    ("11", "Load Balancing", "TCP / UDP groups and path selection"),
-    ("12", "Speed Test", "Measure an existing tunnel or start the peer"),
+    ("01", "Create tunnel", "Direct / Reverse"),
+    ("02", "Manage tunnels", "Services, logs & sync"),
+    ("03", "Smart benchmark", "Test & compare"),
+    ("04", "Live monitor", "Traffic & resources"),
+    ("11", "Load balancing", "TCP / UDP groups and path selection"),
+    ("12", "Speed test", "Measure an existing tunnel or start the peer"),
 )
 MAIN_MENU_RIGHT = (
-    ("05", "Watchdog & Alerts", "Recovery & Telegram"),
-    ("06", "Doctor / Tools", "MTU, BBR, diagnostics & tuning"),
-    ("07", "Core Status", "Installed engines"),
-    ("09", "Web Panel", "Manage HTTPS access and password"),
-    ("10", "Update Kerov", "Get the latest version from GitHub"),
+    ("05", "Watchdog & alerts", "Recovery & Telegram"),
+    ("06", "Doctor / tools", "MTU, BBR, diagnostics & tuning"),
+    ("07", "Core status", "Installed engines"),
+    ("09", "Web panel", "Manage HTTPS access and password"),
+    ("10", "Update", "Get the latest version from GitHub"),
     ("08", "Uninstall", "Remove Kerov from this server"),
 )
 
 
 def _section_title(title: str) -> Text:
-    return Text(f"{ui.glyph(console, '◆', '>')} {title}", style=f"bold {ACCENT}")
+    return Text(title, style=f"bold {CREAM}")
 
 
 def _menu_cell(num: str, name: str, desc: str, danger: bool = False) -> Text:
@@ -7619,8 +7459,8 @@ def _small_tunnel(tunnel,index,detail=False):
 
 def _render_main_menu(selected="01"):
     items=sorted((*MAIN_MENU_LEFT,*MAIN_MENU_RIGHT))
-    console.print(ui.main_navigation(console,items,selected=selected,accent=ACCENT,divider=DIVIDER,
-                                     cream=CREAM,muted=MUTED,ok=OK_C,bad=BAD_C,warn=WARN_C,compact=console.width<44))
+    console.print(ui.surface(ui.main_navigation(console,items,selected=selected,accent=ACCENT,divider=DIVIDER,
+                                     cream=CREAM,muted=MUTED,ok=OK_C,bad=BAD_C,warn=WARN_C,compact=console.width<44)))
 
 
 def _render_tunnel_list(w: int, tunnels=None):
@@ -7836,12 +7676,11 @@ def main():
         w = console.width
         def draw_menu(selected="01", *, redraw=False):
             if redraw:
+                _ui_width()
                 console.clear()
-                if _main_header_cache is not None:console.print(_main_header_cache)
+                if _main_header_cache is not None:console.print(ui.surface(_main_header_cache()))
             _render_main_menu(selected)
             # Tunnel details remain available in Manage Tunnels; avoid pushing the control menu off small screens.
-            if console.height>=44:
-                _render_tunnel_list(w,tunnels)
             render_footer_bar()
         draw_menu()
         if invalid:

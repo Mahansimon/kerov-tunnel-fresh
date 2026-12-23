@@ -1,6 +1,6 @@
 # Kerov operator guide
 
-[Install, download or update](../README.md) · [راهنمای فارسی](Release-6.3.0-FA.md)
+[Install, download or update](../README.md) · [راهنمای فارسی](Release-6.4.0-FA.md)
 
 ## Install and update
 
@@ -52,8 +52,8 @@ PYTHONPATH set to the project directory to check the native configs and local TC
 
 ## Web panel appearance
 
-The panel uses the dark navy, turquoise and violet Kerov visual style with a responsive mobile navigation and live traffic, service health and route overview. Missing measurements are displayed as unavailable rather than zero.
-Local fonts are bundled for offline use. The top bar switches the
+The panel uses a dark, illustrated three-dimensional server and route workspace with a responsive mobile navigation, tunnel selection, traffic charts and service-health detail. The graphics are locally bundled and the labels and measurements are driven by actual panel data. Missing measurements are displayed as unavailable rather than zero.
+Local fonts and artwork are bundled for offline use. The top bar switches the
 language, light or dark theme, and live monitoring. The overview shows measured
 interface traffic for the paths displayed. The Statistics page offers live data, persisted minute averages over 24 hours
 and UTC reports for 7, 30 or 365 days. Daily means use recorded samples only.

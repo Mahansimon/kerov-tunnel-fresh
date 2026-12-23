@@ -5,6 +5,20 @@ if(typeof Element!=="undefined"&&!Element.prototype.replaceChildren)Element.prot
 if(!AbortSignal.timeout)AbortSignal.timeout=ms=>{const c=new AbortController();setTimeout(()=>c.abort(),ms);return c.signal;};
 
 const translations = {
+  advConfiguration:["Configuration","پیکربندی"],advDoctorPath:["Server tools / Doctor","ابزار سرور / پزشک"],advServerDoctor:["Server Doctor","پزشک سرور"],advComparison:["Comparison metrics","شاخص‌های مقایسه"],advDiff:["Δ vs. best","اختلاف با برترین"],advRatio:["Best / worst","برترین / ضعیف‌ترین"],advArchives:["encrypted","رمزگذاری‌شده"],advBackups:["Backups","نسخه‌های پشتیبان"],advPlatform:["Installed platform","سیستم‌عامل نصب‌شده"],advHealthy:["Healthy","سالم"],advNeedsReview:["Review","نیازمند بررسی"],advChecklist:["Diagnostic checklist","چک‌لیست تشخیص"],advRecordedCheck:["Last completed check","آخرین بررسی انجام‌شده"],advLocalUsage:["Current local usage","مصرف فعلی سرور"],advAvailable:["available","آزاد"],
+  advDoctorReady:["Awaiting diagnostics","در انتظار بررسی"],advDoctorReadyHint:["Run local checks to populate the hardware diagram and service checklist.","برای نمایش اطلاعات در نمودار سخت‌افزار و چک‌لیست سرویس‌ها، بررسی محلی را اجرا کنید."],
+  advRoutingFabric:["Load Balancer Settings","ساختار مسیریابی"],advRoutingHint:["Configured entry and measured route state","مسیر ورودی و وضعیت اندازه‌گیری‌شدهٔ مسیرها"],advIngress:["Ingress","ورودی"],
+  advRouteTable:["Route table","جدول مسیرها"],advMoreRoutes:["additional routes below","مسیر دیگر در پایین"],
+
+  advRaceTitle:["SMART BENCHMARK","بنچمارک هوشمند"],advSamples:["Sample","نمونه"],advLastRun:["Last run","آخرین اجرا"],advRunning:["Live test","تست زنده"],advTransport:["Transport","انتقال"],advDirection:["Direction","جهت"],advObserved:["Observed samples","نمونه‌های ثبت‌شده"],advServers:["Servers","سرورها"],advRoutePolicy:["Traffic policy","سیاست ترافیک"],advReviewWarnings:["Review warnings","بازبینی هشدارها"],
+  advRacePlot:["Measured throughput lanes with sample-order axis","مسیرهای سرعت اندازه‌گیری‌شده بر حسب ترتیب نمونه"],advSampleOrder:["Recorded sample order (per engine)","ترتیب نمونهٔ ثبت‌شده (هر هسته)"],
+  advSessionMeasured:["REAL-TIME ENGINE THROUGHPUT RACE · OBSERVED SAMPLES","نشست جاری · فقط نمونه‌های مشاهده‌شده"],advSessionResults:["Completed session · recorded samples","نشست کامل‌شده · نمونه‌های ثبت‌شده"],
+  advHistoric:["Saved measurements","اندازه‌گیری‌های ثبت‌شده"],advHistoricHint:["Historical saved winners and measurements, not live traffic","برندگان و اندازه‌گیری‌های تاریخی، نه ترافیک زنده"],
+  advNoSamples:["No throughput samples yet","هنوز نمونهٔ سرعتی در دسترس نیست"],advRaceEmptyHint:["Measurements appear here when the test returns them.","پس از دریافت نتایج تست، اندازه‌گیری‌ها در اینجا ظاهر می‌شوند."],
+  advActiveTest:["Active test","تست فعال"],advLatestRanking:["Results & ranking (measured)","آخرین مقادیر اندازه‌گیری‌شده"],advHistoricRanking:["Latest saved values (different runs)","آخرین مقادیر ذخیره‌شده (تست‌های متفاوت)"],
+  advBestSample:["Highest sample","بیشترین نمونه"],advAverageRTT:["Mean RTT","میانگین پینگ"],advAverageLoss:["Mean loss","میانگین افت"],
+  advRaceNote:["Lanes use the same Mbps scale at projected zero planes and their own recorded sample sequences. Ranking compares throughput, not Kerov’s official winner selection.","مسیرها مقیاس یکسان سرعت دارند و بر اساس ترتیب نمونه‌های ثبت‌شدهٔ خود نمایش داده می‌شوند. رتبه‌بندی فقط مقایسهٔ سرعت است و برندهٔ رسمی Kerov را تعیین نمی‌کند."],
+
   auditTitle:["Security audit","گزارش امنیتی"], auditHint:["Recent management events; secrets are never displayed.","رویدادهای اخیر مدیریت؛ اطلاعات محرمانه نمایش داده نمی‌شوند."],
   auditUnavailable:["Audit storage is currently unavailable.","ذخیره‌سازی گزارش امنیتی در دسترس نیست."], auditEmpty:["No recorded security events.","رویداد امنیتی ثبت نشده است."],
   auditActor:["Account","حساب"], auditAction:["Action","عملیات"], auditOutcome:["Result","نتیجه"], auditCode:["Status code","کد وضعیت"],
@@ -206,7 +220,7 @@ Object.assign(translations,{
   noEvents:["No recent changes","تغییری ثبت نشده است"],exportCSV:["Export CSV","دریافت CSV"],
   searchResults:["Filter by date, peer or transport","جست‌وجوی تاریخ، سرور یا ترنسپورت"],
   displayTitle:["Appearance & dashboard","ظاهر و داشبورد"],localDisplay:["Saved in this browser","تنظیمات در همین مرورگر ذخیره می‌شود."],
-  engineCount:["engines","موتور"],teal:["Teal & violet","فیروزه‌ای و بنفش"],testShort:["Test","تست"],moreNav:["More","بیشتر"],commandStatus:["Tunnel status (active / stopped / failed)","وضعیت تونل‌ها (فعال / متوقف / خطا)"],accentLabel:["Color","رنگ"],copper:["Copper","مسی"],wine:["Velvet red","زرشکی مخملی"],jade:["Jade","یشمی"],sky:["Sky","آبی آسمانی"],
+  engineCount:["engines","موتور"],teal:["Ice blue & bronze","آبی یخی و برنزی"],testShort:["Test","تست"],moreNav:["More","بیشتر"],commandStatus:["Tunnel status (active / stopped / failed)","وضعیت تونل‌ها (فعال / متوقف / خطا)"],accentLabel:["Color","رنگ"],copper:["Copper","مسی"],wine:["Velvet red","زرشکی مخملی"],jade:["Jade","یشمی"],sky:["Sky","آبی آسمانی"],
   fontSize:["Text size","اندازهٔ متن"],fontFace:["Typeface","فونت"],systemFont:["Device default","پیش‌فرض دستگاه"],
   pollLabel:["Refresh interval","فاصلهٔ به‌روزرسانی"],resourcesLabel:["Server resources","منابع سرور"],motionLabel:["Reduce motion","کاهش حرکت"],
   resetDisplay:["Reset appearance","بازنشانی ظاهر"],accountTitle:["Panel access","دسترسی پنل"],
@@ -214,6 +228,15 @@ Object.assign(translations,{
   serviceAlerts:["Services needing attention","سرویس‌های نیازمند بررسی"],hold:["Resume updates","ادامهٔ به‌روزرسانی"],
   historyCount:["Saved results","نتایج ذخیره‌شده"],testRounds:["Rounds","دورها"],unknown:["Unknown","نامشخص"],
   rateHint:["Shown rates are samples. Missing counters are marked with a dash.","اعداد، نمونه‌های ثبت‌شده هستند. خط تیره یعنی داده‌ای در دسترس نیست."]
+});
+Object.assign(translations,{
+  referenceThroughput:["Throughput","توان عملیاتی"],referenceLatency:["Latency","تأخیر"],referenceTunnel:["Tunnel","تونل"],referenceDetails:["Details","جزئیات"],referencePort:["Port","پورت"],totalDownload:["Total download","مجموع دانلود"],totalUpload:["Total upload","مجموع آپلود"],mobileOverviewHint:["Tunnels, traffic and network health at a glance","تونل‌ها، ترافیک و سلامت شبکه در یک نگاه"],bandwidth:["Bandwidth","پهنای باند"],networkCapacity:["Network","شبکه"],capacityUnavailable:["Capacity not reported","ظرفیت گزارش نشده"],navControls:["Panel controls","کنترل‌های پنل"],rosterRoute:["Route","مسیر"],rosterTraffic:["Traffic","ترافیک"],rosterTitle:["Tunnel Management","مدیریت تونل"],rosterHint:["Connected services & routing fabric","سرویس‌های متصل و مسیرهای شبکه"],brandCaption:["Tunnel Manager","مدیریت تونل"],mobileBrandCaption:["Network Tunnel Manager","مدیریت تونل شبکه"],navTests:["Tests","تست‌ها"],navTools:["Tools","ابزارها"],
+  tunnelDetailsTitle:["Tunnel Details","جزئیات تونل"],createShort:["Create","ایجاد"],reportsShort:["Reports","گزارش‌ها"],networkOverview:["Network Overview","نمای کلی شبکه"],
+  liveTopology:["Live tunnel topology","توپولوژی زنده تونل‌ها"],nodesOnline:["Nodes online","گره‌های متصل"],issues:["Issues","ایرادات"],
+  bandwidthFlow:["Bandwidth Flow","جریان پهنای باند"],serverCapacity:["Server Capacity","ظرفیت سرور"],
+  topologySearch:["Search a tunnel or page…","جستجوی تونل یا صفحه…"],serviceRoster:["Service roster","فهرست سرویس‌ها"],
+  topologyCore:["KEROV Core","هستهٔ KEROV"],routeOnline:["Route online","مسیر متصل"],remoteSite:["Remote site","مقصد"],
+  createFourSteps:["Set up a network tunnel in four steps","راه‌اندازی تونل در چهار مرحله"]
 });
 const viewerPages=["overview","statistics","settings"];
 const chosen=new Set();
@@ -356,7 +379,7 @@ function initDisplay(){
 }
 
 const $ = id => document.getElementById(id);
-const state = {lang: localStorage.getItem("kerov-language") === "en" ? "en" : "fa", live:true, page:"overview", samples:[], range:120,
+const state = {lang: localStorage.getItem("kerov-language") === "en" ? "en" : "fa", live:true, page:"overview", samples:[], range:300,
   snapshot:{metrics:{},tunnels:[]}, tunnelSeries:new Map(), tunnelPings:new Map(), history:[], cores:{}, job:null, tunnel:null, status:"loading", tableKey:""};
 const shown = value => value == null || value === "" ? "—" : value;
 const joined = (sep,...values) => values.map(shown).join(sep);
@@ -483,18 +506,29 @@ function updateLanguage() {
   if ($("jump-dialog").open) renderJumpResults();
 }
 
+function setDesktopUtility(open){
+  $("panel").classList.toggle("utility-open",open);$("desktop-utility-toggle").setAttribute("aria-expanded",String(open));
+}
+$("desktop-utility-toggle").addEventListener("click",()=>setDesktopUtility($("desktop-utility-toggle").getAttribute("aria-expanded")!=="true"));
+document.addEventListener("keydown",event=>{if(event.key==="Escape"&&$("desktop-utility-toggle").getAttribute("aria-expanded")==="true"){setDesktopUtility(false);$("desktop-utility-toggle").focus();}});
+document.addEventListener("click",event=>{if($("desktop-utility-toggle").getAttribute("aria-expanded")==="true"&&!$("desktop-utility-toggle").contains(event.target)&&!$("header-utilities").contains(event.target))setDesktopUtility(false);});
 function setMobileMenu(open) {
-  $("panel-nav").classList.toggle("nav-open",open);
+  if(open)setDesktopUtility(false);  $("panel-nav").classList.toggle("nav-open",open);
   $("mobile-nav-toggle").setAttribute("aria-expanded",String(open));
-  $("bottom-more").setAttribute("aria-expanded",String(open));
+  document.querySelectorAll(".v7-nav .nav-group").forEach(group=>{if(!open)group.open=false;});
   $("panel").classList.toggle("nav-open",open);
 }
 
 function renderPageHeader() {
   const page = state.page === "create" ? state.createFrom : state.page === "tunnelDetail" ? "tunnels" : state.page;
-  setText("page-title",t(page));
+  setText("page-title",t(state.page==="tunnelDetail"?"tunnelDetailsTitle":page==="tunnels"?"rosterTitle":page));
+  const mobileToggle=$("mobile-nav-toggle");mobileToggle.dataset.act=state.page==="tunnelDetail"?"back-tunnels":"mobile-navigation";mobileToggle.setAttribute("aria-label",t(state.page==="tunnelDetail"?"wizardPrevious":"panelNav"));
+  mobileToggle.querySelector("span:last-child")?.replaceChildren(glyph(state.page==="tunnelDetail"?"back":"menu"));
   setText("mobile-nav-label",t(page));
-  setText("page-summary",t(page + "Desc"));
+  setText("page-summary",t(page==="tunnels"?"rosterHint":page+"Desc"));
+  $("panel").dataset.page=state.page;
+  $("tunnel-layout").hidden=state.page==="tunnelDetail";$("tunnel-stats").hidden=state.page==="tunnelDetail";document.querySelector(".tunnel-counts-details").hidden=state.page==="tunnelDetail";
+  for(const group of document.querySelectorAll(".v7-nav .nav-group")){group.classList.toggle("current",!!group.querySelector(`[data-page="${page}"]`));}
   $("create-button").hidden = !["overview","tunnels"].includes(page);
   document.querySelectorAll(".page").forEach(section => {
     section.hidden = section.id !== page && !(section.id === "tunnelDetail" && state.page === "tunnelDetail");
@@ -524,8 +558,9 @@ function updateStatus() {
 }
 
 function showLogin() {
+  for(const [kind,m] of Object.entries(topology)){m.selected=null;m.offset=0;m.closed=kind==="overview"&&mobileTopology();}
   state.authRevision++;
-  state.auditData=state.doctorData=state.otpData=null;
+  state.auditData=state.doctorData=state.otpData=null;state.doctorCheckedAt=null;
   for(const id of ["doctor-result","audit-result","otp-account-status"])$(id).replaceChildren();
 
   $("scope-body").replaceChildren();state.inventory={};groupLog.raw="";groupLog.filter="";groupLog.level="any";
@@ -595,7 +630,7 @@ function showPanel(identity) {
   $("panel").classList.toggle("viewer",state.viewer);
   $("access-banner").hidden=!state.viewer;
   $("scope-panel").hidden=state.viewer;
-  document.querySelector(".brand small").textContent=identity.version||"v6.3.0";
+  document.querySelector(".brand small").textContent=identity.version||"v6.4.0";
   state.live=true;
   updateStatus();
   $("panel").hidden = false;
@@ -741,10 +776,11 @@ function drawRing(canvas, ratio, color) {
   ctx.stroke();
 }
 
-function drawChart(canvas = $("traffic-chart"), samples = state.samples, span = state.range,
+function drawChart(canvas = $("traffic-chart"), samples = overviewSamples(), span = state.range,
                    keys = ["tx","rx"], ceiling = null) {
   const rect = canvas.getBoundingClientRect();
   if (!rect.width || !rect.height) return;
+  if(canvas.id==="traffic-chart"&&rect.width>=480)return drawReferenceRibbon(canvas,samples,span,keys,ceiling);
   const dpr = Math.min(devicePixelRatio, 2);
   canvas.width = Math.round(rect.width * dpr);
   canvas.height = Math.round(rect.height * dpr);
@@ -766,12 +802,13 @@ function drawChart(canvas = $("traffic-chart"), samples = state.samples, span = 
   ctx.fillStyle = shade("--muted");
   ctx.strokeStyle = shade("--chart-grid");
   const precision=max>=10?0:max>=1?1:3;
-  const tickLabels=Array.from({length:6},(_,i)=>num(max*(1-i/5),precision)+(canvas.id==="traffic-chart"&&rect.width>=480?" Mbps":""));
+  const ticks=Math.min(5,Math.max(2,Math.floor((bottom-top)/14)));
+  const tickLabels=Array.from({length:ticks+1},(_,i)=>num(max*(1-i/ticks),precision)+(canvas.id==="traffic-chart"?" Mbps":""));
   const widest=Math.max(...tickLabels.map(label=>ctx.measureText(label).width));
   const left=Math.max(38,Math.min(widest+13,Math.max(38,rect.width*.3)));
   if(plot)Object.assign(plot,{left,right});
   for (let i = 0; i < tickLabels.length; i++) {
-    const y = top + (bottom - top) * i / 5;
+    const y = top + (bottom - top) * i / ticks;
     ctx.beginPath();
     ctx.moveTo(left,y);
     ctx.lineTo(right,y);
@@ -783,7 +820,7 @@ function drawChart(canvas = $("traffic-chart"), samples = state.samples, span = 
     const seconds = Math.round(span * (4 - index) / 4);
     ctx.textAlign = index === 0 ? "left" : index === 4 ? "right" : "center";
     const x = left + (right - left) * index / 4;
-    const tick=span>86400 && Number.isFinite(last)?new Date((last-seconds)*1000).toLocaleDateString(state.lang,{timeZone:"UTC",month:"short",day:"numeric"}):span>=3600 && Number.isFinite(last) ? new Date((last-seconds)*1000).toLocaleTimeString(state.lang,{hour:"2-digit",minute:"2-digit"}) : "−"+num(seconds)+t("secondsUnit");
+    const tick=span>86400 && Number.isFinite(last)?new Date((last-seconds)*1000).toLocaleDateString(state.lang,{timeZone:"UTC",month:"short",day:"numeric"}):(canvas.id==="traffic-chart"||span>=3600) && Number.isFinite(last) ? new Date((last-seconds)*1000).toLocaleTimeString(state.lang,{hour:"2-digit",minute:"2-digit"}) : "−"+num(seconds)+t("secondsUnit");
     if(rect.width>360 || index%2===0)ctx.fillText(index===4 && span<=120 && last===base?t("now"):tick,x,rect.height-5);
     ctx.beginPath();
     ctx.moveTo(x,top);
@@ -792,8 +829,9 @@ function drawChart(canvas = $("traffic-chart"), samples = state.samples, span = 
   }
   if (!visible.length) return;
   for (const key of keys) {
-    const color = shade(key === "tx" ? "--chart-tx" : "--chart-rx");
-    const fill = color + (canvas.id==="traffic-chart"?"55":"28");
+    const color = key==="tx"&&canvas.id==="traffic-chart"&&mobileTopology()&&document.documentElement.dataset.theme!=="light"?"#b4eaff":shade(key === "tx" ? "--chart-tx" : "--chart-rx");
+    const detailChart=canvas.id==="tunnel-chart"||canvas.id==="tunnel-upload-chart";
+    const fill = color + (canvas.id==="traffic-chart"||detailChart?"90":"28");
     const points = visible.filter(sample => Number.isFinite(sample[key])).map(sample => [
       right - (right - left) * (last - sample.sample) / span,
       bottom - (bottom - top) * sample[key] / max
@@ -801,14 +839,29 @@ function drawChart(canvas = $("traffic-chart"), samples = state.samples, span = 
     if (!points.length) continue;
     ctx.beginPath();
     const gap=(right-left)*(full>86400?125000:full>120?95:15)/span;
-    points.forEach(([x,y], i) => i && x-points[i-1][0]<=gap ? ctx.lineTo(x,y) : ctx.moveTo(x,y));
+    points.forEach(([x,y],i)=>{if(!i||x-points[i-1][0]>gap){ctx.moveTo(x,y);return;}const [px,py]=points[i-1],mid=(x-px)*.44;if(canvas.id==="traffic-chart"||detailChart)ctx.bezierCurveTo(px+mid,py,x-mid,y,x,y);else ctx.lineTo(x,y);});
+    if(canvas.id==="traffic-chart"&&rect.width>=480){
+      // Low depth, perspective-style ribbon from each pair of actual measurements.
+      // Break at missing readings rather than joining unrelated samples.
+      const depthX=8,depthY=9;
+      const mesh=ctx.createLinearGradient(0,top,0,bottom);
+      mesh.addColorStop(0,color+"75");mesh.addColorStop(1,color+"08");
+      for(let i=1;i<points.length;i++){
+        const [x0,y0]=points[i-1],[x1,y1]=points[i];if(x1-x0>gap)continue;
+        ctx.beginPath();ctx.moveTo(x0,y0);ctx.lineTo(x1,y1);ctx.lineTo(x1+depthX,y1-depthY);ctx.lineTo(x0+depthX,y0-depthY);ctx.closePath();
+        ctx.fillStyle=mesh;ctx.fill();
+        ctx.strokeStyle=color+"55";ctx.lineWidth=.6;ctx.stroke();
+        ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x1,bottom);ctx.strokeStyle=color+"20";ctx.stroke();
+      }
+      ctx.beginPath();points.forEach(([x,y],i)=>i&&x-points[i-1][0]<=gap?ctx.lineTo(x,y):ctx.moveTo(x,y));
+    }
     ctx.strokeStyle = color;
     ctx.lineWidth = 2;
     ctx.shadowColor = color;
-    ctx.shadowBlur = canvas.id==="traffic-chart" ? 5 : 0;
+    ctx.shadowBlur = canvas.id==="traffic-chart"||detailChart ? 8 : 0;
     ctx.stroke();
     ctx.shadowBlur = 0;
-    if(full>120||points.some(([x],i)=>i&&x-points[i-1][0]>gap)){
+    if((full>120&&canvas.id!=="traffic-chart")||points.some(([x],i)=>i&&x-points[i-1][0]>gap)){
       ctx.fillStyle=color;
       for(const [x,y] of points){ctx.beginPath();ctx.arc(x,y,1.9,0,Math.PI*2);ctx.fill();}
       continue;
@@ -828,6 +881,65 @@ function drawChart(canvas = $("traffic-chart"), samples = state.samples, span = 
   }
 }
 
+function drawReferenceRibbon(canvas,samples,full,keys,ceiling){
+  const rect=canvas.getBoundingClientRect(),dpr=Math.min(devicePixelRatio,2);
+  canvas.width=Math.round(rect.width*dpr);canvas.height=Math.round(rect.height*dpr);
+  const ctx=canvas.getContext("2d");ctx.scale(dpr,dpr);
+  const plot=bindChart(canvas,samples,full,keys,ceiling),base=samples.at(-1)?.sample,span=full/(plot?.zoom||1);
+  const last=base-Math.min(full-span,Math.max(0,(1-(plot?.anchor??1))*full-span/2));
+  const visible=Number.isFinite(last)?samples.filter(r=>r.sample>=last-span&&r.sample<=last):[];
+  const seen=Math.max(.1,...visible.flatMap(r=>keys.map(k=>Number.isFinite(r[k])?r[k]:0)));
+  const interval=10**Math.floor(Math.log10(seen))/2,max=ceiling??Math.ceil(seen/interval)*interval;
+  const left=49,right=Math.max(left+1,rect.width-96),top=22,bottom=rect.height-21,depthX=24,depthY=14;
+  if(plot)Object.assign(plot,{left,right,last,span,visible});
+  ctx.font="13px Kerov Sans, sans-serif";ctx.lineWidth=1;ctx.fillStyle=shade("--muted");ctx.strokeStyle=shade("--chart-grid");
+  const line=(x,y,x2,y2)=>{ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x2,y2);ctx.stroke();};
+  for(let n=0;n<=4;n++){
+    const y=bottom-(bottom-top)*n/4;ctx.textAlign="right";ctx.fillText(num(max*n/4,max<1?2:0),left-9,y+3);
+    line(left,y,left+depthX,y-depthY);line(left+depthX,y-depthY,right+depthX,y-depthY);
+  }
+  ctx.textAlign="left";ctx.fillText("Mb/s",left-42,9);
+  for(let n=0;n<=10;n++){
+    const x=left+(right-left)*n/10;
+    line(x,bottom,x+depthX,bottom-depthY);line(x+depthX,bottom-depthY,x+depthX,top-depthY);
+    if(n%2===0){ctx.textAlign=n===0?"left":n===10?"right":"center";const sec=Math.round(span*(10-n)/10);ctx.fillText(n===10?t("now"):"−"+num(sec>=60?sec/60:sec,1)+(sec>=60?" min":"s"),x,rect.height-3);}
+  }
+  ctx.strokeStyle=shade("--muted");line(left,top,left,bottom);line(left,bottom,right,bottom);
+  const gapSec=full<=120?15:95;
+  const smooth=(points,dx=0,dy=0)=>{
+    ctx.moveTo(points[0][0]+dx,points[0][1]+dy);
+    for(let i=1;i<points.length;i++){const [x0,y0]=points[i-1],[x1,y1]=points[i],mid=(x1-x0)*.44;
+      ctx.bezierCurveTo(x0+mid+dx,y0+dy,x1-mid+dx,y1+dy,x1+dx,y1+dy);}
+  };
+  // Draw independent translucent bands, using only samples with finite metrics.
+  for(const key of [...keys].sort((a,b)=>a==="rx"?-1:b==="rx"?1:0)){
+    const color=shade(key==="tx"?"--chart-tx":"--chart-rx"),groups=[];let current=[];
+    for(const row of visible){
+      if(!Number.isFinite(row[key])){if(current.length)groups.push(current);current=[];continue;}
+      if(current.length&&row.sample-current.at(-1)[2]>gapSec){groups.push(current);current=[];}
+      current.push([right-(right-left)*(last-row.sample)/span,bottom-(bottom-top)*row[key]/max,row.sample,row[key]]);
+    }
+    if(current.length)groups.push(current);
+    for(const points of groups){
+      if(points.length===1){const [x,y]=points[0];ctx.fillStyle=color;ctx.beginPath();ctx.arc(x,y,3,0,Math.PI*2);ctx.fill();continue;}
+      const gradient=ctx.createLinearGradient(0,top,0,bottom);gradient.addColorStop(0,color+"c0");gradient.addColorStop(.55,color+"45");gradient.addColorStop(1,color+"09");
+      ctx.beginPath();smooth(points);ctx.lineTo(points.at(-1)[0],bottom);ctx.lineTo(points[0][0],bottom);ctx.closePath();ctx.fillStyle=gradient;ctx.fill();
+      // Side planes between successive actual observations and a subtle depth grid.
+      const backGradient=ctx.createLinearGradient(0,top,0,bottom);backGradient.addColorStop(0,color+"9b");backGradient.addColorStop(1,color+"38");
+      ctx.beginPath();smooth(points);const reverse=[...points].reverse();ctx.lineTo(reverse[0][0]+depthX*.55,reverse[0][1]-depthY*.55);
+      for(let j=1;j<reverse.length;j++){const [x0,y0]=reverse[j-1],[x1,y1]=reverse[j],mid=(x1-x0)*.44;ctx.bezierCurveTo(x0+mid+depthX*.55,y0-depthY*.55,x1-mid+depthX*.55,y1-depthY*.55,x1+depthX*.55,y1-depthY*.55);}
+      ctx.closePath();ctx.fillStyle=backGradient;ctx.fill();
+      ctx.strokeStyle=color+"2e";ctx.lineWidth=.55;
+      for(let j=0;j<points.length;j++){const [x,y]=points[j];line(x,y,x,bottom);line(x,y,x+depthX*.55,y-depthY*.55);}
+      for(let level=1;level<5;level++){
+        ctx.beginPath();smooth(points.map(([x,y])=>[x,bottom-(bottom-y)*level/5]));ctx.stroke();
+      }
+      ctx.beginPath();smooth(points);ctx.strokeStyle=color;ctx.lineWidth=2.2;ctx.shadowColor=color;ctx.shadowBlur=15;ctx.stroke();ctx.shadowBlur=0;ctx.strokeStyle=key==="tx"?"#fff1dc":"#b9efff";ctx.lineWidth=1.1;ctx.stroke();
+    }
+    const p=groups.at(-1)?.at(-1);if(p){ctx.beginPath();ctx.arc(p[0],p[1],5,0,Math.PI*2);ctx.fillStyle=color;ctx.fill();ctx.strokeStyle="#f5f7f8";ctx.lineWidth=1;ctx.stroke();
+      ctx.fillStyle=shade("--fg");ctx.textAlign="left";ctx.font="14px Kerov Sans, sans-serif";ctx.fillText(metricRate(p[3]),p[0]+10,p[1]-5);}
+  }
+}
 function fleetCounts(rows) {
   const count = {active:0,stopped:0,failed:0,other:0};
   for (const row of rows) {
@@ -869,23 +981,26 @@ function renderOverview() {
   const summaries = [
     ["cpu",m.cpu,t("cap")],
     ["ram",m.ram,pairSize(m.memory)],
+    ["networkCapacity",sumTraffic([m.rx,m.tx]),t("capacityUnavailable")],
     ["disk",m.disk,pairSize(m.storage)],
     ["uptime",m.uptime,t("since")]
   ];
-  const gauges = $("gauges");
+  const gauges = $("gauges");gauges.dataset.caption=t("serverCapacity");
   if (gauges.dataset.locale !== state.lang) {
     gauges.dataset.locale = state.lang;
-    gauges.replaceChildren(...summaries.map(([key]) =>
+    const metrics=summaries.map(([key]) =>
       make("article",{className:"card metric metric-"+key,tabindex:"0"},
         make("span",{className:"metric-symbol","aria-hidden":"true"},glyph(key)),
         make("div",{className:"metric-info"},make("span",{className:"metric-caption"},t(key)),
           make("strong",{id:"metric-" + key}),make("small",{id:"metric-hint-" + key})),
-        key==="uptime"?null:make("canvas",{id:"metric-chart-" + key,className:"metric-ring","aria-hidden":"true"}))));
+        key==="uptime"?null:make("canvas",{id:"metric-chart-" + key,className:"metric-ring","aria-hidden":"true"})));
+    gauges.replaceChildren(...metrics.slice(0,3),make("details",{className:"capacity-extra"},make("summary",{},t("resourcesLabel")),make("div",{},...metrics.slice(3))));
+
   }
   for (const [key,value,hint] of summaries) {
-    setText("metric-" + key,key === "uptime" ? uptime(value) : Number.isFinite(value) ? displayNumber(value) + "%" : "—");
+    setText("metric-" + key,key === "uptime" ? uptime(value) : key==="networkCapacity"?metricRate(value):Number.isFinite(value) ? displayNumber(value) + "%" : "—");
     setText("metric-hint-" + key,hint);
-    if(key!=="uptime")drawMetricSpark($("metric-chart-" + key),key);
+    if(key!=="uptime")drawRing($("metric-chart-" + key),key==="networkCapacity"?0:Number.isFinite(value)?value/100:0,shade("--chart-rx"));
   }
   setText("rate-rx",displayNumber(m.rx));
   setText("rate-tx",displayNumber(m.tx));
@@ -893,6 +1008,9 @@ function renderOverview() {
   setText("overview-sample",Number.isFinite(m.sample)
     ? t("lastSample") + " " + new Intl.DateTimeFormat(state.lang,{hour:"numeric",minute:"2-digit",second:"2-digit"}).format(m.sample * 1000) : t("waitingSamples"));
   const counts=fleetCounts(rows);
+  setText("topo-mobile-total",num(rows.length));setText("topo-mobile-active",num(counts.active));setText("topo-mobile-issues",num(rows.filter(r=>!r.status||["failed","unknown"].includes(r.status)).length));
+  setText("topo-total",num(rows.length));setText("topo-online",num(counts.active)+" / "+num(rows.length));
+  setText("topo-down",headlineRate(m.rx));setText("topo-up",headlineRate(m.tx));
   setText("fleet-total",num(rows.length));
   setText("fleet-active-ring",num(counts.active));setText("fleet-mobile-active",num(counts.active));setText("fleet-mobile-total",num(rows.length));
   $("fleet-segments").replaceChildren(...Object.entries(counts).filter(([,n])=>n>0).flatMap(([key,n])=>rows.length<=12?Array.from({length:n},()=>make("span",{className:"segment "+key,style:"flex:1"})):[make("span",{className:"segment "+key,style:"flex:"+n})]));
@@ -912,17 +1030,19 @@ function renderOverview() {
   updateChartRange();
 }
 
+function headlineRate(v){return Number.isFinite(v)&&v>=1000?displayNumber(v/1000,2)+" Gb/s":Number.isFinite(v)?displayNumber(v,1)+" Mb/s":"—";}
+function overviewSamples(){const merged=new Map();for(const point of timeline.samples||[])if(Number.isFinite(point.sample))merged.set(point.sample,point);for(const point of state.samples||[])if(Number.isFinite(point.sample))merged.set(point.sample,point);return [...merged.values()].sort((a,b)=>a.sample-b.sample);}
 function updateChartRange() {
-  const caption = t("lastWindow").replace("{seconds}",num(state.range));
+  const caption = state.lang==="fa"?"جریان زنده · "+num(state.range>=60?state.range/60:state.range)+" "+t(state.range>=60?"mins":"secondsUnit"):"Live flow (last "+(state.range>=60?num(state.range/60)+" min":num(state.range)+" s")+")";
   setText("traffic-range-label",caption);
   $("overview-range").value=String(state.range);
-  for(const opt of $("overview-range").options)opt.textContent=num(Number(opt.value))+t("secondsUnit");
+  for(const opt of $("overview-range").options){const v=Number(opt.value);opt.textContent=v>=60?num(v/60)+" "+t("mins"):num(v)+t("secondsUnit");}
   document.querySelectorAll("[data-range]").forEach(control => {
     const value = Number(control.dataset.range);
     control.textContent = num(value) + t("secondsUnit");
     control.setAttribute("aria-pressed",String(state.range === value));
   });
-  drawChart();
+  drawChart($("traffic-chart"),overviewSamples(),state.range);
 }
 
 function serviceStatus(status) {
@@ -971,6 +1091,27 @@ function tunnelTable(rows, compact) {
   ]));
 }
 
+function actualListenPort(row){
+  // Snapshot publishes a tunnel endpoint, not necessarily a local forwarding port.
+  // Show explicit port when present; never guess one from a remote endpoint.
+  const port=row.listenPort??row.port??row.tunnelPort;
+  return Number.isInteger(port)&&port>=1&&port<=65535?String(port):"—";
+}
+function rosterRate(v){return Number.isFinite(v)?num(v,1):"—";}
+function rosterTable(rows){
+  const headers=["",t("name"),t("status"),"RX (Mbps)","TX (Mbps)",t("referencePort"),""];
+  return make("div",{className:"table-scroll v7-roster-wrap"},make("table",{className:"v7-roster"},
+    make("thead",{},make("tr",{},headers.map(h=>make("th",{scope:"col"},h)))),
+    make("tbody",{},rows.map(row=>make("tr",{"data-roster-row":row.name},
+      make("td",{},row.engine==="manual-ip"?null:make("input",{type:"checkbox","data-pick":row.name,"aria-label":row.name,onchange:event=>{if(event.target.checked)chosen.add(row.name);else chosen.delete(row.name);updateBatch();}})),
+      make("td",{},button(ltr(row.name),{className:"button roster-name","aria-label":t("inspect")+" "+row.name,onclick:()=>selectTopology(row.name,"roster")})),
+      make("td",{},serviceStatus(row.status)),
+      make("td",{"data-roster-rx":""},rosterRate(row.throughput?.[0])),
+      make("td",{"data-roster-tx":""},rosterRate(row.throughput?.[1])),
+      make("td",{},ltr(actualListenPort(row))),
+      make("td",{},button("⋯",{className:"button roster-ellipsis","aria-label":t("inspect")+" "+row.name,onclick:()=>openTunnel(row.name)}))
+    )))));
+}
 function renderTunnels(always = false) {
   const query = $("tunnel-search").value.trim().toLowerCase();
   const status = $("status-filter"), engine = $("engine-filter");
@@ -1016,13 +1157,14 @@ function renderTunnels(always = false) {
   $("tunnel-next").disabled=state.pageIndex===pages-1;
   setText("tunnel-page-number",num(state.pageIndex+1)+" / "+num(pages));
   rows=rows.slice(state.pageIndex*size,(state.pageIndex+1)*size);
+  topology.roster.rows=rows;
   visibleNames=rows.filter(r=>selection.has(r.name)).map(r=>r.name);
-  const key = JSON.stringify([state.lang,state.tunnel?.name,rows.map(row =>
+  const key = JSON.stringify([state.lang,state.tunnel?.name,mobileTopology(),rows.map(row =>
     [row.name,row.engine,row.transport,row.direction,row.role,row.status,row.endpoint,row.peer,row.speedTest])]);
   if (always || key !== state.tableKey) {
     state.tableKey = key;
     $("tunnels-table").replaceChildren(rows.length
-      ? make("div",{className:"tunnel-cards"},rows.map(tunnelCard))
+      ? (mobileTopology()?make("div",{className:"tunnel-cards"},rows.map(tunnelCard)):rosterTable(rows))
       : message(t(tunnels.length ? "noMatch" : "noTunnels")));
   }
   updateBatch();
@@ -1034,6 +1176,8 @@ function renderTunnels(always = false) {
     card.querySelector('[data-live="today"]').textContent = volume(sumTraffic(row.traffic?.today));
     card.querySelector('[data-live="ping"]').textContent = pingLabel(row);
   });
+  for(const tr of $("tunnels-table").querySelectorAll("[data-roster-row]")){const row=rows.find(r=>r.name===tr.dataset.rosterRow);if(!row)continue;tr.querySelector("[data-roster-rx]").textContent=rosterRate(row.throughput?.[0]);tr.querySelector("[data-roster-tx]").textContent=rosterRate(row.throughput?.[1]);}
+  renderRosterTopology();
 }
 
 function renderActions() {
@@ -1320,7 +1464,7 @@ function tunnelCard(row) {
     row.engine==="manual-ip"?null:make("label",{className:"pick-box"},make("input",{type:"checkbox","data-pick":row.name,"aria-label":row.name,
       onchange:event=>{if(event.target.checked)chosen.add(row.name);else chosen.delete(row.name);updateBatch();}}),make("span",{},state.lang==="fa"?"انتخاب":"Select")),
     make("button",{type:"button",className:"tunnel-main","aria-expanded":String(expanded),"aria-controls":"tunnelDetail",
-      onclick:() => openTunnel(row.name,true)},
+      onclick:() => {if(!mobileTopology()&&state.page==="tunnels")selectTopology(row.name,"roster");else openTunnel(row.name,true);}},
       make("div",{className:"card-top"},serviceStatus(row.status),
         make("span",{className:"muted",dir:"auto","data-live":"ping",title:t("lastProbe")},"—")),
       make("div",{className:"tunnel-title-row"},make("bdi",{className:"tunnel-name"},row.name),
@@ -1338,7 +1482,8 @@ function tunnelCard(row) {
           row.status === "active" ? "ghost" : "primary")
       ],
       button(glyph(expanded?"up":"down"),{className:"button ghost tunnel-expand","aria-label":t(expanded ? "close" : "inspect"),
-        "aria-expanded":String(expanded),"aria-controls":"tunnelDetail",onclick:() => openTunnel(row.name,true)})));
+        "aria-expanded":String(expanded),"aria-controls":"tunnelDetail",onclick:() => openTunnel(row.name,true)})),
+    button("⋯",{className:"button ghost roster-more","aria-label":t("inspect")+" "+row.name,onclick:()=>openTunnel(row.name)}));
 }
 
 function renderStatistics() {
@@ -1355,25 +1500,115 @@ function renderStatistics() {
   if(state.live)readTimeline();
 }
 
-function renderTrafficFlow(rows) {
-  const root=$("traffic-flow");if(!root||state.page!=="overview")return;
-  setText("flow-count",num(rows.filter(r=>r.status==="active").length)+" / "+num(rows.length));
-  const items=rows.slice(0,4);
-  if(!items.length){root.replaceChildren(message(t("noTunnels")));return;}
-  root.replaceChildren(make("div",{className:"command-graph"},
-    commandLinks(items),make("div",{className:"command-logo","aria-hidden":"true"},glyph("mark")),
-    ...items.map((row,i)=>button(make("span",{},make("bdi",{},row.name),make("small",{},t(row.status||"unknown"))),{
-      className:"command-node flow-path node-"+i+" "+(row.status==="active"?"active":row.status==="failed"?"failed":row.status==="inactive"?"stopped":"other"),
-      title:metricRate(flowRate(row)),onclick:()=>openTunnel(row.name)}))));
-}
-function commandLinks(items){
+const mobileTopology=()=>typeof matchMedia==="function"&&matchMedia("(max-width:850px)").matches;
+const topology={overview:{selected:null,offset:0,closed:mobileTopology()},roster:{selected:null,offset:0,closed:false}};
+function nodeTone(row){return row.status==="active"?"active":row.status==="failed"?"failed":row.status==="inactive"?"stopped":"other";}
+function art(file,cls){return make("img",{src:"/kerov-"+file+".webp",className:cls,alt:"",draggable:"false","aria-hidden":"true"});}
+function sceneAsset(file,kind){return kind==="roster"?"roster-"+file:mobileTopology()?"mobile-"+file:file;}
+function topologyLinks(items,kind){
   if(!document.createElementNS)return null;
   const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
-  svg.setAttribute("class","command-links");svg.setAttribute("viewBox","0 0 300 180");svg.setAttribute("preserveAspectRatio","none");svg.setAttribute("aria-hidden","true");
-  const paths=["M96 45Q114 45 123 67T150 90","M204 45Q186 45 177 67T150 90","M96 135Q114 135 123 113T150 90","M204 135Q186 135 177 113T150 90"];
-  items.forEach((row,i)=>{const path=document.createElementNS(svg.namespaceURI,"path");path.setAttribute("d",paths[i]);path.setAttribute("class",row.status==="active"?"active":row.status==="failed"?"failed":row.status==="inactive"?"stopped":"other");svg.append(path);});
-  return svg;
+  for(const [k,v] of Object.entries({class:"topo-links",viewBox:"0 0 1000 500",preserveAspectRatio:"none","aria-hidden":"true"}))svg.setAttribute(k,v);
+  const routes=kind==="roster"?["M300 250C440 250 420 75 650 75","M300 250C460 250 460 185 650 185","M300 250C460 250 460 315 650 315","M300 250C440 250 420 425 650 425"]:
+    mobileTopology()?["M410 348C376 393 324 403 278 370S220 335 205 335","M570 348C615 393 686 403 735 369S785 335 795 335","M525 349C530 378 590 393 567 417S526 431 500 438"]:
+    ["M401 246C340 247 326 171 183 174","M464 251C540 251 555 208 648 192","M395 261C325 270 285 338 150 352","M468 264C548 288 565 343 657 354"];
+  const reduce=typeof matchMedia==="function"&&matchMedia("(prefers-reduced-motion: reduce)").matches||displayPrefs.motion;
+  items.forEach((row,i)=>{
+    const d=routes[i];if(!d)return;
+    for(const style of ["route-glow","route-rail","route-inner","route-core"]){
+      const p=document.createElementNS(svg.namespaceURI,"path");p.setAttribute("d",d);p.setAttribute("class",style+" "+nodeTone(row));svg.append(p);
+    }
+    if(row.status==="active"){
+      const arrowD="M-15 -4 -10 0 -15 4 M-7 -4 -2 0 -7 4 M1 -4 6 0 1 4";
+      const guide=document.createElementNS(svg.namespaceURI,"path");guide.setAttribute("d",d);
+      try{const length=guide.getTotalLength(),pt=guide.getPointAtLength(length*.55),p2=guide.getPointAtLength(Math.min(length,length*.55+2)),angle=Math.atan2(p2.y-pt.y,p2.x-pt.x)*180/Math.PI;
+        const arrow=document.createElementNS(svg.namespaceURI,"path");arrow.setAttribute("d",arrowD);arrow.setAttribute("class","route-chevron");arrow.setAttribute("transform",`translate(${pt.x} ${pt.y}) rotate(${angle})`);svg.append(arrow);
+      }catch{}
+      if(!reduce){const p=document.createElementNS(svg.namespaceURI,"path");p.setAttribute("d",arrowD);p.setAttribute("class","route-chevron");
+        const anim=document.createElementNS(svg.namespaceURI,"animateMotion");anim.setAttribute("path",d);anim.setAttribute("dur",String(3+i*.3)+"s");anim.setAttribute("repeatCount","indefinite");anim.setAttribute("rotate","auto");p.append(anim);svg.append(p);}
+    }
+  });return svg;
 }
+function topologyPanel(row,kind){
+  if(!row)return make("div",{className:"topo-inspector-empty"},message(t("noTunnels")));
+  const m=topology[kind],tab=m.tab||"details";
+  const detail=(pairs)=>make("dl",{className:"topo-inspector-list"},pairs.map(([label,value])=>make("div",{},make("dt",{},label),make("dd",{},value?.nodeType?value:ltr(value)))));
+  const rx=metricRate(row.throughput?.[0]),tx=metricRate(row.throughput?.[1]);
+  const details=kind==="overview"?detail([[t("endpoint"),row.endpoint],[t("lastProbe"),pingLabel(row)],[t("direction"),t(row.direction)],
+      [t("referenceThroughput"),"↓ "+rx+" · ↑ "+tx],[t("referenceTunnel"),serviceStatus(row.status)],[t("uptime"),Number.isFinite(row.uptime)?uptime(row.uptime):"—"]]):
+    make("div",{},make("div",{className:"roster-rates"},...["rx","tx"].map(key=>{const c=make("canvas",{className:"roster-rate-chart","aria-hidden":"true"});drawMetricSpark(c,key,state.tunnelSeries.get(row.name)||[],key==="rx"?"--chart-rx":"--chart-tx");return make("div",{},make("small",{},t(key)),make("strong",{},key==="rx"?rx:tx),c);})),
+      detail([[t("engine"),joined(" / ",row.engine,row.transport)],[t("endpoint"),row.endpoint],[t("ports"),actualListenPort(row)],[t("lastProbe"),pingLabel(row)],[t("routeInterface"),row.device],[t("uptime"),Number.isFinite(row.uptime)?uptime(row.uptime):"—"]]));
+  const content=kind==="roster"&&tab==="route"?detail([[t("direction"),t(row.direction)],[t("localEndpoint"),row.peer],[t("endpoint"),row.endpoint],[t("routeInterface"),row.device]]):
+    kind==="roster"&&tab==="traffic"?detail([[t("rx"),rx],[t("tx"),tx],[t("trafficToday"),volume(sumTraffic(row.traffic?.today))],[t("trafficMonth"),volume(sumTraffic(row.traffic?.thisMonth))]]):details;
+  return make("div",{className:"topo-inspector-card"},
+    make("header",{},art(sceneAsset("node",kind),"topo-inspect-art"),make("div",{},make("h3",{},make("i",{className:"topo-dot "+nodeTone(row)}),ltr(row.name)),make("small",{},joined(" · ",row.engine,row.transport))),
+      kind==="overview"?button(glyph("close"),{"aria-label":t("close"),onclick:()=>{m.closed=true;renderTrafficFlow(state.snapshot.tunnels);}}):serviceStatus(row.status)),
+    kind==="roster"?make("div",{className:"roster-inspector-tabs"},...["details","traffic","route","logs"].map(k=>button(t(k==="traffic"?"rosterTraffic":k==="route"?"rosterRoute":k==="details"?"referenceDetails":k),{"aria-pressed":String(tab===k),onclick:()=>{if(k==="logs"){openTunnel(row.name);switchTunnelTab("logs");}else{m.tab=k;renderRosterTopology(true);}}}))):null,
+    content,
+    state.viewer?null:make("div",{className:"topo-inspector-actions"},
+      row.engine==="manual-ip"?null:kind==="roster"?
+        [button([glyph("runningTunnel"),t("start")],{disabled:row.status==="active"?"":null,onclick:e=>changeCardService(row,"start",e.currentTarget)}),
+        button([glyph("stoppedTunnel"),t("stop")],{disabled:row.status!=="active"?"":null,onclick:e=>changeCardService(row,"stop",e.currentTarget)},"danger"),
+        button([glyph("restart"),t("restart")],{disabled:row.status!=="active"?"":null,onclick:e=>changeCardService(row,"restart",e.currentTarget)})]:
+        [button(glyph(row.status==="active"?"stoppedTunnel":"runningTunnel"),{"aria-label":t(row.status==="active"?"stop":"start"),onclick:e=>changeCardService(row,row.status==="active"?"stop":"start",e.currentTarget)}),
+        button(glyph("restart"),{"aria-label":t("restart"),disabled:row.status!=="active"?"":null,onclick:e=>changeCardService(row,"restart",e.currentTarget)})],
+      button("⋯",{"aria-label":t("inspect")+" "+row.name,onclick:()=>openTunnel(row.name)})));
+}
+function selectTopology(name,kind){
+  const m=topology[kind];m.selected=name;m.closed=false;m.tab="details";
+  if(kind==="overview")renderTrafficFlow(state.snapshot.tunnels,true);else renderRosterTopology(true);
+}
+function topologyScene(items,kind){
+  const m=topology[kind],metrics=state.snapshot.metrics;
+  const selected=items.find(r=>r.name===m.selected);
+  return make("div",{className:"topo-stage "+(kind==="roster"?"topo-roster-stage":"")},
+    art(sceneAsset("platform",kind),"topo-platform"),topologyLinks(items,kind),
+    make("div",{className:"topo-core"},art(sceneAsset("hero",kind),"topo-core-art"),
+      make("div",{className:"topo-core-label"},make("strong",{},t("topologyCore")),
+        make("small",{},state.status==="live"?t("live"):t(state.status)),make("span",{},t("cpu")+" "+(Number.isFinite(metrics.cpu)?num(metrics.cpu)+"%":"—")+" · "+t("ram")+" "+(Number.isFinite(metrics.ram)?num(metrics.ram)+"%":"—")))),
+    kind==="roster"?make("div",{className:"routing-node"},make("strong",{},glyph("balance"),t("rosterRoute")),...items.map(r=>make("small",{},make("i",{className:"topo-dot "+nodeTone(r)}),ltr(r.name)))):null,
+    ...items.map((row,i)=>button([art(sceneAsset("node",kind),"topo-node-art"),
+      make("span",{className:"topo-node-label"},make("strong",{},make("i",{className:"topo-dot"}),ltr(row.name)),
+        make("small",{},joined(" · ",row.engine,pingLabel(row))),
+        make("small",{className:"topo-node-rate"},ltr("↓ "+metricRate(row.throughput?.[0])+" · ↑ "+metricRate(row.throughput?.[1]))))],
+      {className:"button topo-node node-"+i+" "+nodeTone(row)+(selected?.name===row.name&&!m.closed?" selected":""),
+       "aria-pressed":String(selected?.name===row.name&&!m.closed),"data-topo-node":row.name,onclick:()=>selectTopology(row.name,kind)})),
+    items.length?null:make("p",{className:"topo-empty"},t("noTunnels")));
+}
+function renderTrafficFlow(rows,force=false) {
+  const root=$("traffic-flow");if(!root||state.page!=="overview")return;
+  const m=topology.overview;
+  const pageSize=mobileTopology()?3:4;
+  m.offset=Math.min(m.offset,Math.max(0,Math.floor((rows.length-1)/pageSize)*pageSize));
+  const items=rows.slice(m.offset,m.offset+pageSize);
+  if(!items.some(r=>r.name===m.selected))m.selected=items[0]?.name||null;
+  setText("flow-count",num(rows.filter(r=>r.status==="active").length)+" / "+num(rows.length));
+  $("topology-prev").disabled=m.offset===0;$("topology-next").disabled=m.offset+pageSize>=rows.length;
+  const focus=document.activeElement,focusName=focus?.dataset?.topoNode;
+  if(!force&&root.contains(focus)&&!focusName)return;
+  root.replaceChildren(make("div",{className:"topo-layout"+(m.closed?" inspector-closed":"")},
+    topologyScene(items,"overview"),
+    !m.closed&&items.length?make("aside",{className:"topo-inspector"},topologyPanel(items.find(r=>r.name===m.selected),"overview")):null));
+  if(focusName)Array.from(root.querySelectorAll("[data-topo-node]")).find(n=>n.dataset.topoNode===focusName)?.focus({preventScroll:true});
+}
+function renderRosterTopology(force=false){
+  if(state.page!=="tunnels")return;
+  const root=$("tunnel-map"),inspector=$("roster-inspector"),m=topology.roster;
+  const source=topology.roster.rows??state.snapshot.tunnels;
+  const selectedIndex=source.findIndex(r=>r.name===m.selected);
+  const offset=selectedIndex<0?0:Math.floor(selectedIndex/4)*4;
+  const items=source.slice(offset,offset+4);
+  if(!items.some(r=>r.name===m.selected))m.selected=items[0]?.name||null;
+  const focus=document.activeElement,focusName=focus?.dataset?.topoNode;
+  if(!force&&(root.contains(focus)||inspector.contains(focus))&&!focusName)return;
+  root.replaceChildren(topologyScene(items,"roster"));
+  inspector.replaceChildren(topologyPanel(items.find(r=>r.name===m.selected),"roster"));
+  for(const card of $("tunnels-table").querySelectorAll("[data-tunnel-card],[data-roster-row]"))card.dataset.topoSelected=String((card.dataset.tunnelCard||card.dataset.rosterRow)===m.selected);
+  if(focusName)Array.from(root.querySelectorAll("[data-topo-node]")).find(n=>n.dataset.topoNode===focusName)?.focus({preventScroll:true});
+}
+$("topology-prev").addEventListener("click",()=>{topology.overview.offset=Math.max(0,topology.overview.offset-(mobileTopology()?3:4));renderTrafficFlow(state.snapshot.tunnels,true);});
+$("topology-next").addEventListener("click",()=>{topology.overview.offset+=mobileTopology()?3:4;renderTrafficFlow(state.snapshot.tunnels,true);});
+$("topology-command").addEventListener("submit",event=>{event.preventDefault();openJumpSearch();$("jump-query").value=$("topology-query").value;$("topology-query").value="";renderJumpResults();$("jump-query").focus();});
 function engineIcon(engine){
   return ({backhaul:"tunnels",rakhsh:"horse",overal:"layers",ctunnel:"ring"})[engine]||"layers";
 }
@@ -1381,7 +1616,7 @@ function drawMetricSpark(canvas,key,samples=state.samples,token=key==="ram"?"--c
   const pts=samples.filter(p=>Number.isFinite(p[key])&&Number.isFinite(p.sample));
   const width=160,height=48;canvas.width=width;canvas.height=height;
   if(pts.length<2)return;
-  const ctx=canvas.getContext("2d"),color=shade(token),span=Math.max(1,pts.at(-1).sample-pts[0].sample),max=key==="rx"?Math.max(1,...pts.map(p=>p[key])):100;
+  const ctx=canvas.getContext("2d"),color=shade(token),span=Math.max(1,pts.at(-1).sample-pts[0].sample),max=(key==="rx"||key==="tx")?Math.max(1,...pts.map(p=>p[key])):100;
   ctx.beginPath();pts.forEach((p,i)=>{const x=2+(width-4)*(p.sample-pts[0].sample)/span,y=height-4-Math.min(1,p[key]/max)*(height-8);i?ctx.lineTo(x,y):ctx.moveTo(x,y);});
   ctx.lineWidth=2.6;ctx.strokeStyle=color;ctx.stroke();ctx.lineTo(width-2,height);ctx.lineTo(2,height);ctx.closePath();
   const fill=ctx.createLinearGradient(0,0,0,height);fill.addColorStop(0,color+"60");fill.addColorStop(1,color+"00");ctx.fillStyle=fill;ctx.fill();
@@ -1394,11 +1629,24 @@ function flowRate(row) {
 function openTunnel(name, toggle = false) {
   if(state.viewer)return;
   if (toggle && state.tunnel?.name === name) {navigate("tunnels");return;}
-  state.tunnel = {name, tab:"health", views:{}, filter:"", follow:false, confirm:false, errors:""};
+  const row=state.snapshot.tunnels.find(r=>r.name===name);
+  const tab=mobileTopology()&&row?.engine!=="manual-ip"?"config":"health";
+  state.tunnel = {name, tab, views:{}, filter:"", follow:false, confirm:false, errors:""};
   navigate("tunnelDetail");
+  if(tab==="config")tunnelRequest("config");
   $("tunnelDetail").scrollIntoView({block:"start",behavior:"auto"});
 }
 
+function routeDetailLinks(tunnel){
+  const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
+  for(const [k,v] of Object.entries({class:"detail-route-links",viewBox:"0 0 300 48",preserveAspectRatio:"none","aria-hidden":"true"}))svg.setAttribute(k,v);
+  const d="M0 11H62Q79 11 89 26T115 35H185Q202 35 212 24T238 11H300";
+  for(const cls of ["detail-route-glow","detail-route-rail","detail-route-inner","detail-route-core"]){
+    const path=document.createElementNS(svg.namespaceURI,"path");path.setAttribute("class",cls);path.setAttribute("d",d);svg.append(path);
+  }
+  {const path=document.createElementNS(svg.namespaceURI,"path");path.setAttribute("class","detail-route-arrows");path.setAttribute("d","M130 20l5 4 -5 4m9 -8 5 4 -5 4m9 -8 5 4 -5 4");svg.append(path);}
+  return svg;
+}
 function renderTunnelModal() {
   const view = state.tunnel;
   const tunnel = state.snapshot.tunnels.find(item => item.name === view?.name);
@@ -1411,11 +1659,17 @@ function renderTunnelModal() {
     tabs.splice(2,0,"overal-studio");
     if (tunnel.role === "iran") tabs.splice(4,0,"overal-usage");
   }
+  if(mobileTopology()&&tunnel.engine!=="manual-ip"){for(const k of ["health","logs","config"]){tabs.splice(tabs.indexOf(k),1);}tabs.unshift("config","logs","health");}
   const root = $("tunnel-detail");
   root.replaceChildren(make("article",{className:"card tunnel-expanded"},
-    make("header",{className:"tunnel-expanded-head"},make("h2",{},ltr(tunnel.name)),
-      make("p",{className:"muted"},ltr(joined(" / ",tunnel.engine,tunnel.transport))),
+    make("header",{className:"tunnel-expanded-head"},make("h2",{},make("i",{className:"topo-dot "+nodeTone(tunnel)}),ltr(tunnel.name)),
+      make("p",{className:"muted"},ltr(joined(" / ",tunnel.engine,tunnel.transport,t(tunnel.direction),t(tunnel.role)))),make("div",{className:"inline-actions",id:"tunnel-hero-status"}),
+      make("details",{className:"mobile-detail-menu"},make("summary",{"aria-label":t("options")},"⋯"),make("div",{},managedSpeedCompatible(tunnel)?button(t("speed"),{onclick:()=>startTunnelSpeed(tunnel.name)}):null,tunnel.peer&&tunnel.engine!=="manual-ip"?button(t("runPing"),{onclick:()=>tunnelRequest("ping")}):null,tunnel.engine!=="manual-ip"?button(t("restart"),{onclick:()=>tunnelRequest("restart")}):null,tunnel.engine!=="manual-ip"?button(t("edit"),{onclick:()=>switchTunnelTab("edit")}):null)),
       button(glyph("close"),{className:"button ghost icon-button","aria-label":t("close"),onclick:() => navigate("tunnels")})),
+    make("div",{className:"tunnel-route-scene"},
+      make("div",{className:"route-site"},art(sceneAsset("node","overview"),"route-node-art"),make("strong",{},t("localEndpoint")),ltr(tunnel.peer)),
+      make("div",{className:"route-connection "+nodeTone(tunnel)},make("span",{id:"route-status"},serviceStatus(tunnel.status),make("small",{},pingLabel(tunnel))),routeDetailLinks(tunnel)),
+      make("div",{className:"route-site route-remote"},art(sceneAsset("hero","overview"),"route-node-art"),make("strong",{},t("remoteSite")),ltr(tunnel.endpoint))),
     make("div",{className:"tunnel-expanded-tools"},
       managedSpeedCompatible(tunnel) ? button([glyph("speed"),t("speed")],{onclick:() => startTunnelSpeed(tunnel.name)}) : null,
       tunnel.peer && tunnel.engine !== "manual-ip" ? button([glyph("watchdog"),t("runPing")],{onclick:() => tunnelRequest("ping")}) : null,
@@ -1426,7 +1680,13 @@ function renderTunnelModal() {
         const active = current.status === "active";
         if (!active || window.confirm(t("confirmStop"))) tunnelRequest(active ? "stop" : "start");
       }}) : null,
-      make("div",{className:"inline-actions",id:"tunnel-hero-status"})),
+      tunnel.engine!=="manual-ip"?button([glyph("stoppedTunnel"),t("stop")],{id:"tunnel-mobile-stop",className:"button danger mobile-detail-action",onclick:()=>{if(window.confirm(t("confirmStop")))tunnelRequest("stop");}}):null,
+      tunnel.engine!=="manual-ip"?button([glyph("runningTunnel"),t("start")],{id:"tunnel-mobile-start",className:"button ghost mobile-detail-action",onclick:()=>tunnelRequest("start")}):null),
+    make("div",{className:"detail-throughput-grid"},
+      ...[["rx","tunnel-chart"],["tx","tunnel-upload-chart"]].map(([key,id])=>make("section",{className:"card detail-throughput"},
+        make("header",{},make("h3",{},glyph(key==="rx"?"download":"upload"),t(key)),make("strong",{id:"detail-"+key,dir:"ltr"},"—")),
+        make("canvas",{id,role:"img","aria-label":t(key)}))),
+      make("p",{id:"detail-traffic-source",className:"muted"})),
     make("div",{className:"detail-tabs",role:"group","aria-label":t("tunnelDetail")},tabs.map(id => button(t(id),{
       "aria-pressed":String(view.tab === id), onclick:() => switchTunnelTab(id)
     }))),
@@ -1439,6 +1699,7 @@ function refreshTunnelHeader() {
   const tunnel = state.snapshot.tunnels.find(item => item.name === state.tunnel?.name);
   if (!tunnel) return;
   $("tunnel-hero-status")?.replaceChildren(serviceStatus(tunnel.status),tag(t(tunnel.direction)),tag(t(tunnel.role)));
+  const start=$("tunnel-mobile-start"),stop=$("tunnel-mobile-stop");if(start)start.disabled=tunnel.status==="active"||!!state.tunnel?.busy;if(stop)stop.disabled=tunnel.status!=="active"||!!state.tunnel?.busy;
   const toggle = $("tunnel-toggle-service");
   if (toggle) {
     const running = tunnel.status === "active";
@@ -1457,7 +1718,10 @@ function refreshTunnelHeader() {
   }
   setTextIfPresent("detail-ping",pingLabel(tunnel));
   setTextIfPresent("detail-device",tunnel.device || "—");
-  if ($("tunnel-chart")) drawChart($("tunnel-chart"), state.tunnelSeries.get(tunnel.name) || [],120);
+  if ($("tunnel-chart")) drawChart($("tunnel-chart"), state.tunnelSeries.get(tunnel.name) || [],120,["rx"]);
+  if ($("tunnel-upload-chart")) drawChart($("tunnel-upload-chart"), state.tunnelSeries.get(tunnel.name) || [],120,["tx"]);
+  $("route-status")?.replaceChildren(serviceStatus(tunnel.status),make("small",{},pingLabel(tunnel)));
+  const connection=document.querySelector(".route-connection");if(connection)connection.className="route-connection "+nodeTone(tunnel);
 }
 function setTextIfPresent(id, value) {
   if ($(id)) setText(id,value);
@@ -1557,11 +1821,6 @@ function renderTunnelDetails() {
       make("div",{className:"tunnel-stat"},make("small",{},t(label)),make("strong",{id:"traffic-" + key,dir:"ltr"},"—"),
         make("small",{id:"traffic-split-" + key,dir:"ltr"},"—")))));
     children.push(make("div",{className:"tunnel-data-grid"},
-      formCard(t("health"),make("div",{className:"traffic-live-grid"},[["rx","↓"],["tx","↑"]].map(([side,icon]) =>
-        make("div",{className:"transfer-tile " + (side === "rx" ? "accent-number" : "")},
-          make("span",{},glyph(side),t(side)),make("strong",{id:"detail-" + side,dir:"ltr"},"—")))),
-        make("canvas",{id:"tunnel-chart",role:"img","aria-label":t("traffic")}),
-        make("p",{id:"detail-traffic-source",className:"muted"})),
       formCard(t("details"),make("dl",{className:"detail-list"},[[t("endpoint"),tunnel.endpoint],
         [t("localEndpoint"),tunnel.peer],[t("routeInterface"),tunnel.device]].map(([label,content],index) =>
         make("div",{},make("dt",{},label),make("dd",{id:index === 2 ? "detail-device" : null},ltr(content || "—"))))),
@@ -1687,6 +1946,7 @@ function renderTunnelDetails() {
     } else if (!view.errors) children.push(message(t("loading")));
   } else if (view.tab === "config") {
     const editor = value?.editable ? make("textarea",{dir:"ltr",rows:16,spellcheck:"false",value:value.text,"aria-label":t("config")}) : null;
+    children.push(make("dl",{className:"detail-config-summary detail-list"},[[t("localEndpoint"),tunnel.peer,"topology"],[t("endpoint"),tunnel.endpoint,"tunnels"],[t("routeInterface"),tunnel.device,"layers"],[t("engine"),joined(" / ",tunnel.engine,tunnel.transport),"cores"]].map(([label,content,icon])=>make("div",{},make("dt",{},glyph(icon),label),make("dd",{},ltr(content||"—"))))));
     children.push(formCard(t("configView"),value ? make("p",{className:"muted"},t(value.editable ? "configNumeric" : "configCLI")) : null,
       editor || outputBlock(value?.text),
       editor ? button(t("saveConfig"),{onclick:() => tunnelRequest("config",{text:editor.value})},"primary") : null));
@@ -1976,8 +2236,9 @@ async function pollJob() {
       if (event.type === "stage") job.stage = event.value;
       if (event.type === "note") job.note = event;
       if (event.type === "diagnostics") job.diagnostics = event.text;
-      if (event.type === "board") job.board = {...event,rows:[],completed:0,index:0,seq:event.seq};
+      if (event.type === "board") { job.board = {...event,rows:[],completed:0,index:0,seq:event.seq}; job.raceSamples=[]; }
       if (event.type === "progress" && job.board) {
+        collectRaceSample(job,event);
         job.board.rows[event.index] = event;
         job.board.completed = event.completed;
         job.board.index = event.index;
@@ -2058,6 +2319,7 @@ function renderWorkflow(force = false) {
   const inline = Boolean(workflowPage(job.flow));
   if (!inline) showModal(t(job.flow));
   if (job.flow === "managed") renderSpeedMeter();
+  if (benchFlow(job.flow) && state.page === "bench") recentBench();
   const modal = workflowHost(job.flow);
   if ($("workflow") && !$("workflow").parentElement.isSameNode(modal)) $("workflow").remove();
   let target = $("workflow");
@@ -2216,6 +2478,181 @@ function benchStepper(job) {
   const active = job.finished ? stages.length - 1 : job.board ? stages.length - 2 :
     job.links.length || (job.flow === "peer" && job.promptCount > 1) ? 1 : 0;
   return make("ol",{className:"wizard-steps workflow-steps","aria-label":t("testSteps")},stepStrip(stages,active));
+}
+
+/* Vehicle for measured data only: each lane spans its own recorded sample order.
+ * No generated, interpolated or seeded traffic samples enter this model. */
+function advancedRaceModel(job, history) {
+  const hasJob = job && (job.flow === "coordinator" || job.flow === "peer" || job.flow === "overal-smart");
+  const records = [];
+  const routeKey = row => [row.engine,row.transport,row.direction].map(v=>typeof v==="string"?v:"").join("/");
+  // A zero in a failed/UDP-only result is not proof of a measured throughput.
+  const isMeasured = row => row && typeof row.engine==="string" && row.engine &&
+    Number.isFinite(row.mbps) && row.mbps>0;
+  if (hasJob) {
+    for (const point of (job.raceSamples || [])) if(isMeasured(point))records.push(point);
+    const already=new Set(records.map(routeKey));
+    const fallback=row=>{
+      if(!isMeasured(row)||already.has(routeKey(row)))return;
+      records.push(row);already.add(routeKey(row));
+    };
+    for (const [index,row] of (job.board?.rows || []).entries()) {
+      if (!row?.data || !job.board.cases?.[index]) continue;
+      const [engine,transport,direction] = job.board.cases[index],d=row.data;
+      fallback({engine,transport,direction,mbps:d.mbps,rtt:d.rtt,loss:d.loss});
+    }
+    for (const row of job.results || []) fallback(row);
+  } else {
+    for (const entry of [...(history || [])].reverse()) {
+      const row = entry?.winner || entry?.measurement;
+      if (isMeasured(row)) records.push(row);
+    }
+  }
+  const grouped = new Map();
+  for (const row of records) {
+    if (!row || typeof row.engine !== "string" || !row.engine || !Number.isFinite(row.mbps) || row.mbps <= 0) continue;
+    const key = routeKey(row);
+    const lane = grouped.get(key) || {label:[row.engine,row.transport,row.direction].filter(Boolean).join(" / "),engine:row.engine,points:[]};
+    // Consecutive duplicates in status updates represent the same measurement.
+    const point = {mbps:row.mbps,rtt:Number.isFinite(row.rtt)?row.rtt:null,loss:Number.isFinite(row.loss)?row.loss:null};
+    const last=lane.points.at(-1);
+    if (!last || !hasJob || point.mbps!==last.mbps || point.rtt!==last.rtt || point.loss!==last.loss) lane.points.push(point);
+    lane.points=lane.points.slice(-96);
+    grouped.set(key,lane);
+  }
+  const ranked=[...grouped.values()].sort((a,b)=>b.points.at(-1).mbps-a.points.at(-1).mbps);
+  return {lanes:ranked.slice(0,4),ranked:ranked.slice(0,12),hasJob,live:!!(hasJob&&!job.finished),
+    recordCount:records.length,primary:hasJob?job.board?.cases?.[job.board.index]:null,
+    latest:hasJob?job.board?.rows?.[job.board.index]:null};
+}
+function collectRaceSample(job,event) {
+  if (!benchFlow(job.flow) || !job.board?.cases?.[event.index]) return;
+  const [engine,transport,direction]=job.board.cases[event.index],data=event.data||{};
+  if (!Number.isFinite(data.mbps) || data.mbps <= 0) return;
+  const row={engine,transport,direction,mbps:data.mbps,rtt:data.rtt,loss:data.loss};
+  const trace=job.raceSamples||(job.raceSamples=[]),last=trace.at(-1);
+  if (!last || ["engine","transport","direction","mbps","rtt","loss"].some(key=>last[key]!==row[key])) {
+    trace.push(row);if(trace.length>512)trace.shift();
+  }
+}
+function advancedSVG(tag,attrs={},children=[]) {
+  const node=document.createElementNS?document.createElementNS("http://www.w3.org/2000/svg",tag):document.createElement(tag);
+  for(const [key,value] of Object.entries(attrs))node.setAttribute(key,String(value));
+  for(const child of children)node.append(child);
+  return node;
+}
+function advancedRaceCanvas(model) {
+  // Perspective is an orthographic projection of independent lanes. Vertical
+  // exaggeration uses a common throughput scale and the axis states that scale.
+  const svg=advancedSVG("svg",{viewBox:"0 0 800 312",class:"adv-race-graph",role:"img","aria-label":t("advRacePlot")});
+  const label=(x,y,text,attrs={})=>{const el=advancedSVG("text",{x,y,...attrs});el.textContent=text;return el;};
+  const line=(x1,y1,x2,y2,attrs={})=>advancedSVG("line",{x1,y1,x2,y2,...attrs});
+  const max=Math.max(1,...model.lanes.flatMap(l=>l.points.map(p=>p.mbps)));
+  const nominal=max/6,scale=10 ** Math.floor(Math.log10(nominal));
+  const tick=([1,2,2.5,5,10].find(v=>v*scale>=nominal)||10)*scale;
+  const top=tick*6;
+  const defs=advancedSVG("defs");
+  const gradient=advancedSVG("linearGradient",{id:"adv-race-fill",x1:"0",y1:"0",x2:"0",y2:"1"},[
+    advancedSVG("stop",{offset:"0%","stop-color":"var(--adv-ice-bright)","stop-opacity":".94"}),
+    advancedSVG("stop",{offset:"15%","stop-color":"var(--adv-ice)","stop-opacity":".65"}),
+    advancedSVG("stop",{offset:"56%","stop-color":"var(--adv-ice)","stop-opacity":".17"}),
+    advancedSVG("stop",{offset:"100%","stop-color":"var(--adv-ice)","stop-opacity":".015"})]);
+  const floorGrad=advancedSVG("linearGradient",{id:"adv-race-floor",x1:"0",y1:"0",x2:"0",y2:"1"},[
+    advancedSVG("stop",{offset:"0%","stop-color":"var(--adv-surface)"}),advancedSVG("stop",{offset:"100%","stop-color":"var(--adv-deep)"})]);
+  defs.append(gradient,floorGrad);svg.append(defs);
+  const laneCount=model.lanes.length||4,laneGap=23,amplitude=143,base=286,w=630,shear=62;
+  const floor=(depth)=>({x:135-depth*24,y:base-depth*laneGap});
+  const first=floor(0),last=floor(laneCount-1);
+  svg.append(advancedSVG("polygon",{points:`${first.x},${first.y} ${first.x+w},${first.y-shear} ${last.x+w},${last.y-shear} ${last.x},${last.y}`,fill:"url(#adv-race-floor)",stroke:"currentColor",class:"adv-grid-floor"}));
+  for(let i=0;i<=24;i++)svg.append(line(first.x+i*w/24,first.y-i*shear/24,last.x+i*w/24,last.y-i*shear/24,{class:"adv-gridline"}));
+  for(let d=0;d<laneCount;d++){const p=floor(d);svg.append(line(p.x,p.y,p.x+w,p.y-shear,{class:"adv-gridline"}));}
+  for(let n=0;n<=6;n++){
+    const yy=last.y-amplitude*n/6;
+    svg.append(line(54,yy,54,yy+1,{class:"adv-axis"}),line(54,yy,last.x+w,yy-shear,{class:"adv-gridline adv-grid-dash"}));
+    svg.append(label(48,yy+4,displayNumber(top*n/6,1),{"text-anchor":"end",class:"adv-axis-label"}));
+  }
+  svg.append(line(54,last.y-amplitude,54,last.y,{class:"adv-axis"}),label(8,15,"Mbps",{class:"adv-axis-label"}));
+  // Samples arrive irregularly and per-engine. Label the projected axis
+  // with record positions, not invented seconds or pause durations.
+  const longest=Math.max(1,...model.lanes.map(l=>l.points.length));
+  const tickCount=Math.min(5,longest-1);
+  svg.append(line(first.x,first.y,first.x+w,first.y-shear,{class:"adv-axis adv-axis-floor"}));
+  for(let i=0;i<=tickCount;i++){
+    const frac=tickCount?i/tickCount:0,x=first.x+frac*w,y=first.y-frac*shear;
+    svg.append(line(x,y,x,y+7,{class:"adv-axis"}),label(x,y+21,String(Math.round(1+frac*(longest-1))),{"text-anchor":"middle",class:"adv-axis-label"}));
+  }
+  svg.append(label(415,308,t("advSampleOrder"),{"text-anchor":"middle",class:"adv-axis-label adv-axis-note"}));
+  // Back-to-front: strongest measured lane at the farthest projection; each
+  // curve preserves the same real Mbps scale and only connects observed samples.
+  for(const [index,lane] of model.lanes.entries()) {
+    const depth=model.lanes.length-1-index,{x:bx,y:by}=floor(depth),points=lane.points;
+    const baseAt=x=>by-(x-bx)*shear/w;
+    const coords=points.map((p,n)=>{const x=bx+(points.length===1?.50:n/(points.length-1))*w;return [x,baseAt(x)-amplitude*p.mbps/top]});
+    const d=coords.map(([x,yy],n)=>(n?"L":"M")+x.toFixed(2)+","+yy.toFixed(2)).join(" ");
+    if(coords.length>1){
+      svg.append(advancedSVG("path",{d:d+" L"+coords.at(-1)[0]+","+baseAt(coords.at(-1)[0])+" L"+coords[0][0]+","+baseAt(coords[0][0])+" Z",fill:"url(#adv-race-fill)",class:"adv-waterfall"}));
+      // Draw a transparent mesh interpolating only between observed points.
+      for(let j=1;j<coords.length;j++){
+        const [x0,y0]=coords[j-1],[x1,y1]=coords[j];
+        const meshSteps=Math.max(1,Math.min(6,Math.ceil(144/(coords.length-1))));
+        for(let k=0;k<meshSteps;k++){
+          const frac=k/meshSteps,x=x0+(x1-x0)*frac,y=y0+(y1-y0)*frac;
+          svg.append(line(x,y,x,baseAt(x),{class:"adv-waterfall-line"}));
+        }
+      }
+      for(let level=1;level<5;level++){
+        const grid=coords.map(([x,y],n)=>(n?"L":"M")+x.toFixed(2)+","+(baseAt(x)+(y-baseAt(x))*level/5).toFixed(2)).join(" ");
+        svg.append(advancedSVG("path",{d:grid,fill:"none",class:"adv-waterfall-grid"}));
+      }
+      svg.append(advancedSVG("path",{d,fill:"none",class:"adv-waterline"}));
+    }
+    for(const [xx,yy] of coords)svg.append(advancedSVG("circle",{cx:xx,cy:yy,r:coords.length===1?4:1.2,class:"adv-water-dot"}));
+    const ly=coords[0][1]+14;
+    const duplicate=model.lanes.some(other=>other!==lane&&other.engine===lane.engine);
+    const laneName=duplicate?lane.label:lane.engine;
+    const badgeWidth=duplicate?Math.min(186,Math.max(92,laneName.length*7.2)):92;
+    const badge=advancedSVG("path",{d:`M ${bx-13} ${ly-20} h ${badgeWidth} l 7 28 h -${badgeWidth+14} z`,class:"adv-lane-badge"});
+    const name=label(bx-13+badgeWidth/2,ly-2,laneName,{"text-anchor":"middle",class:"adv-lane-label"});
+    if(duplicate){name.setAttribute("textLength",String(badgeWidth-14));name.setAttribute("lengthAdjust","spacingAndGlyphs");}
+    svg.append(badge,name);
+  }
+  return svg;
+}
+function advancedRace(job) {
+  const model=advancedRaceModel(job,state.history),live=model.live;
+  const latest=model.latest?.data||{},primary=model.primary;
+  const latestRows=model.ranked;
+  const max=latestRows[0]?.points.at(-1).mbps||1;
+  const status=live?tag(t("advRunning"),"warning"):tag(t(model.hasJob?"results":"advHistoric"));
+  const value=(n,unit)=>Number.isFinite(n)?num(n,1)+" "+unit:"—";
+  const stat=(key,n,unit,icon)=>make("div",{className:"adv-stat"},icon?glyph(icon):null,make("small",{},t(key)),make("strong",{dir:"ltr"},value(n,unit)));
+  const measured=latestRows.map(r=>r.points.at(-1)),validRTT=measured.filter(p=>Number.isFinite(p.rtt)),validLoss=measured.filter(p=>Number.isFinite(p.loss));
+  const average=rows=>rows.length?rows.reduce((s,n)=>s+n,0)/rows.length:null;
+  const rankings=latestRows.length?make("div",{className:"adv-rank-list"},latestRows.map((lane,index)=>{
+    const row=lane.points.at(-1);
+    return make("div",{className:"adv-rank-row"},make("span",{className:"adv-rank-num"},num(index+1)),
+      make("div",{className:"adv-rank-name"},make("strong",{dir:"auto",title:lane.label},latestRows.some(other=>other!==lane&&other.engine===lane.engine)?lane.label:lane.engine),
+        make("progress",{max:Math.max(1,max),value:row.mbps,"aria-label":lane.label+" Mbps"})),
+      make("bdi",{dir:"ltr"},value(row.mbps,"Mbps")),make("small",{dir:"ltr"},index?num((row.mbps/max-1)*100,1)+"%":"—"),make("small",{dir:"ltr"},value(row.rtt,"ms")),make("small",{dir:"ltr"},value(row.loss,"%")));
+  })):message(t("advNoSamples"));
+  return make("article",{className:"card adv-bench-race"},
+    make("header",{className:"adv-race-heading"},make("div",{},make("h2",{},t("advRaceTitle")),make("p",{},t(live?"advSessionMeasured":model.hasJob?"advSessionResults":"advHistoricHint"))),status),
+    make("div",{className:"adv-race-grid"},
+      make("section",{className:"adv-race-plot"},advancedRaceCanvas(model),
+        !model.lanes.length?make("div",{className:"adv-race-empty"},glyph("bench"),make("strong",{},t("advNoSamples")),make("small",{},t("advRaceEmptyHint"))):null),
+      make("section",{className:"adv-active-test"},make("header",{className:"adv-active-head"},glyph("ring"),make("div",{},make("h3",{},t("advActiveTest")),make("strong",{className:"adv-engine",dir:"auto"},primary?primary[0]:"—")),
+        model.latest?tag(t("benchState_"+model.latest.status),model.latest.status==="OK"?"good":"warning"):null),
+        make("div",{className:"adv-active-metrics"},stat("rtt",latest.rtt,"ms"),stat("loss",latest.loss,"%"),stat("rx",latest.mbps,"Mbps"),stat("tx",latest.ul_mbps,"Mbps")),
+        primary?make("div",{className:"adv-active-info"},make("div",{},glyph("tunnels"),make("small",{},t("advTransport")),make("bdi",{},primary[1]||"—")),make("div",{},glyph("balance"),make("small",{},t("advDirection")),make("bdi",{},primary[2]||"—")),make("div",{},glyph("statistics"),make("small",{},t("advObserved")),make("bdi",{},num(model.recordCount)))):null,
+        model.hasJob&&job.board?make("div",{className:"adv-case-progress"},make("small",{},t("cases")+" · "+num(job.board.completed)+" / "+num(job.board.cases.length)),
+          make("progress",{max:Math.max(1,job.board.cases.length),value:job.board.completed,"aria-label":t("complete")})):null,
+        live?button(t("cancel"),{onclick:()=>cancelWorkflow(job)},"danger"):null),
+      make("section",{className:"adv-rank"},make("h3",{},t(live||model.hasJob?"advLatestRanking":"advHistoricRanking")),
+        make("div",{className:"adv-rank-header"},make("span",{},"#"),make("span",{},t("engine")),make("span",{},"Mbps"),make("span",{},t("advDiff")),make("span",{},t("rtt")),make("span",{},t("loss"))),rankings,
+        make("h3",{className:"adv-comparison-title"},t("advComparison")),
+        make("div",{className:"adv-comparison"},stat("advBestSample",measured[0]?.mbps,"Mbps","speed"),stat("advRatio",measured.length?measured[0].mbps/measured.at(-1).mbps:null,"×","layers"),
+          stat("advAverageRTT",average(validRTT.map(x=>x.rtt)),"ms","tunnels"),stat("advAverageLoss",average(validLoss.map(x=>x.loss)),"%","watchdog")))),
+    make("small",{className:"adv-race-note"},t("advRaceNote")));
 }
 
 function benchmarkBoard(job) {
@@ -2523,8 +2960,8 @@ Object.assign(translations, {
   endpointCopy:["Copy endpoint","کپی آدرس اتصال"], errorDeployment:["Open the deployment details for the error.","جزئیات راه‌اندازی را برای دیدن خطا باز کنید."]
 });
 
-function controlField(label, input) {
-  return make("label",{className:"form-field"},make("span",{},label),input);
+function controlField(label, input, icon=null) {
+  return make("label",{className:"form-field"+(icon?" wizard-icon-field":"")},make("span",{},label),icon?make("div",{className:"wizard-input-icon"},glyph(icon),input):input);
 }
 function wizardField(label, options, value, name, onChange, fieldId = null) {
   const input = wizardChoices(options.map(([id,title]) => ({id,title})),{name,selected:[String(value)],
@@ -2636,7 +3073,7 @@ function wizardAddress(key, required = false, family) {
   return controlField(t(iran ? "endpointIr" : "endpointForeign"),
     make("input",{dir:"ltr",name:key,value:d[key],required:required ? "" : null,
       inputmode:"text",spellcheck:"false",placeholder:family === 6 ? (iran ? "2001:db8::1" : "2001:db8::2") : (iran ? "192.0.2.1" : "192.0.2.2"),
-      oninput:event => {d[key] = event.target.value.trim();}}));
+      oninput:event => {d[key] = event.target.value.trim();}}),"topology");
 }
 
 function wizardDestination(c) {
@@ -2767,7 +3204,7 @@ function renderSettings() {
     return controlField(label,make("input",{...attributes,dir:"ltr",value,autocomplete:"off",
       type:field.secret ? "password" : field.type === "number" ? "number" : "text",
       required:field.required ? "" : null,placeholder:field.secret ? t("skip") : "",
-      oninput:event => {d.values[field.id] = event.target.value;}}));
+      oninput:event => {d.values[field.id] = event.target.value;}}),/CIDR|IP|address/i.test(field.id)?"topology":/MTU/i.test(field.id)?"layers":/port/i.test(field.id)?"watchdog":field.secret?"settings":"cores");
   });
   replace(target,make("h3",{},t("wizardSecurity")),
     schema.requiresForeign || schema.ipVersion ? make("div",{className:"field-grid"},
@@ -3144,6 +3581,53 @@ function formatBalanceBytes(bytes) {
   return (bytes / 1024 ** 2).toFixed(1) + " MiB";
 }
 
+function advancedBalanceMap(view) {
+  const routes=Array.isArray(view.routes)?view.routes:[],configured=Array.isArray(view.configured)?view.configured:[];
+  const list=(view.active?routes:configured).slice(0,8);
+  const status=row=>!view.active?["balOff",""]:row.draining?["balDraining","warning"]:
+    row.udpHealthy||row.healthy&&row.routingBlock!=="destination"?["balHealthy","good"]:
+      row.reason==="pending"||row.udpReason==="pending"?["balReason_pending",""]:["balDown","bad"];
+  const routeCards=list.map((row,index)=>{
+    const [label,tone]=status(row),preferred=!!(view.active&&(row.preferred||row.name===view.preferred||row.name===view.manualPath));
+    return make("div",{className:"adv-backend "+(tone||"unknown")+(preferred?" selected":"")},
+      make("span",{className:"adv-route-id",dir:"ltr"},"R"+(index+1)),
+      make("div",{},make("strong",{dir:"auto"},row.name||"—"),make("small",{dir:"auto"},[row.engine,row.transport].filter(Boolean).join(" / ")||"—")),
+      tag(t(label),tone));
+  });
+  const fabric=advancedSVG("svg",{class:"adv-routing-lines",viewBox:"0 0 1000 500",preserveAspectRatio:"none","aria-hidden":"true"});
+  const markers=advancedSVG("defs");
+  for(const color of ["ready","good","warning","bad","unknown"]){
+    markers.append(advancedSVG("marker",{id:"adv-route-arrow-"+color,viewBox:"0 0 10 10",refX:"7",refY:"5",markerUnits:"strokeWidth",markerWidth:"4",markerHeight:"4",orient:"auto"},
+      [advancedSVG("path",{d:"M 1 1 L 8 5 L 1 9",fill:"none",stroke:"context-stroke","stroke-width":"1.5"})]));
+  }
+  fabric.append(markers,advancedSVG("path",{d:"M 148 250 L 323 250 L 495 250",class:"adv-route-wire "+(view.active?"ready":"unknown"),"marker-mid":"url(#adv-route-arrow-"+(view.active?"ready":"unknown")+")"}));
+  for(const [index,row] of list.entries()){
+    const y=500*(index+.5)/list.length,[,tone]=status(row);
+    const chosen=!!(view.active&&(row.preferred||row.name===view.preferred||row.name===view.manualPath));
+    const wireTone=tone==="good"&&!chosen?"ready":tone||"unknown";
+    fabric.append(advancedSVG("path",{d:`M 495 250 C 610 250 580 ${y} 680 ${y} L 860 ${y}`,class:"adv-route-wire "+wireTone,"marker-mid":"url(#adv-route-arrow-"+wireTone+")"}));
+  }
+  const col=(k,value)=>make("div",{className:"adv-stat"},make("small",{},t(k)),make("strong",{dir:"auto"},value));
+  return make("section",{className:"adv-balance-scene"},
+    make("div",{className:"adv-balance-title"},make("div",{},make("h3",{},t("advRoutingFabric")),make("p",{},t("advRoutingHint"))),
+      tag(t(view.active?"balOn":"balOff"),view.active?"good":"")),
+    make("div",{className:"adv-router-topology"},fabric,
+      make("div",{className:"adv-ingress"},glyph("tunnels"),make("strong",{},t("advIngress")),make("small",{dir:"ltr"},view.listenPort?joined(":",view.listenAddress,view.listenPort):"—"),
+        view.active&&view.protocols?.length?tag(view.protocols.join(" / ").toUpperCase(),"good"):null),
+      make("div",{className:"adv-router-body"},make("img",{src:"/kerov-router.webp",alt:"","aria-hidden":"true",decoding:"async"}),
+        make("div",{className:"adv-router-caption"},"KEROV",make("small",{},t(view.active?"balOn":"balOff")))),
+      make("div",{className:"adv-route-endpoints"},routeCards.length?routeCards:message(t("balNoTunnels")),
+        (view.active?routes:configured).length>list.length?make("small",{},num((view.active?routes:configured).length-list.length)+" "+t("advMoreRoutes")):null)),
+    make("div",{className:"adv-balance-policy-strip"},col("advRoutePolicy",view.appliedStrategy?balanceStrategyLabel(view.appliedStrategy):"—"),
+      col("balPreferred",view.active?(view.preferred||view.manualPath||"—"):"—"),
+      col("balUsableRoutes",view.active?num(routes.filter(row=>!row.draining&&(row.udpHealthy||row.healthy&&row.routingBlock!=="destination")).length)+" / "+num(configured.length):num(configured.length))),
+    view.active&&routes.length?make("section",{className:"adv-route-table"},make("h3",{},t("advRouteTable")),
+      table(["name","status","balWeight","balActive","balLatency","balAssigned"].map(t),routes.map(row=>{
+        const [label,tone]=status(row);return [make("strong",{dir:"auto",className:(row.preferred||row.name===view.preferred||row.name===view.manualPath)?"adv-route-preferred":""},row.name),tag(t(label),tone),num(row.weight,1),
+          num(row.active),Number.isFinite(row.latency)?num(row.latency,1)+" ms":"—",num(row.total)];
+      }))):null);
+}
+
 function renderBalanceStatus(view, force = false) {
   const status = $("balance-status");
   if (!force && (balanceMutation || status.contains(document.activeElement))) return;
@@ -3176,6 +3660,7 @@ function renderBalanceStatus(view, force = false) {
   status.replaceChildren(make("p", {}, t(view.active ? "balOn" : "balOff") +
     (view.active ? " · " + (view.protocols || ["tcp"]).join(" / ").toUpperCase() + " " + joined(":",view.listenAddress,view.listenPort) : "")));
   const routes=view.routes||[];
+  status.append(advancedBalanceMap(view));
   $("route-counts").replaceChildren(...(view.active?pulse([["tcpReady",num(routes.filter(r=>r.healthy).length)+" / "+num(routes.length)],["udpReady",num(routes.filter(r=>r.udpHealthy).length)+" / "+num(routes.length)],["drainCount",num(routes.filter(r=>r.draining).length)]]):[]));
   if (!view.active) return;
   if (view.collecting) status.append(message(t("balCollecting")));
@@ -3706,7 +4191,10 @@ $("sign-in").addEventListener("submit",async event => {
 });
 
 document.addEventListener("click",async event => {
-  const control = event.target.closest("[data-act],[data-page],[data-flow]");
+  // The panel container also has data-page for CSS. Only interactive
+  // navigation controls may trigger a page transition; otherwise clicking
+  // a chart option or field needlessly destroys its current DOM/state.
+  const control = event.target.closest("button[data-act],button[data-page],button[data-flow],a[data-act],a[data-page],a[data-flow]");
   if (!control) return;
   if (control.dataset.page) { if (control.tagName === "A") event.preventDefault(); navigate(control.dataset.page); }
   if (control.dataset.flow) openFlow(control.dataset.flow);
@@ -3736,6 +4224,7 @@ document.addEventListener("click",async event => {
       else {clearTimeout(state.poll);clearTimeout(balanceTimer);}
       updateStatus();
       break;
+    case "back-tunnels": navigate("tunnels");break;
     case "more-navigation": {const opening=control.getAttribute("aria-expanded")!=="true";setMobileMenu(opening);if(opening)$("mobile-nav-toggle").scrollIntoView({block:"start"});break;}
     case "mobile-navigation": setMobileMenu(control.getAttribute("aria-expanded") !== "true"); break;
     case "search": openJumpSearch(); break;
@@ -3834,31 +4323,57 @@ function renderAudit(report) {
   })));
 }
 function renderDoctor(report) {
-  const root=$("doctor-result"), platform=report.platform||{}, resources=report.resources||{}, backups=report.backups||{};
-  const specs=(name,value,unit)=>[name,Number.isFinite(value)?num(value,1)+" "+unit:"—"];
-  const list=(items,label)=>make("section",{},make("h3",{},t(label)),
+  const root=$("doctor-result"),platform=report.platform||{},resources=report.resources||{},backups=report.backups||{};
+  const dependencies=Array.isArray(report.dependencies)?report.dependencies:[],cores=Array.isArray(report.cores)?report.cores:[],
+    services=Array.isArray(report.services)?report.services:[],warnings=Array.isArray(report.warnings)?report.warnings:[];
+  const val=(n,suffix)=>Number.isFinite(n)?num(n,1)+" "+suffix:"—";
+  const labelFor=(tone)=>t(tone==="good"?"advHealthy":tone==="warning"?"warnings":tone==="bad"?"advNeedsReview":"unknown");
+  const toneFor=(n,limit)=>Number.isFinite(n)?n>=limit?"warning":"good":"";
+  const module=(label,icon,value,tone,hint)=>make("div",{className:"adv-doctor-module "+(tone||"unknown")},
+    glyph(icon),make("div",{},make("h3",{},t(label)),make("strong",{dir:"auto"},value),make("small",{},hint)),tag(labelFor(tone),tone));
+  const checklist=(label,summary,tone)=>make("div",{className:"adv-diag-row "+(tone||"unknown")},
+    make("span",{className:"adv-diag-dot","aria-hidden":"true"},tone==="good"?"✓":tone==="warning"||tone==="bad"?"!":"?"),
+    make("strong",{},t(label)),tag(labelFor(tone),tone),make("small",{dir:"auto"},summary));
+  const list=(items,label)=>make("details",{className:"adv-diagnostic-detail"},make("summary",{},t(label)+" · "+num(items.length)),
     items.length?make("ul",{className:"diagnostic-list"},items.map(item=>
       make("li",{},tag(t(item.present?"doctorPresent":"doctorMissing"),item.present?"good":item.optional?"warning":"bad"),
         ltr(item.name)," · ",t(item.optional?"doctorOptional":"doctorRequired")))):message("—"));
-  const dependencies=Array.isArray(report.dependencies)?report.dependencies:[], cores=Array.isArray(report.cores)?report.cores:[];
-  const services=Array.isArray(report.services)?report.services:[], warnings=Array.isArray(report.warnings)?report.warnings:[];
-  root.replaceChildren(make("div",{className:"diagnostic-summary"},
-    make("div",{className:"op-row"},make("bdi",{},[platform.os,platform.version,platform.architecture].filter(Boolean).join(" · ")||"—"),
-      typeof platform.supported==="boolean"?tag(t(platform.supported?"doctorSupported":"doctorUnsupported"),platform.supported?"good":"bad"):null),
-    make("div",{className:"pulse"},pulse([
-      specs("cpu",resources.cpu_percent,"%"),specs("ram",resources.memory_percent,"%"),specs("disk",resources.disk_percent,"%"),
-      specs("ram",resources.memory_available_mib,"MiB"),specs("disk",resources.disk_free_gib,"GiB"),
-      ["doctorEncBackups",num(backups.encrypted_count)],["doctorLegacyBackups",num(backups.legacy_count)]
-    ])),
-    make("section",{},make("h3",{},t("warnings")),warnings.length?make("ul",{className:"diagnostic-list"},warnings.filter(w=>w!=null).map(w=>make("li",{},String(w)))):message(t("doctorNoIssues"))),
-    list(dependencies,"doctorDeps"),list(cores,"cores"),
-    make("section",{},make("h3",{},t("doctorServices")),services.length?
+  const absent=list=>list.filter(x=>x.present===false&&!x.optional).length;
+  const serviceFailures=services.filter(row=>row.status==="failed").length;
+  const serviceUnknown=services.filter(row=>!row.status||row.status==="unknown").length;
+  const configBad=services.filter(row=>["missing","empty","invalid","unverified"].includes(row.config)).length;
+  const backupKnown=Number.isFinite(backups.encrypted_count)&&Number.isFinite(backups.legacy_count);
+  root.replaceChildren(make("div",{className:"adv-doctor-layout"},
+    make("section",{className:"adv-exploded-scene"},
+      make("div",{className:"adv-machine"},make("img",{src:"/kerov-exploded.webp",alt:"","aria-hidden":"true",decoding:"async"})),
+      make("div",{className:"adv-doctor-modules"},
+        module("cpu","cpu",val(resources.cpu_percent,"%"),toneFor(resources.cpu_percent,85),t("advLocalUsage")),
+        module("ram","ram",val(resources.memory_percent,"%"),toneFor(resources.memory_percent,85),val(resources.memory_available_mib,"MiB")+" "+t("advAvailable")),
+        module("disk","disk",val(resources.disk_percent,"%"),toneFor(resources.disk_percent,90),val(resources.disk_free_gib,"GiB")+" "+t("advAvailable")),
+        module("doctorSupport","tools",[platform.os,platform.version,platform.architecture].filter(Boolean).join(" · ")||"—",
+          typeof platform.supported==="boolean"?platform.supported?"good":"warning":"",t("advPlatform")))),
+    make("section",{className:"adv-doctor-checks"},
+      make("div",{className:"card-heading"},make("h3",{},t("advChecklist")),make("small",{},state.doctorCheckedAt?t("advLastRun")+": "+new Date(state.doctorCheckedAt).toLocaleString(state.lang==="fa"?"fa-IR":"en-GB"):t("advRecordedCheck"))),
+      checklist("cpu",val(resources.cpu_percent,"%"),toneFor(resources.cpu_percent,85)),
+      checklist("ram",val(resources.memory_percent,"%"),toneFor(resources.memory_percent,85)),
+      checklist("disk",val(resources.disk_percent,"%"),toneFor(resources.disk_percent,90)),
+      checklist("doctorDeps",num(absent(dependencies))+" / "+num(dependencies.filter(d=>!d.optional).length)+" "+t("doctorMissing"),dependencies.length?absent(dependencies)?"bad":"good":""),
+      checklist("cores",num(absent(cores))+" / "+num(cores.filter(d=>!d.optional).length)+" "+t("doctorMissing"),cores.length?absent(cores)?"bad":"good":""),
+      checklist("doctorServices",num(serviceFailures)+" / "+num(services.length)+" "+t("failed"),services.length?serviceFailures?"bad":serviceUnknown?"warning":"good":""),
+      checklist("doctorConfig",num(configBad)+" / "+num(services.length)+" "+t("advNeedsReview"),services.length?configBad?"warning":"good":""),
+      checklist("advBackups",(backupKnown?num(backups.encrypted_count)+" "+t("advArchives"):"—"),backupKnown?backups.encrypted_count?"good":"warning":""))),
+    make("div",{className:"adv-doctor-detail-grid"},list(dependencies,"doctorDeps"),list(cores,"cores"),
+      make("details",{className:"adv-diagnostic-detail adv-diag-notes",open:warnings.length>0},make("summary",{},t("warnings")+" · "+num(warnings.length)),warnings.length?
+        make("ul",{className:"diagnostic-list"},warnings.filter(w=>w!=null).map(w=>make("li",{},String(w)))):message(t("doctorNoIssues"))),
+      make("details",{className:"adv-diagnostic-detail"},make("summary",{},t("advBackups")),make("div",{className:"pulse"},pulse([
+        ["doctorEncBackups",num(backups.encrypted_count)],["doctorLegacyBackups",num(backups.legacy_count)]])))),
+    make("section",{className:"adv-doctor-service-list"},make("h3",{},t("doctorServices")),services.length?
       table(["name","status","auditOutcome","doctorReason","ram","doctorCpuTime","doctorRestarts","doctorConfig"].map(t),
         services.map(row=>[ltr(row.name),serviceStatus(row.status),ltr(row.result||"—"),ltr(row.reason||"—"),
-          Number.isFinite(row.memory_mib)?num(row.memory_mib,1)+" MiB":"—",Number.isFinite(row.cpu_seconds)?num(row.cpu_seconds,1)+" s":"—",
-          num(row.restarts),ltr(row.config||"—")])):message("—"))
-  ));
+          val(row.memory_mib,"MiB"),val(row.cpu_seconds,"s"),num(row.restarts),ltr(row.config||"—")])):message("—"))
+  );
 }
+
 async function runDoctor() {
   if(state.viewer||$("panel").hidden)return;
   const root=$("doctor-result"), control=$("doctor-run"), revision=state.authRevision;
@@ -3866,7 +4381,7 @@ async function runDoctor() {
   try {
     const data=await api("/api/doctor");
     if(state.authRevision!==revision||state.viewer||$("panel").hidden)return;
-    state.doctorData=data;renderDoctor(data);
+    state.doctorData=data;state.doctorCheckedAt=Date.now();renderDoctor(data);
   }catch(error){if(state.authRevision===revision)root.replaceChildren(message(tr(error.message)));}
   finally{control.disabled=false;}
 }
@@ -3885,10 +4400,11 @@ $("doctor-run").addEventListener("click",runDoctor);
 $("audit-refresh").addEventListener("click",loadAudit);
 
 const paths4={
+  search:"M10 3a7 7 0 1 1 0 14 7 7 0 1 1 0-14M15 15l6 6",
   restart:"M4 11a8 8 0 1 1 2 7M4 4v7h7",power:"M12 2v10M6 5a9 9 0 1 0 12 0",
   check:"M4 12l5 5L20 6",reverse:"M21 12H3l7-7M3 12l7 7",direct:"M3 12h18l-7-7M21 12l-7 7",
- overview:"M3 10l9-7 9 7v11h-6v-8H9v8H3z",
- tunnels:"M3 8h18l-5-5M21 16H3l5 5",layers:"M12 2 2 7l10 5 10-5zM2 12l10 5 10-5M2 17l10 5 10-5",horse:"M5 21c-3-7 0-13 6-15l1-4 7 5 2 6-5 2-4-4M7 21h11",ring:"M20 6a9 9 0 1 0 0 12M18 9a5 5 0 1 0 0 6",menu:"M3 6h18M3 12h18M3 18h18",more:"M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z",download:"M12 3v18m-6-6 6 6 6-6",upload:"M12 21V3m-6 6 6-6 6 6",statistics:"M3 3v18h18M6 15l4-6 4 3 6-8",
+ topology:"M12 2a3 3 0 1 1 0 6 3 3 0 0 1 0-6M5 16a3 3 0 1 1 0 6 3 3 0 0 1 0-6M19 16a3 3 0 1 1 0 6 3 3 0 0 1 0-6M11 8l-5 8M13 8l5 8",gear:"M10 2h4l1 3 3 1 3-1 2 4-2 2v3l2 2-2 4-3-1-3 1-1 3h-4l-1-3-3-1-3 1-2-4 2-2v-3L1 9l2-4 3 1 3-1zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8",overview:"M3 10l9-7 9 7v11h-6v-8H9v8H3z",
+ tunnels:"M3 8h18l-5-5M21 16H3l5 5",layers:"M12 2 2 7l10 5 10-5zM2 12l10 5 10-5M2 17l10 5 10-5",horse:"M5 21c-3-7 0-13 6-15l1-4 7 5 2 6-5 2-4-4M7 21h11",ring:"M20 6a9 9 0 1 0 0 12M18 9a5 5 0 1 0 0 6",menu:"M3 6h18M3 12h18M3 18h18",back:"M20 12H4m7-7-7 7 7 7",more:"M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z",download:"M12 3v18m-6-6 6 6 6-6",upload:"M12 21V3m-6 6 6-6 6 6",statistics:"M3 3v18h18M6 15l4-6 4 3 6-8",
  bench:"M4 20V9h4v11zM10 20V4h4v16zM16 20v-7h4v7z",speed:"M13 2 3 14h8l-1 8 11-13h-9z",
  balance:"M3 12h4c6 0 4-7 10-7h4m-3-3 3 3-3 3M7 12c6 0 4 7 10 7h4m-3-3 3 3-3 3",
  tools:"M14 4a6 6 0 0 0-5 8L3 18l3 3 6-6a6 6 0 0 0 8-6l-4 3-4-4 2-4z",
@@ -3910,13 +4426,18 @@ function glyph(key){
   const svg=document.createElementNS("http://www.w3.org/2000/svg","svg"),p=document.createElementNS(svg.namespaceURI,"path");
   for(const [k,v] of Object.entries({viewBox:"0 0 24 24",class:"k-icon","aria-hidden":"true",fill:"none",stroke:"currentColor","stroke-width":"1.8","stroke-linecap":"round","stroke-linejoin":"round"}))svg.setAttribute(k,v);
   if(key==="mark"){
-    p.setAttribute("d","M2 19 14 5h7L9 19z");p.setAttribute("fill","#29f4ce");p.setAttribute("stroke","none");svg.append(p);
-    const q=document.createElementNS(svg.namespaceURI,"path");q.setAttribute("d","M12 19 24 5h7L19 19z");q.setAttribute("fill","#a783ff");q.setAttribute("stroke","none");svg.setAttribute("viewBox","0 0 33 24");svg.append(q);
+    p.setAttribute("d","M4 3h4v8L18 3h6L13 12l11 9h-6L8 13v8H4z");p.setAttribute("fill","currentColor");p.setAttribute("stroke","none");svg.append(p);
   }else{p.setAttribute("d",paths4[key]||paths4[alias[key]]||paths4.cores);svg.append(p);}return svg;
 }
+function paintAdvancedIcons(){
+  const nodes=[...document.querySelectorAll(".adv-section-nav strong,.adv-section-nav a,.adv-section-nav button,#doctor-run,.adv-balance-actions > button,.adv-balance-actions > details > summary")];
+  const icons={tools:"cores",doctor:"watchdog",watchdog:"notifications",cores:"cores",settings:"gear",balance:"balance",advRouteTable:"topology",balStrategy:"settings",balExit:"tunnels",balLogs:"layers",doctorRun:"watchdog",editBalance:"tools",balAutomatic:"restart",balanceManual:"create",ports:"tunnels",balRestart:"restart",balStop:"stoppedTunnel",balRunningActions:"settings"};
+  for(const n of nodes){if(!n.querySelector("svg"))n.prepend(glyph(icons[n.dataset.text]||"tools"));}
+}
 function paintIcons(){
-  for(const n of document.querySelectorAll(".nav-item[data-page]"))n.prepend(glyph(n.dataset.page));
-  if(!$("bottom-more").querySelector("svg"))$("bottom-more").prepend?.(glyph("more"));
+  paintAdvancedIcons();
+  for(const n of document.querySelectorAll(".nav-item[data-page]")){const key=n.dataset.page==="tunnels"?"topology":n.dataset.page==="settings"?"gear":n.dataset.page==="overview"&&n.closest?.(".v7-nav")?"layers":n.dataset.page;n.prepend(glyph(key));}
+  for(const group of document.querySelectorAll(".nav-group")){const summary=group.querySelector("summary");if(!summary.querySelector("svg"))summary.prepend(glyph(group.dataset.group==="tests"?"watchdog":"tools"));}
   for(const n of document.querySelectorAll(".brand-mark,.login-glyph"))n.replaceChildren(glyph("mark"));
   for(const [selector,key] of [[".settings-heading .node-icon","settings"],[".fleet .node-icon","tunnels"],["#mobile-nav-toggle>span:last-child","menu"]]){
     for(const n of document.querySelectorAll(selector))n.replaceChildren(glyph(key));
@@ -3933,8 +4454,7 @@ function pulse(items){
   return items.map(([label,value])=>make("div",{},make("small",{},t(label)),make("strong",{},ltr(value))));
 }
 function recentBench(){
-  const valid=state.history.map(h=>h.winner).filter(Boolean),last=valid[0];
-  $("last-bench").replaceChildren(...(last?pulse([["records",num(valid.length)],["lastWinner",joined(" / ",last.engine,last.transport)],["rx",rate(last.mbps)+" Mbps"],["rtt",num(last.rtt,1)+" ms"]]):[]));
+  $("last-bench").replaceChildren(advancedRace(benchFlow(state.job?.flow)?state.job:null));
 }
 const groupLog={filter:"",level:"any",raw:""};
 function filteredLogs(text,filter="",level="any"){
@@ -4022,7 +4542,14 @@ function bindChart(canvas,source,interval,keys,ceiling){
     };
     const controls=make("div",{className:"plot-controls"},button("−",{"aria-label":t("zoomOut"),onclick:()=>adjust(.5)}),
       button("1×",{"aria-label":t("resetZoom"),onclick:()=>adjust(0)}),button("+",{"aria-label":t("zoomIn"),onclick:()=>adjust(2)}),out);
-    canvas.insertAdjacentElement("afterend",controls);
+    if(mobileTopology()&&(canvas.id==="tunnel-chart"||canvas.id==="tunnel-upload-chart")){
+      controls.hidden=true;
+      const trigger=button(glyph("search"),{className:"button ghost detail-chart-trigger","aria-label":t("zoomIn")+" / "+t("zoomOut"),"aria-expanded":"false",onclick:()=>{controls.hidden=!controls.hidden;trigger.setAttribute("aria-expanded",String(!controls.hidden));}});
+      const menu=make("div",{className:"detail-chart-menu"},trigger,controls);
+      const header=canvas.parentElement.querySelector("header");header.append(menu);
+      // Readout remains visible even when the zoom options are closed.
+      canvas.insertAdjacentElement("afterend",out);
+    }else canvas.insertAdjacentElement("afterend",controls);
     canvas.tabIndex=0;
     const inspect=ratio=>{
       const rows=cfg.visible;
@@ -4162,3 +4689,5 @@ initDisplay();
 try{applyOrder(JSON.parse(localStorage.getItem("kerov-layout-3")),false);}catch{}
 updateLanguage();
 api("/api/session").then(showPanel).catch(showLogin);
+
+if(typeof matchMedia==="function")matchMedia("(max-width:850px)").addEventListener?.("change",()=>{if(state.page==="tunnels")renderTunnels(true);if(state.page==="overview"){topology.overview.closed=mobileTopology();topology.overview.offset=0;renderOverview();}});

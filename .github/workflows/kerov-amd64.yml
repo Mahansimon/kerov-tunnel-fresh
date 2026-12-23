@@ -58,6 +58,8 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/kerov-browser" --no-audit --no-fund playwright@1.62.1
           "$RUNNER_TEMP/kerov-browser/node_modules/.bin/playwright" install --with-deps chromium
           NODE_PATH="$RUNNER_TEMP/kerov-browser/node_modules" node tests/mobile-ui.cjs
+          NODE_PATH="$RUNNER_TEMP/kerov-browser/node_modules" node tests/wizard-layout.cjs
+          NODE_PATH="$RUNNER_TEMP/kerov-browser/node_modules" node tests/advanced-ui.cjs
 
   offline:
     needs: prepare

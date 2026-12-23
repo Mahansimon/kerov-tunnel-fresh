@@ -105,15 +105,16 @@ def test_control_center_navigation_width_and_selection(width,height):
     assert all(cell_len(line)<=width for line in out.splitlines())
     assert "08" in out and "Uninstall" in out
     if height>=23:
-        for name in ("CONNECT","OBSERVE","SYSTEM","OPTIMIZE","Create Tunnel","Load Balancing","Doctor / Tools","Speed Test"):
+        for name in ("M A I N  M E N U","Create tunnel","Load balancing","Doctor / tools","Speed test"):
             assert name in out
 
 
 def test_selected_navigation_uses_truecolor_orange():
     console=Console(file=io.StringIO(),width=80,color_system="truecolor",force_terminal=True)
     line=ui.navigation_line(console,"01","Create Tunnel","",selected=True,accent="#46f1d8",cream="white",muted="cyan",warn="#ffae46",width=76)
-    assert line.cell_len==76 and "on #ffae46" in line.style
-    assert "[C]" in line.plain
+    assert line.cell_len<76 and line.style=="bold #ffae46"
+    assert "[C]" not in line.plain
+    assert "[C]" in ui.navigation_line(console,"01","Create Tunnel","",selected=True,accent="#46f1d8",cream="white",muted="cyan",warn="#ffae46",width=76,show_hotkey=True).plain
 
 
 def test_main_arrow_opens_selected_and_restores_terminal():
@@ -167,3 +168,86 @@ def test_main_choice_restores_terminal_on_interrupt_and_eof(failure):
             with pytest.raises(failure):k._read_main_choice(lambda _:None)
             assert termios.tcgetattr(slave)==previous
     finally:os.close(master);os.close(slave)
+
+@pytest.mark.parametrize("width,height",[(32,16),(40,30),(80,40),(124,50)])
+@pytest.mark.parametrize("ascii_mode",[False,True])
+def test_vertical_chart_uses_only_samples(width,height,ascii_mode):
+    console=Console(file=io.StringIO(),width=width,height=height,color_system=None,force_terminal=True)
+    with patch.dict("os.environ",{"TERM":"xterm-256color","KEROV_ASCII":"1" if ascii_mode else "0"}):
+        console.print(ui.chart(console,[20,10,40,30],times=[100,101,103,104],tone="cyan",muted="white",width=width))
+    out=console.file.getvalue()
+    assert "4.0s" in out and "Mb/s" in out
+    assert all(cell_len(line)<=width for line in out.splitlines())
+    if ascii_mode: assert out.isascii()
+    else: assert any(0x2800<ord(c)<=0x28ff for c in out)
+
+@pytest.mark.parametrize("width,height",[(32,16),(40,34),(80,40),(124,50)])
+@pytest.mark.parametrize("ascii_mode",[False,True])
+def test_main_full_vertical_screen(width,height,ascii_mode):
+    from rich.text import Text
+    console=Console(file=io.StringIO(),width=width,height=height,color_system=None,force_terminal=True)
+    colors=dict(accent="cyan",divider="cyan",cream="white",muted="white",ok="green",bad="red",warn="yellow",down="cyan",up="magenta")
+    with patch.object(k,"console",console),patch.dict("os.environ",{"TERM":"xterm-256color","KEROV_ASCII":"1" if ascii_mode else "0"}):
+        console.print(ui.dashboard_header(console,k.KEROV_VERSION,Text("4/4 active"),uptime="4d",cpu=4,memory=28,disk=21,tunnels=4,rx=12.4,tx=2.3,metadata=Text(""),**colors))
+        k._render_main_menu(selected="08")
+        with patch.object(k,"_main_system_line",ui.system_line(console,cpu=4,memory=28,disk=21,uptime="4d",free_gb=2.1,cream="white",muted="white",accent="cyan")):
+            k.render_footer_bar()
+    lines=console.file.getvalue().splitlines()
+    assert len(lines)<=height
+    assert all(cell_len(line)<=width for line in lines)
+    assert "08  Uninstall" in "\n".join(lines)
+    if ascii_mode: assert all(line.isascii() for line in lines)
+    elif width>=40 and height>=34:
+        assert any(0x2800<ord(c)<=0x28ff for line in lines for c in line)
+
+def test_reference_status_and_benchmark_ticks():
+    from rich.text import Text
+    console=Console(file=io.StringIO(),width=40,height=34,color_system=None,force_terminal=True)
+    with patch.dict("os.environ",{"TERM":"xterm-256color","KEROV_ASCII":"0"}):
+        line=ui.status_banner(console,k.KEROV_VERSION,Text("● online  |  4 tunnels"),cream="white",muted="white",ok="green")
+        assert line.cell_len<=40 and "4 tunnels" in line.plain
+        c=Console(file=io.StringIO(),width=56,height=42,color_system=None,force_terminal=True)
+        graph=ui.chart(c,[250,600,1100,958.4],tone="cyan",muted="white",width=55,height=6,times=[100,110,120,130])
+        assert all(cell_len(l)<=56 for l in graph.plain.splitlines())
+        assert "1200" in graph.plain and "200" in graph.plain and "30.0s" in graph.plain
+        board=k.BenchmarkBoard("SMART BENCHMARK",[CASES[0]])
+        board.record(0,"DOWNLOAD")
+        board._collect_speed_sample("DOWNLOAD",55,.25)
+        assert board.rows[0]["liveRate"]==55 and board.rows[0]["liveProgress"]==.25
+        assert "mbps" not in board.rows[0]
+
+def test_reference_truecolor_surface_emits_ansi_background_and_accent():
+    from rich.text import Text
+    output=io.StringIO()
+    console=Console(file=output,width=56,height=45,color_system="truecolor",force_terminal=True,no_color=False)
+    with patch.dict("os.environ",{"TERM":"xterm-256color","KEROV_ASCII":"0"}):
+        console.print(ui.surface(Text("KEROV",style="#55d6ef")))
+    ansi=output.getvalue()
+    assert "\x1b[38;2;85;214;239" in ansi
+    assert "48;2;8;9;10" in ansi
+    assert "KEROV" in ansi
+
+def test_reference_roomy_menu_actual_geometry():
+    console=Console(file=io.StringIO(),width=56,height=45,color_system=None,force_terminal=True)
+    colors=dict(accent="cyan",divider="cyan",cream="white",muted="white",ok="green",bad="red",warn="yellow",down="cyan",up="magenta")
+    from rich.text import Text
+    with patch.object(k,"console",console),patch.dict("os.environ",{"TERM":"xterm-256color","KEROV_ASCII":"0"}):
+        console.print(ui.brand_banner(console,k.KEROV_VERSION,Text("● online  |  4 tunnels"),accent="cyan",cream="white",muted="white"))
+        k._render_main_menu(selected="03")
+        with patch.object(k,"_main_system_line",ui.system_line(console,cpu=4,memory=28,disk=21,uptime="4d",free_gb=2.1,cream="white",muted="white",accent="cyan",health="healthy")):
+            k.render_footer_bar()
+    lines=console.file.getvalue().splitlines()
+    assert len(lines)<=44
+    assert "03  Smart benchmark" in "\n".join(lines)
+    assert "12  Speed test" in "\n".join(lines)
+    assert all(cell_len(line)<=56 for line in lines)
+
+@pytest.mark.parametrize("width", [32,40,56,80])
+@pytest.mark.parametrize("include_detail", [False,True])
+def test_benchmark_comparison_always_shows_measured_upload(width,include_detail):
+    out=io.StringIO();console=Console(file=out,width=width,height=45,color_system=None,force_terminal=True)
+    palette=dict(accent="cyan",cream="white",muted="white",ok="green",bad="red",warn="yellow",down="cyan",up="magenta")
+    console.print(ui.comparison_rows(console,[("Backhaul",dict(status="OK",mbps=958.4,ul_mbps=584.6,rtt=18.4,loss=0)),("Missing",dict(status="OK",mbps=42,ul_mbps=None)),("Zero",dict(status="OK",mbps=12,ul_mbps=0))],**palette,include_detail=include_detail))
+    rendered=out.getvalue()
+    assert "584.6 Mb/s" in rendered and "UL --" in rendered and "0.0 Mb/s" in rendered
+    assert all(cell_len(l)<=width for l in rendered.splitlines())
