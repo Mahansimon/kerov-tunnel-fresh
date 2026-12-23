@@ -230,7 +230,7 @@ Object.assign(translations,{
   rateHint:["Shown rates are samples. Missing counters are marked with a dash.","اعداد، نمونه‌های ثبت‌شده هستند. خط تیره یعنی داده‌ای در دسترس نیست."]
 });
 Object.assign(translations,{
-  referenceThroughput:["Throughput","توان عملیاتی"],referenceLatency:["Latency","تأخیر"],referenceTunnel:["Tunnel","تونل"],referenceDetails:["Details","جزئیات"],referencePort:["Port","پورت"],totalDownload:["Total download","مجموع دانلود"],totalUpload:["Total upload","مجموع آپلود"],mobileOverviewHint:["Tunnels, traffic and network health at a glance","تونل‌ها، ترافیک و سلامت شبکه در یک نگاه"],bandwidth:["Bandwidth","پهنای باند"],networkCapacity:["Network","شبکه"],capacityUnavailable:["Capacity not reported","ظرفیت گزارش نشده"],navControls:["Panel controls","کنترل‌های پنل"],rosterRoute:["Route","مسیر"],rosterTraffic:["Traffic","ترافیک"],rosterTitle:["Tunnel Management","مدیریت تونل"],rosterHint:["Connected services & routing fabric","سرویس‌های متصل و مسیرهای شبکه"],brandCaption:["Tunnel Manager","مدیریت تونل"],navTests:["Tests","تست‌ها"],navTools:["Tools","ابزارها"],
+  referenceThroughput:["Throughput","توان عملیاتی"],referenceLatency:["Latency","تأخیر"],referenceTunnel:["Tunnel","تونل"],referenceDetails:["Details","جزئیات"],referencePort:["Port","پورت"],totalDownload:["Total download","مجموع دانلود"],totalUpload:["Total upload","مجموع آپلود"],mobileOverviewHint:["Tunnels, traffic and network health at a glance","تونل‌ها، ترافیک و سلامت شبکه در یک نگاه"],bandwidth:["Bandwidth","پهنای باند"],networkCapacity:["Network","شبکه"],capacityUnavailable:["Capacity not reported","ظرفیت گزارش نشده"],navControls:["Panel controls","کنترل‌های پنل"],rosterRoute:["Route","مسیر"],rosterTraffic:["Traffic","ترافیک"],rosterTitle:["Tunnel Management","مدیریت تونل"],rosterHint:["Connected services & routing fabric","سرویس‌های متصل و مسیرهای شبکه"],brandCaption:["Tunnel Manager","مدیریت تونل"],mobileBrandCaption:["Network Tunnel Manager","مدیریت تونل شبکه"],navTests:["Tests","تست‌ها"],navTools:["Tools","ابزارها"],
   tunnelDetailsTitle:["Tunnel Details","جزئیات تونل"],createShort:["Create","ایجاد"],reportsShort:["Reports","گزارش‌ها"],networkOverview:["Network Overview","نمای کلی شبکه"],
   liveTopology:["Live tunnel topology","توپولوژی زنده تونل‌ها"],nodesOnline:["Nodes online","گره‌های متصل"],issues:["Issues","ایرادات"],
   bandwidthFlow:["Bandwidth Flow","جریان پهنای باند"],serverCapacity:["Server Capacity","ظرفیت سرور"],
@@ -802,12 +802,13 @@ function drawChart(canvas = $("traffic-chart"), samples = overviewSamples(), spa
   ctx.fillStyle = shade("--muted");
   ctx.strokeStyle = shade("--chart-grid");
   const precision=max>=10?0:max>=1?1:3;
-  const tickLabels=Array.from({length:6},(_,i)=>num(max*(1-i/5),precision)+(canvas.id==="traffic-chart"?" Mbps":""));
+  const ticks=Math.min(5,Math.max(2,Math.floor((bottom-top)/14)));
+  const tickLabels=Array.from({length:ticks+1},(_,i)=>num(max*(1-i/ticks),precision)+(canvas.id==="traffic-chart"?" Mbps":""));
   const widest=Math.max(...tickLabels.map(label=>ctx.measureText(label).width));
   const left=Math.max(38,Math.min(widest+13,Math.max(38,rect.width*.3)));
   if(plot)Object.assign(plot,{left,right});
   for (let i = 0; i < tickLabels.length; i++) {
-    const y = top + (bottom - top) * i / 5;
+    const y = top + (bottom - top) * i / ticks;
     ctx.beginPath();
     ctx.moveTo(left,y);
     ctx.lineTo(right,y);
@@ -828,8 +829,9 @@ function drawChart(canvas = $("traffic-chart"), samples = overviewSamples(), spa
   }
   if (!visible.length) return;
   for (const key of keys) {
-    const color = shade(key === "tx" ? "--chart-tx" : "--chart-rx");
-    const fill = color + (canvas.id==="traffic-chart"?"55":"28");
+    const color = key==="tx"&&canvas.id==="traffic-chart"&&mobileTopology()&&document.documentElement.dataset.theme!=="light"?"#b4eaff":shade(key === "tx" ? "--chart-tx" : "--chart-rx");
+    const detailChart=canvas.id==="tunnel-chart"||canvas.id==="tunnel-upload-chart";
+    const fill = color + (canvas.id==="traffic-chart"||detailChart?"90":"28");
     const points = visible.filter(sample => Number.isFinite(sample[key])).map(sample => [
       right - (right - left) * (last - sample.sample) / span,
       bottom - (bottom - top) * sample[key] / max
@@ -837,7 +839,7 @@ function drawChart(canvas = $("traffic-chart"), samples = overviewSamples(), spa
     if (!points.length) continue;
     ctx.beginPath();
     const gap=(right-left)*(full>86400?125000:full>120?95:15)/span;
-    points.forEach(([x,y],i)=>{if(!i||x-points[i-1][0]>gap){ctx.moveTo(x,y);return;}const [px,py]=points[i-1],mid=(x-px)*.44;if(canvas.id==="traffic-chart")ctx.bezierCurveTo(px+mid,py,x-mid,y,x,y);else ctx.lineTo(x,y);});
+    points.forEach(([x,y],i)=>{if(!i||x-points[i-1][0]>gap){ctx.moveTo(x,y);return;}const [px,py]=points[i-1],mid=(x-px)*.44;if(canvas.id==="traffic-chart"||detailChart)ctx.bezierCurveTo(px+mid,py,x-mid,y,x,y);else ctx.lineTo(x,y);});
     if(canvas.id==="traffic-chart"&&rect.width>=480){
       // Low depth, perspective-style ribbon from each pair of actual measurements.
       // Break at missing readings rather than joining unrelated samples.
@@ -856,7 +858,7 @@ function drawChart(canvas = $("traffic-chart"), samples = overviewSamples(), spa
     ctx.strokeStyle = color;
     ctx.lineWidth = 2;
     ctx.shadowColor = color;
-    ctx.shadowBlur = canvas.id==="traffic-chart" ? 5 : 0;
+    ctx.shadowBlur = canvas.id==="traffic-chart"||detailChart ? 8 : 0;
     ctx.stroke();
     ctx.shadowBlur = 0;
     if((full>120&&canvas.id!=="traffic-chart")||points.some(([x],i)=>i&&x-points[i-1][0]>gap)){
@@ -890,7 +892,7 @@ function drawReferenceRibbon(canvas,samples,full,keys,ceiling){
   const interval=10**Math.floor(Math.log10(seen))/2,max=ceiling??Math.ceil(seen/interval)*interval;
   const left=49,right=Math.max(left+1,rect.width-96),top=22,bottom=rect.height-21,depthX=24,depthY=14;
   if(plot)Object.assign(plot,{left,right,last,span,visible});
-  ctx.font="11px Kerov Sans, sans-serif";ctx.lineWidth=1;ctx.fillStyle=shade("--muted");ctx.strokeStyle=shade("--chart-grid");
+  ctx.font="13px Kerov Sans, sans-serif";ctx.lineWidth=1;ctx.fillStyle=shade("--muted");ctx.strokeStyle=shade("--chart-grid");
   const line=(x,y,x2,y2)=>{ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x2,y2);ctx.stroke();};
   for(let n=0;n<=4;n++){
     const y=bottom-(bottom-top)*n/4;ctx.textAlign="right";ctx.fillText(num(max*n/4,max<1?2:0),left-9,y+3);
@@ -920,7 +922,7 @@ function drawReferenceRibbon(canvas,samples,full,keys,ceiling){
     if(current.length)groups.push(current);
     for(const points of groups){
       if(points.length===1){const [x,y]=points[0];ctx.fillStyle=color;ctx.beginPath();ctx.arc(x,y,3,0,Math.PI*2);ctx.fill();continue;}
-      const gradient=ctx.createLinearGradient(0,top,0,bottom);gradient.addColorStop(0,color+"a0");gradient.addColorStop(1,color+"12");
+      const gradient=ctx.createLinearGradient(0,top,0,bottom);gradient.addColorStop(0,color+"c0");gradient.addColorStop(.55,color+"45");gradient.addColorStop(1,color+"09");
       ctx.beginPath();smooth(points);ctx.lineTo(points.at(-1)[0],bottom);ctx.lineTo(points[0][0],bottom);ctx.closePath();ctx.fillStyle=gradient;ctx.fill();
       // Side planes between successive actual observations and a subtle depth grid.
       const backGradient=ctx.createLinearGradient(0,top,0,bottom);backGradient.addColorStop(0,color+"9b");backGradient.addColorStop(1,color+"38");
@@ -932,10 +934,10 @@ function drawReferenceRibbon(canvas,samples,full,keys,ceiling){
       for(let level=1;level<5;level++){
         ctx.beginPath();smooth(points.map(([x,y])=>[x,bottom-(bottom-y)*level/5]));ctx.stroke();
       }
-      ctx.beginPath();smooth(points);ctx.strokeStyle=color;ctx.lineWidth=2.2;ctx.shadowColor=color;ctx.shadowBlur=9;ctx.stroke();ctx.shadowBlur=0;
+      ctx.beginPath();smooth(points);ctx.strokeStyle=color;ctx.lineWidth=2.2;ctx.shadowColor=color;ctx.shadowBlur=15;ctx.stroke();ctx.shadowBlur=0;ctx.strokeStyle=key==="tx"?"#fff1dc":"#b9efff";ctx.lineWidth=1.1;ctx.stroke();
     }
     const p=groups.at(-1)?.at(-1);if(p){ctx.beginPath();ctx.arc(p[0],p[1],5,0,Math.PI*2);ctx.fillStyle=color;ctx.fill();ctx.strokeStyle="#f5f7f8";ctx.lineWidth=1;ctx.stroke();
-      ctx.fillStyle=shade("--fg");ctx.textAlign="left";ctx.font="12px Kerov Sans, sans-serif";ctx.fillText(metricRate(p[3]),p[0]+10,p[1]-5);}
+      ctx.fillStyle=shade("--fg");ctx.textAlign="left";ctx.font="14px Kerov Sans, sans-serif";ctx.fillText(metricRate(p[3]),p[0]+10,p[1]-5);}
   }
 }
 function fleetCounts(rows) {
@@ -1095,6 +1097,7 @@ function actualListenPort(row){
   const port=row.listenPort??row.port??row.tunnelPort;
   return Number.isInteger(port)&&port>=1&&port<=65535?String(port):"—";
 }
+function rosterRate(v){return Number.isFinite(v)?num(v,1):"—";}
 function rosterTable(rows){
   const headers=["",t("name"),t("status"),"RX (Mbps)","TX (Mbps)",t("referencePort"),""];
   return make("div",{className:"table-scroll v7-roster-wrap"},make("table",{className:"v7-roster"},
@@ -1103,8 +1106,8 @@ function rosterTable(rows){
       make("td",{},row.engine==="manual-ip"?null:make("input",{type:"checkbox","data-pick":row.name,"aria-label":row.name,onchange:event=>{if(event.target.checked)chosen.add(row.name);else chosen.delete(row.name);updateBatch();}})),
       make("td",{},button(ltr(row.name),{className:"button roster-name","aria-label":t("inspect")+" "+row.name,onclick:()=>selectTopology(row.name,"roster")})),
       make("td",{},serviceStatus(row.status)),
-      make("td",{"data-roster-rx":""},metricRate(row.throughput?.[0])),
-      make("td",{"data-roster-tx":""},metricRate(row.throughput?.[1])),
+      make("td",{"data-roster-rx":""},rosterRate(row.throughput?.[0])),
+      make("td",{"data-roster-tx":""},rosterRate(row.throughput?.[1])),
       make("td",{},ltr(actualListenPort(row))),
       make("td",{},button("⋯",{className:"button roster-ellipsis","aria-label":t("inspect")+" "+row.name,onclick:()=>openTunnel(row.name)}))
     )))));
@@ -1154,6 +1157,7 @@ function renderTunnels(always = false) {
   $("tunnel-next").disabled=state.pageIndex===pages-1;
   setText("tunnel-page-number",num(state.pageIndex+1)+" / "+num(pages));
   rows=rows.slice(state.pageIndex*size,(state.pageIndex+1)*size);
+  topology.roster.rows=rows;
   visibleNames=rows.filter(r=>selection.has(r.name)).map(r=>r.name);
   const key = JSON.stringify([state.lang,state.tunnel?.name,mobileTopology(),rows.map(row =>
     [row.name,row.engine,row.transport,row.direction,row.role,row.status,row.endpoint,row.peer,row.speedTest])]);
@@ -1172,7 +1176,7 @@ function renderTunnels(always = false) {
     card.querySelector('[data-live="today"]').textContent = volume(sumTraffic(row.traffic?.today));
     card.querySelector('[data-live="ping"]').textContent = pingLabel(row);
   });
-  for(const tr of $("tunnels-table").querySelectorAll("[data-roster-row]")){const row=rows.find(r=>r.name===tr.dataset.rosterRow);if(!row)continue;tr.querySelector("[data-roster-rx]").textContent=metricRate(row.throughput?.[0]);tr.querySelector("[data-roster-tx]").textContent=metricRate(row.throughput?.[1]);}
+  for(const tr of $("tunnels-table").querySelectorAll("[data-roster-row]")){const row=rows.find(r=>r.name===tr.dataset.rosterRow);if(!row)continue;tr.querySelector("[data-roster-rx]").textContent=rosterRate(row.throughput?.[0]);tr.querySelector("[data-roster-tx]").textContent=rosterRate(row.throughput?.[1]);}
   renderRosterTopology();
 }
 
@@ -1506,8 +1510,8 @@ function topologyLinks(items,kind){
   const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
   for(const [k,v] of Object.entries({class:"topo-links",viewBox:"0 0 1000 500",preserveAspectRatio:"none","aria-hidden":"true"}))svg.setAttribute(k,v);
   const routes=kind==="roster"?["M300 250C440 250 420 75 650 75","M300 250C460 250 460 185 650 185","M300 250C460 250 460 315 650 315","M300 250C440 250 420 425 650 425"]:
-    mobileTopology()?["M440 305C350 350 275 325 170 330","M560 305C650 350 735 325 830 330","M500 320C560 370 510 405 500 445"]:
-    ["M401 246C340 247 326 171 215 174","M464 251C540 251 555 181 632 192","M395 261C325 270 285 338 185 352","M468 264C548 288 565 343 637 354"];
+    mobileTopology()?["M410 348C376 393 324 403 278 370S220 335 205 335","M570 348C615 393 686 403 735 369S785 335 795 335","M525 349C530 378 590 393 567 417S526 431 500 438"]:
+    ["M401 246C340 247 326 171 183 174","M464 251C540 251 555 208 648 192","M395 261C325 270 285 338 150 352","M468 264C548 288 565 343 657 354"];
   const reduce=typeof matchMedia==="function"&&matchMedia("(prefers-reduced-motion: reduce)").matches||displayPrefs.motion;
   items.forEach((row,i)=>{
     const d=routes[i];if(!d)return;
@@ -1590,8 +1594,7 @@ function renderTrafficFlow(rows,force=false) {
 function renderRosterTopology(force=false){
   if(state.page!=="tunnels")return;
   const root=$("tunnel-map"),inspector=$("roster-inspector"),m=topology.roster;
-  const visible=state.snapshot.tunnels.filter(r=>visibleNames.includes(r.name));
-  const source=visible.length?visible:state.snapshot.tunnels;
+  const source=topology.roster.rows??state.snapshot.tunnels;
   const selectedIndex=source.findIndex(r=>r.name===m.selected);
   const offset=selectedIndex<0?0:Math.floor(selectedIndex/4)*4;
   const items=source.slice(offset,offset+4);
@@ -1613,7 +1616,7 @@ function drawMetricSpark(canvas,key,samples=state.samples,token=key==="ram"?"--c
   const pts=samples.filter(p=>Number.isFinite(p[key])&&Number.isFinite(p.sample));
   const width=160,height=48;canvas.width=width;canvas.height=height;
   if(pts.length<2)return;
-  const ctx=canvas.getContext("2d"),color=shade(token),span=Math.max(1,pts.at(-1).sample-pts[0].sample),max=key==="rx"?Math.max(1,...pts.map(p=>p[key])):100;
+  const ctx=canvas.getContext("2d"),color=shade(token),span=Math.max(1,pts.at(-1).sample-pts[0].sample),max=(key==="rx"||key==="tx")?Math.max(1,...pts.map(p=>p[key])):100;
   ctx.beginPath();pts.forEach((p,i)=>{const x=2+(width-4)*(p.sample-pts[0].sample)/span,y=height-4-Math.min(1,p[key]/max)*(height-8);i?ctx.lineTo(x,y):ctx.moveTo(x,y);});
   ctx.lineWidth=2.6;ctx.strokeStyle=color;ctx.stroke();ctx.lineTo(width-2,height);ctx.lineTo(2,height);ctx.closePath();
   const fill=ctx.createLinearGradient(0,0,0,height);fill.addColorStop(0,color+"60");fill.addColorStop(1,color+"00");ctx.fillStyle=fill;ctx.fill();
@@ -1626,11 +1629,24 @@ function flowRate(row) {
 function openTunnel(name, toggle = false) {
   if(state.viewer)return;
   if (toggle && state.tunnel?.name === name) {navigate("tunnels");return;}
-  state.tunnel = {name, tab:"health", views:{}, filter:"", follow:false, confirm:false, errors:""};
+  const row=state.snapshot.tunnels.find(r=>r.name===name);
+  const tab=mobileTopology()&&row?.engine!=="manual-ip"?"config":"health";
+  state.tunnel = {name, tab, views:{}, filter:"", follow:false, confirm:false, errors:""};
   navigate("tunnelDetail");
+  if(tab==="config")tunnelRequest("config");
   $("tunnelDetail").scrollIntoView({block:"start",behavior:"auto"});
 }
 
+function routeDetailLinks(tunnel){
+  const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
+  for(const [k,v] of Object.entries({class:"detail-route-links",viewBox:"0 0 300 48",preserveAspectRatio:"none","aria-hidden":"true"}))svg.setAttribute(k,v);
+  const d="M0 11H62Q79 11 89 26T115 35H185Q202 35 212 24T238 11H300";
+  for(const cls of ["detail-route-glow","detail-route-rail","detail-route-inner","detail-route-core"]){
+    const path=document.createElementNS(svg.namespaceURI,"path");path.setAttribute("class",cls);path.setAttribute("d",d);svg.append(path);
+  }
+  {const path=document.createElementNS(svg.namespaceURI,"path");path.setAttribute("class","detail-route-arrows");path.setAttribute("d","M130 20l5 4 -5 4m9 -8 5 4 -5 4m9 -8 5 4 -5 4");svg.append(path);}
+  return svg;
+}
 function renderTunnelModal() {
   const view = state.tunnel;
   const tunnel = state.snapshot.tunnels.find(item => item.name === view?.name);
@@ -1643,16 +1659,17 @@ function renderTunnelModal() {
     tabs.splice(2,0,"overal-studio");
     if (tunnel.role === "iran") tabs.splice(4,0,"overal-usage");
   }
+  if(mobileTopology()&&tunnel.engine!=="manual-ip"){for(const k of ["health","logs","config"]){tabs.splice(tabs.indexOf(k),1);}tabs.unshift("config","logs","health");}
   const root = $("tunnel-detail");
   root.replaceChildren(make("article",{className:"card tunnel-expanded"},
-    make("header",{className:"tunnel-expanded-head"},make("h2",{},ltr(tunnel.name)),
-      make("p",{className:"muted"},ltr(joined(" / ",tunnel.engine,tunnel.transport))),make("div",{className:"inline-actions",id:"tunnel-hero-status"}),
+    make("header",{className:"tunnel-expanded-head"},make("h2",{},make("i",{className:"topo-dot "+nodeTone(tunnel)}),ltr(tunnel.name)),
+      make("p",{className:"muted"},ltr(joined(" / ",tunnel.engine,tunnel.transport,t(tunnel.direction),t(tunnel.role)))),make("div",{className:"inline-actions",id:"tunnel-hero-status"}),
       make("details",{className:"mobile-detail-menu"},make("summary",{"aria-label":t("options")},"⋯"),make("div",{},managedSpeedCompatible(tunnel)?button(t("speed"),{onclick:()=>startTunnelSpeed(tunnel.name)}):null,tunnel.peer&&tunnel.engine!=="manual-ip"?button(t("runPing"),{onclick:()=>tunnelRequest("ping")}):null,tunnel.engine!=="manual-ip"?button(t("restart"),{onclick:()=>tunnelRequest("restart")}):null,tunnel.engine!=="manual-ip"?button(t("edit"),{onclick:()=>switchTunnelTab("edit")}):null)),
       button(glyph("close"),{className:"button ghost icon-button","aria-label":t("close"),onclick:() => navigate("tunnels")})),
     make("div",{className:"tunnel-route-scene"},
       make("div",{className:"route-site"},art(sceneAsset("node","overview"),"route-node-art"),make("strong",{},t("localEndpoint")),ltr(tunnel.peer)),
-      make("div",{className:"route-connection "+nodeTone(tunnel)},make("span",{id:"route-status"},serviceStatus(tunnel.status)),make("i",{"aria-hidden":"true"})),
-      make("div",{className:"route-site"},art(sceneAsset("node","overview"),"route-node-art"),make("strong",{},t("remoteSite")),ltr(tunnel.endpoint))),
+      make("div",{className:"route-connection "+nodeTone(tunnel)},make("span",{id:"route-status"},serviceStatus(tunnel.status),make("small",{},pingLabel(tunnel))),routeDetailLinks(tunnel)),
+      make("div",{className:"route-site route-remote"},art(sceneAsset("hero","overview"),"route-node-art"),make("strong",{},t("remoteSite")),ltr(tunnel.endpoint))),
     make("div",{className:"tunnel-expanded-tools"},
       managedSpeedCompatible(tunnel) ? button([glyph("speed"),t("speed")],{onclick:() => startTunnelSpeed(tunnel.name)}) : null,
       tunnel.peer && tunnel.engine !== "manual-ip" ? button([glyph("watchdog"),t("runPing")],{onclick:() => tunnelRequest("ping")}) : null,
@@ -1703,7 +1720,8 @@ function refreshTunnelHeader() {
   setTextIfPresent("detail-device",tunnel.device || "—");
   if ($("tunnel-chart")) drawChart($("tunnel-chart"), state.tunnelSeries.get(tunnel.name) || [],120,["rx"]);
   if ($("tunnel-upload-chart")) drawChart($("tunnel-upload-chart"), state.tunnelSeries.get(tunnel.name) || [],120,["tx"]);
-  $("route-status")?.replaceChildren(serviceStatus(tunnel.status));
+  $("route-status")?.replaceChildren(serviceStatus(tunnel.status),make("small",{},pingLabel(tunnel)));
+  const connection=document.querySelector(".route-connection");if(connection)connection.className="route-connection "+nodeTone(tunnel);
 }
 function setTextIfPresent(id, value) {
   if ($(id)) setText(id,value);
@@ -1928,6 +1946,7 @@ function renderTunnelDetails() {
     } else if (!view.errors) children.push(message(t("loading")));
   } else if (view.tab === "config") {
     const editor = value?.editable ? make("textarea",{dir:"ltr",rows:16,spellcheck:"false",value:value.text,"aria-label":t("config")}) : null;
+    children.push(make("dl",{className:"detail-config-summary detail-list"},[[t("localEndpoint"),tunnel.peer,"topology"],[t("endpoint"),tunnel.endpoint,"tunnels"],[t("routeInterface"),tunnel.device,"layers"],[t("engine"),joined(" / ",tunnel.engine,tunnel.transport),"cores"]].map(([label,content,icon])=>make("div",{},make("dt",{},glyph(icon),label),make("dd",{},ltr(content||"—"))))));
     children.push(formCard(t("configView"),value ? make("p",{className:"muted"},t(value.editable ? "configNumeric" : "configCLI")) : null,
       editor || outputBlock(value?.text),
       editor ? button(t("saveConfig"),{onclick:() => tunnelRequest("config",{text:editor.value})},"primary") : null));
@@ -2941,8 +2960,8 @@ Object.assign(translations, {
   endpointCopy:["Copy endpoint","کپی آدرس اتصال"], errorDeployment:["Open the deployment details for the error.","جزئیات راه‌اندازی را برای دیدن خطا باز کنید."]
 });
 
-function controlField(label, input) {
-  return make("label",{className:"form-field"},make("span",{},label),input);
+function controlField(label, input, icon=null) {
+  return make("label",{className:"form-field"+(icon?" wizard-icon-field":"")},make("span",{},label),icon?make("div",{className:"wizard-input-icon"},glyph(icon),input):input);
 }
 function wizardField(label, options, value, name, onChange, fieldId = null) {
   const input = wizardChoices(options.map(([id,title]) => ({id,title})),{name,selected:[String(value)],
@@ -3054,7 +3073,7 @@ function wizardAddress(key, required = false, family) {
   return controlField(t(iran ? "endpointIr" : "endpointForeign"),
     make("input",{dir:"ltr",name:key,value:d[key],required:required ? "" : null,
       inputmode:"text",spellcheck:"false",placeholder:family === 6 ? (iran ? "2001:db8::1" : "2001:db8::2") : (iran ? "192.0.2.1" : "192.0.2.2"),
-      oninput:event => {d[key] = event.target.value.trim();}}));
+      oninput:event => {d[key] = event.target.value.trim();}}),"topology");
 }
 
 function wizardDestination(c) {
@@ -3185,7 +3204,7 @@ function renderSettings() {
     return controlField(label,make("input",{...attributes,dir:"ltr",value,autocomplete:"off",
       type:field.secret ? "password" : field.type === "number" ? "number" : "text",
       required:field.required ? "" : null,placeholder:field.secret ? t("skip") : "",
-      oninput:event => {d.values[field.id] = event.target.value;}}));
+      oninput:event => {d.values[field.id] = event.target.value;}}),/CIDR|IP|address/i.test(field.id)?"topology":/MTU/i.test(field.id)?"layers":/port/i.test(field.id)?"watchdog":field.secret?"settings":"cores");
   });
   replace(target,make("h3",{},t("wizardSecurity")),
     schema.requiresForeign || schema.ipVersion ? make("div",{className:"field-grid"},
@@ -4172,7 +4191,10 @@ $("sign-in").addEventListener("submit",async event => {
 });
 
 document.addEventListener("click",async event => {
-  const control = event.target.closest("[data-act],[data-page],[data-flow]");
+  // The panel container also has data-page for CSS. Only interactive
+  // navigation controls may trigger a page transition; otherwise clicking
+  // a chart option or field needlessly destroys its current DOM/state.
+  const control = event.target.closest("button[data-act],button[data-page],button[data-flow],a[data-act],a[data-page],a[data-flow]");
   if (!control) return;
   if (control.dataset.page) { if (control.tagName === "A") event.preventDefault(); navigate(control.dataset.page); }
   if (control.dataset.flow) openFlow(control.dataset.flow);
@@ -4378,6 +4400,7 @@ $("doctor-run").addEventListener("click",runDoctor);
 $("audit-refresh").addEventListener("click",loadAudit);
 
 const paths4={
+  search:"M10 3a7 7 0 1 1 0 14 7 7 0 1 1 0-14M15 15l6 6",
   restart:"M4 11a8 8 0 1 1 2 7M4 4v7h7",power:"M12 2v10M6 5a9 9 0 1 0 12 0",
   check:"M4 12l5 5L20 6",reverse:"M21 12H3l7-7M3 12l7 7",direct:"M3 12h18l-7-7M21 12l-7 7",
  topology:"M12 2a3 3 0 1 1 0 6 3 3 0 0 1 0-6M5 16a3 3 0 1 1 0 6 3 3 0 0 1 0-6M19 16a3 3 0 1 1 0 6 3 3 0 0 1 0-6M11 8l-5 8M13 8l5 8",gear:"M10 2h4l1 3 3 1 3-1 2 4-2 2v3l2 2-2 4-3-1-3 1-1 3h-4l-1-3-3-1-3 1-2-4 2-2v-3L1 9l2-4 3 1 3-1zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8",overview:"M3 10l9-7 9 7v11h-6v-8H9v8H3z",
@@ -4519,7 +4542,14 @@ function bindChart(canvas,source,interval,keys,ceiling){
     };
     const controls=make("div",{className:"plot-controls"},button("−",{"aria-label":t("zoomOut"),onclick:()=>adjust(.5)}),
       button("1×",{"aria-label":t("resetZoom"),onclick:()=>adjust(0)}),button("+",{"aria-label":t("zoomIn"),onclick:()=>adjust(2)}),out);
-    canvas.insertAdjacentElement("afterend",controls);
+    if(mobileTopology()&&(canvas.id==="tunnel-chart"||canvas.id==="tunnel-upload-chart")){
+      controls.hidden=true;
+      const trigger=button(glyph("search"),{className:"button ghost detail-chart-trigger","aria-label":t("zoomIn")+" / "+t("zoomOut"),"aria-expanded":"false",onclick:()=>{controls.hidden=!controls.hidden;trigger.setAttribute("aria-expanded",String(!controls.hidden));}});
+      const menu=make("div",{className:"detail-chart-menu"},trigger,controls);
+      const header=canvas.parentElement.querySelector("header");header.append(menu);
+      // Readout remains visible even when the zoom options are closed.
+      canvas.insertAdjacentElement("afterend",out);
+    }else canvas.insertAdjacentElement("afterend",controls);
     canvas.tabIndex=0;
     const inspect=ratio=>{
       const rows=cfg.visible;

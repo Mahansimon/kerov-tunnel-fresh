@@ -71,6 +71,14 @@ const cases=(process.env.KEROV_WIZARD_CASES||"320x480:fa:dark,360x640:en:light,3
           check(fr.bottom<=dr.bottom+1,"footer clipped");
           check(dr.top>=-1&&dr.bottom<=innerHeight+1,"dialog outside viewport");
           check(br.height>=40,"body has unusable height "+br.height.toFixed(1));
+          for(const wrapper of body.querySelectorAll(".wizard-input-icon")){
+            const input=wrapper.querySelector("input"),icon=wrapper.querySelector(".k-icon");
+            if(!input||!icon)continue;
+            const ir=r(input),ar=r(icon),is=getComputedStyle(input),rtl=getComputedStyle(wrapper).direction==="rtl";
+            const pad=parseFloat(rtl?is.paddingRight:is.paddingLeft);
+            check(pad>=ar.width+14,"icon text padding insufficient: "+input.getAttribute("data-field")+" "+pad);
+            check(rtl?ar.left>=ir.right-pad-1:ar.right<=ir.left+pad+1,"icon overlaps editable text: "+input.getAttribute("data-field"));
+          }
           for(const li of steps.querySelectorAll("li")){
             const lr=r(li);
             check(lr.top>=sr.top-1&&lr.bottom<=sr.bottom+1,"step label clipped: "+li.innerText+" ["+lr.bottom.toFixed(1)+">"+sr.bottom.toFixed(1)+"]");
@@ -109,6 +117,8 @@ const cases=(process.env.KEROV_WIZARD_CASES||"320x480:fa:dark,360x640:en:light,3
       await issues("security-first","first");
       await issues("security-last","last");
       if(process.env.KEROV_WIZARD_SCREENSHOT_DIR){
+        await p.evaluate(()=>document.querySelector("#creation-dialog .wizard-body").scrollTop=0);
+        await p.screenshot({path:path.join(process.env.KEROV_WIZARD_SCREENSHOT_DIR,entry.replaceAll(":","-")+"-top.png")});
         await p.locator('[data-field="Foreign TUN Remote CIDR"]').evaluate(e=>e.scrollIntoView({block:"start"}));
         await p.screenshot({path:path.join(process.env.KEROV_WIZARD_SCREENSHOT_DIR,entry.replaceAll(":","-")+".png")});
       }

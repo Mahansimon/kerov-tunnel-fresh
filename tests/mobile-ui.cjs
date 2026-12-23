@@ -47,7 +47,7 @@ async function serve(route){
 (async()=>{
   const launch=()=>chromium.launch({executablePath:process.env.KEROV_CHROMIUM_PATH||undefined,headless:true,args:JSON.parse(process.env.KEROV_CHROMIUM_ARGS||'["--no-sandbox","--disable-dev-shm-usage"]')});
   const findings=[],errors=[];
-  const pages=["overview","tunnels","statistics","speed","bench","balance","tools","cores","settings","create"];
+  const pages=(process.env.KEROV_TEST_PAGES||"overview,tunnels,statistics,speed,bench,balance,tools,cores,settings,create").split(",");
   for (const [width,lang,theme] of (process.env.KEROV_WIDTHS||"320,360,390,430,1440").split(",").map(Number).flatMap(w=>(process.env.KEROV_LANGS||"en,fa").split(",").flatMap(l=>(process.env.KEROV_THEMES||"dark,light").split(",").map(t=>[w,l,t])))) {
     const browser=await launch();
     const p=await browser.newPage({viewport:{width,height:Number(process.env.KEROV_HEIGHT)||(width>500?1000:844)},isMobile:width<500,hasTouch:width<500});
@@ -163,12 +163,21 @@ async function serve(route){
           await p.waitForTimeout(200);
           const geo=await p.evaluate(()=>{const r=document.querySelector(".tunnel-expanded-tools").getBoundingClientRect();return [r.bottom,innerHeight,r.height];});
           if(Math.abs(geo[0]-geo[1])>2||geo[2]<40)findings.push([width,lang,theme,"detail-footer-geometry",geo]);
+          const menu=p.locator("#tunnelDetail .detail-chart-menu").first();
+          await menu.locator(".detail-chart-trigger").click();
+          await menu.locator(".plot-controls button").last().click();
+          const zoom=await p.evaluate(()=>$("tunnel-chart").chart4.zoom);
+          if(zoom!==2)findings.push([width,lang,theme,"detail-zoom",zoom]);
+          await menu.locator(".plot-controls button").nth(1).click();
+          await menu.locator(".detail-chart-trigger").click();
+          await scan("detail-chart-options");
+
         }
         if(process.env.KEROV_SCREENSHOT_DIR){
-          await p.evaluate(()=>{const row=state.snapshot.tunnels.find(r=>r.name===state.tunnel.name);state.previewSaved={...row};state.previewName=row.name;row.name="Prod-DC-Tunnel";state.tunnel.name=row.name;Object.assign(row,{name:row.name,engine:"rakhsh",transport:"tcp",status:"active",throughput:[428.6,97.4],peer:"10.8.0.2",endpoint:"203.0.113.10:51820",device:"tun0",uptime:44800,direction:"reverse"});const sample=state.snapshot.metrics.sample;state.tunnelSeries.set(row.name,Array.from({length:25},(_,i)=>({sample:sample-(24-i)*5,rx:260+80*Math.sin(i*.7)+i*4,tx:60+16*Math.sin(i*.8)+i})));renderTunnelModal();window.scrollTo(0,0);});
+          await p.evaluate(()=>{const row=state.snapshot.tunnels.find(r=>r.name===state.tunnel.name);state.previewSaved={...row};state.previewName=row.name;row.name="Prod-DC-Tunnel";state.tunnel.name=row.name;Object.assign(row,{name:row.name,engine:"rakhsh",transport:"tcp",status:"active",throughput:[428.6,97.4],peer:"10.8.0.2",endpoint:"203.0.113.10:51820",device:"tun0",uptime:44800,direction:"reverse"});const sample=state.snapshot.metrics.sample;state.tunnelSeries.set(row.name,Array.from({length:25},(_,i)=>({sample:sample-(24-i)*5,rx:260+80*Math.sin(i*.7)+i*4,tx:60+16*Math.sin(i*.8)+i})));state.tunnelPings.set(row.name,{latency:12,loss:0});state.tunnel.tab="config";state.tunnel.views.config={editable:false,text:"Fixture configuration (illustrative)"};renderTunnelModal();window.scrollTo(0,0);});
           await p.screenshot({path:path.join(process.env.KEROV_SCREENSHOT_DIR,"Kerov-Detail-"+width+"-"+lang+"-"+theme+".png"),fullPage:width>500});
           if(width<500)await p.screenshot({path:path.join(process.env.KEROV_SCREENSHOT_DIR,"Kerov-Detail-"+width+"-"+lang+"-"+theme+"-full.png"),fullPage:true});
-          await p.evaluate(()=>{Object.assign(state.snapshot.tunnels.find(r=>r.name===state.tunnel.name),state.previewSaved);state.tunnel.name=state.previewName;delete state.previewName;delete state.previewSaved;state.tunnelSeries.clear();renderTunnelModal();});
+          await p.evaluate(()=>{Object.assign(state.snapshot.tunnels.find(r=>r.name===state.tunnel.name),state.previewSaved);state.tunnel.name=state.previewName;delete state.previewName;delete state.previewSaved;state.tunnelSeries.clear();state.tunnel.tab="health";delete state.tunnel.views.config;renderTunnelModal();});
         }
         for(const tab of ["logs","config","edit","ports","link"]){
           await p.evaluate(tab=>switchTunnelTab(tab),tab);await scan("tunnel-"+tab);
