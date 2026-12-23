@@ -141,6 +141,36 @@ def test_admin_only_audit_and_no_request_secrets(tmp_path):
             assert private not in raw
 
 
+
+def test_all_bundled_panel_visual_assets_serve_over_real_https(tmp_path):
+    """Browser fixtures alone miss asset allow-list or CSP regressions."""
+    cert, key, settings, _ = _panel_setup(tmp_path)
+    panel_dir = web.ROOT / "web"
+    extensions = {".html", ".css", ".js", ".webp", ".png", ".svg", ".woff2", ".ttf", ".ico"}
+    bundled = {p.name for p in panel_dir.iterdir() if p.suffix.lower() in extensions and p.is_file()}
+    served = {name for name, _ in web.ASSETS.values()}
+    assert bundled <= served | set(web.OPTIONAL_FONT_FILES), "Visual assets missing from HTTPS routing: " + str(bundled - served)
+    with patch.multiple(web, STATE=tmp_path, CERT=cert, KEY=key), web.Panel(("127.0.0.1", 0), web.Handler, settings) as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            for path, (filename, mime) in web.ASSETS.items():
+                connection = http.client.HTTPSConnection("127.0.0.1", server.server_port, context=ssl.create_default_context(cafile=str(cert)), timeout=8)
+                try:
+                    connection.request("GET", path, headers={"Host": f"192.0.2.1:{web.PORT}"})
+                    response = connection.getresponse()
+                    assert response.status == 200, path
+                    assert response.getheader("Content-Type") == mime, path
+                    assert "img-src 'self'" in response.getheader("Content-Security-Policy"), path
+                    expected = web.panel_stylesheet(panel_dir) if path == "/style.css" else (panel_dir / filename).read_bytes()
+                    assert response.read() == expected, path
+                finally:
+                    connection.close()
+        finally:
+            server.shutdown()
+            thread.join(3)
+
+
 def test_audit_rotation_and_permissions(tmp_path):
     with patch.object(audit, "MAX_BYTES", 512):
         for i in range(50):
