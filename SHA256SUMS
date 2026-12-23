@@ -94,7 +94,7 @@ b16ceedb09fb58ac39eed766d9482de66d19e8e07d5b9005f3ff72013b0978b8  ./make-release
 168cbc3c813362b31377056b4dce7ab1b11cb322aa61a08a4630f4533ad65bac  ./setup-kerov.sh
 1d89bc14c9e9969cd4d14d5b3085a1fcf4b9218d04b09c428f986e1137dfb3c8  ./tests/advanced-ui.cjs
 e26078401c9ced69135a7d50c6e4e66e7a20deae3cf00c0730b7aea9f74e3ecc  ./tests/check_rakhsh.py
-f149c0987eec25784bcb9d248d849ec9f6d9fea7adb1b82ac66cbd70fb3aad9c  ./tests/mobile-ui.cjs
+5274446eacb70b32963fd210d5e52806ff939cf6474d08d3e4ed25befff93c04  ./tests/mobile-ui.cjs
 84289a9fad71f73998029b26a8eb2021afa0d7872968e19457580a4b183b862d  ./tests/rakhsh_loopback.py
 be4fb8f53ab3bd4f2705bd192e1057dbdf5f6241adc7a40edd0bb4355a9e2486  ./tests/test_250.py
 d7cabc98dcc53ff9371ecb3a22d3f3d5d85505d514eb7b527304b917ae29ddba  ./tests/test_300.py
@@ -142,7 +142,7 @@ a0e220abf77a6170445dd82d6e5eb95bf3708ef221670a6d6916e8673d59a469  ./web/kerov-ro
 01e1a3535eaf23373dbaf16b63d5f8aed6f6e77b037108de2cda639d24c045f9  ./web/kerov-roster-platform.webp
 fb116fb5bbc012bacfb4bddc146eab8c1c636fd91c74514374f0bc4a60e35d8a  ./web/kerov-router.webp
 bc354a3f41fc5d313de3c2425d6e07028c80853dde7b9bd251dde35f1fd7e9de  ./web/kerov-shield.webp
-ae0f7e257f106fc3585c7e5e2bee553d2a5369ac4c2848564b4b07dfffba8121  ./web/style.css
+fa9e81afbdb9fd0a576c710c58e2dcf768b6c38e76bcbe5717958eb6d2d99e75  ./web/style.css
 09882553419f80b4008503e40ebb0635cad43aae20361f3fa11924f01ed68719  ./web/unbounded-latin-wght-normal.woff2
 84a382e46c30fb4f73d0e3800c16d0af15888e2731e57fa5f93e2c29a2c6a957  ./web/vazirmatn-arabic-wght-normal.woff2
 30575a0a5dd03b1a3544f77531fbc1aee2c761fd269ba65cda0bad7ce2d4d415  ./web/velvet-grain.png
