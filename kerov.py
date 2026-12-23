@@ -51,6 +51,9 @@ from kerov_rakhsh import CASES as RAKHSH_BENCH_CASES, TRANSPORTS as RAKHSH_TRANS
 from rich import box
 from rich.console import Console, Group
 from rich.live import Live
+from rich.panel import Panel
+from rich.rule import Rule
+from rich.table import Table
 from rich.prompt import Confirm as RichConfirm, IntPrompt as RichIntPrompt, Prompt as RichPrompt
 from rich.text import Text
 
@@ -499,7 +502,7 @@ def _compact():
 
 KEROV_VERSION = "v6.5.0"
 CLI_PALETTES = ui.palettes(console)
-ACCENT, DIVIDER, CREAM, MUTED = CLI_PALETTES["teal"]
+ACCENT, DIVIDER, CREAM, MUTED = CLI_PALETTES["copper"]
 OK_C, BAD_C, WARN_C, DOWN_C, UP_C = ui.semantic_colors(console)
 
 
@@ -509,7 +512,8 @@ CLI_THEME=_cli_theme()
 console.push_theme(CLI_THEME)
 
 def _select_palette(name,save=False):
-    global ACCENT,DIVIDER,CREAM,MUTED,CLI_THEME
+    global ACCENT,DIVIDER,CREAM,MUTED,OK_C,DOWN_C,UP_C,CLI_THEME
+    if name=="teal":name="copper"
     if name not in CLI_PALETTES:
         return
     if save:
@@ -518,6 +522,7 @@ def _select_palette(name,save=False):
             tmp.write(name)
         os.replace(tmp.name,KEROV_ETC/"cli-theme")
     ACCENT,DIVIDER,CREAM,MUTED=CLI_PALETTES[name]
+    OK_C=CREAM;DOWN_C=UP_C=ACCENT
     console.pop_theme()
     CLI_THEME=_cli_theme()
     console.push_theme(CLI_THEME)
@@ -563,6 +568,15 @@ class IntPrompt(_KerovPrompt, RichIntPrompt):
 class Confirm(_KerovPrompt, RichConfirm):
     pass
 
+
+
+KEROV_WORDMARK = (
+    "█  █ ████ ███  ████ █  █   ████ █  █ █  █ █  █ ████ █   ",
+    "█ █  █    █  █ █  █ █  █    ██  █  █ ██ █ ██ █ █    █   ",
+    "██   ███  ███  █  █ █  █    ██  █  █ █ ██ █ ██ ███  █   ",
+    "█ █  █    █ █  █  █  ██     ██  █  █ █  █ █  █ █    █   ",
+    "█  █ ████ █  █ ████  ██     ██  ████ █  █ █  █ ████ ████",
+)
 
 
 def _cli_panel(body, **options):
@@ -615,50 +629,78 @@ def _last_winner():
 
 
 def render_footer_bar(hints: str = None):
-    if hints:
-        console.print(Text(hints, style=MUTED))
-        return
-    console.print(ui.surface(Text(ui.glyph(console,"─","-") * console.width,style=DIVIDER)))
-    arrows=ui.glyph(console,"↑↓","^v")
-    console.print(ui.surface(Text(f" {arrows} Navigate   Enter Open   q Quit",style=MUTED)))
+    console.print(Text(hints or "1–12 Select · / Search · A Arrows · ? Help · H Theme · Q Quit", style=MUTED))
 
 
-_main_snapshot = {}
+def _header_engine_count():
+    """The eleven supported engine families, using the existing readiness checks."""
+    names=("brokennode", "dagger", "backhaul", "paqet", "udp2raw", "ipsec", "icmp", "rakhsh")
+    installed=sum(1 for name in names if os.access(core_executable(name),os.X_OK)
+                  and (name!="udp2raw" or os.access(BINS["wg"],os.X_OK)))
+    installed+=int(_ctunnel_ready())+int(shutil.which("tailscale") is not None)
+    from kerov_overal import problem as overal_problem
+    installed+=int(not overal_problem())
+    return installed,len(names)+3
 
 
-def _uptime_label():
+def _header_state(command):
     try:
-        seconds = max(0,int(time.time()-psutil.boot_time()))
-        days, rem=divmod(seconds,86400); hours, rem=divmod(rem,3600); minutes=rem//60
-        return f"{days}d {hours}h {minutes}m" if days else f"{hours}h {minutes}m"
-    except (OSError,ValueError,psutil.Error):
-        return None
+        result=run_cmd(command,timeout=2)
+        return result.stdout.strip()
+    except (OSError,ValueError,subprocess.SubprocessError):return None
+
+
+def _header_address():
+    # Kernel routing lookup only; no external HTTP/DNS probe and no gateway ping.
+    route=_header_state(["ip","-4","route","get","1.1.1.1"])
+    if route:
+        match=re.search(r"\bsrc (\S+)",route)
+        if match and _valid_ip(match[1]):return match[1]
+    return "--"
 
 
 def render_header(*, main_menu=False):
-    global _main_snapshot
-    _ui_width()
+    w = _ui_width()
     console.clear()
     tunnels=list_tunnels()
-    active=sum(t["status"]=="active" for t in tunnels)
-    status=Text.assemble((ui.glyph(console,"●","*")+" ",OK_C if active else MUTED),(f"{active}/{len(tunnels)} active",CREAM))
-    if main_menu:
-        # Sample over a real short interval, never present first-counter zeros
-        # as measured throughput. Do not query or change tunnel services again.
-        _sample_net_mbps()
-        try:cpu=psutil.cpu_percent(interval=.12)
-        except (OSError,ValueError,psutil.Error):cpu=None
-        rx,tx=_sample_net_mbps()
-        try:
-            memory=psutil.virtual_memory()
-            mem=memory.percent;used=memory.used/1e9
-        except (OSError,ValueError,psutil.Error):mem=used=None
-        try:cores=psutil.cpu_count()
-        except (OSError,ValueError,psutil.Error):cores=None
-        _main_snapshot=dict(active=active,tunnels=len(tunnels),cpu=cpu,cores=cores,memory=mem,used_gb=used,rx=rx,tx=tx,uptime=_uptime_label())
+    online=sum(t["status"]=="active" for t in tunnels)
+    try:cpu_pct=psutil.cpu_percent()
+    except (OSError,ValueError,psutil.Error):cpu_pct=None
+    try:mem=psutil.virtual_memory().percent
+    except (OSError,ValueError,psutil.Error):mem=None
+    rx_mbps,tx_mbps=_sample_net_mbps()
+    bbr=_header_state(["sysctl","-n","net.ipv4.tcp_congestion_control"])
+    watchdog=_header_state(["systemctl","is-active","kerov-watchdog"])
+    bbr_on="ON" if bbr=="bbr" else "OFF" if bbr else "--"
+    wd_on="ON" if watchdog=="active" else "OFF" if watchdog else "--"
+    installed_cores,total_cores=_header_engine_count()
+    os_name=get_os_name().replace(" LTS", "")
+    ip=_header_address()
+    if main_menu and not _compact() and console.height>=34 and not ui.ascii_mode(console):
+        console.print(Text("\n".join(KEROV_WORDMARK), style=f"bold {ACCENT}"))
+    heading=Text("KerovTunnel",style=f"bold {CREAM}")
+    heading.append(f"   {KEROV_VERSION} · {os_name}",style=MUTED)
+    console.print(heading)
+    console.print(_cli_rule(style=DIVIDER,characters="═"))
+    status=Text()
+    status.append(f"{ui.glyph(console,'●','*')} {online}/{len(tunnels)} running",style=OK_C if online else MUTED)
+    status.append(f"  ·  {installed_cores}/{total_cores} engines  ·  ",style=MUTED)
+    status.append("Watchdog "+wd_on,style=OK_C if wd_on=="ON" else MUTED)
+    status.append("  ·  ",style=MUTED)
+    status.append("BBR "+bbr_on,style=OK_C if bbr_on=="ON" else MUTED)
+    status.append(f"  ·  {ip}",style=CREAM)
+    usage=Text(f"CPU {ui.fmt(cpu_pct,0)}%  ·  RAM {ui.fmt(mem,0)}%  ·  ",style=MUTED)
+    arrow_down=ui.glyph(console,"↓","v");arrow_up=ui.glyph(console,"↑","^")
+    usage.append(f"{arrow_down} {ui.fmt(rx_mbps)}  {arrow_up} {ui.fmt(tx_mbps)} Mbps",style=CREAM)
+    if _compact():
+        console.print(Text(f"{online}/{len(tunnels)} up · {installed_cores}/{total_cores} cores",style=CREAM))
+        console.print(Text(f"Watchdog {wd_on} · BBR {bbr_on}",style=MUTED))
+        console.print(Text(f"CPU {ui.fmt(cpu_pct,0)}% · RAM {ui.fmt(mem,0)}%",style=CREAM))
+        console.print(Text(f"{arrow_down} {ui.fmt(rx_mbps)}  {arrow_up} {ui.fmt(tx_mbps)} Mbps",style=ACCENT))
+        console.print(Text(ip,style=MUTED))
     else:
-        console.print(ui.surface(ui.status_banner(console,KEROV_VERSION,status,cream=CREAM,muted=MUTED,ok=OK_C)))
-        console.print()
+        console.print(status);console.print(usage)
+    if w>=55:console.print(_cli_rule(style=DIVIDER,characters="─"))
     return tunnels
 
 
@@ -4695,20 +4737,57 @@ class BenchmarkBoard:
                                   compact=_compact(), recent_indices=recent))
 
 
-def _render_bench_results(results, title="BENCHMARK RESULTS"):
+def _render_bench_results(results,title="BENCHMARK RESULTS"):
     successful=sum(row.get("display_status")=="OK" for row in results)
-    console.print(ui.heading(console,Text(title,style=f"bold {CREAM}"),accent=ACCENT))
-    console.print(Text(f"{successful}/{len(results)} OK",style=OK_C))
-    entries=[]
+    if results:
+        fill=round(successful*12/len(results))
+        console.print(Text(f"{successful}/{len(results)} OK  "+ui.glyph(console,"━","=")*fill+ui.glyph(console,"─","-")*(12-fill),style=ACCENT))
+    peak=max([1]+[r["mbps"] for r in results if isinstance(r.get("mbps"),(int,float)) and math.isfinite(r["mbps"]) and r["mbps"]>=0])
+    if _compact():
+        console.print(_cli_rule(_section_title(title),style=DIVIDER))
+        for i,row in enumerate(results,1):
+            value=row.get("mbps")
+            if isinstance(value,(int,float)) and value>0:console.print(Text(ui.glyph(console,"▰","#")*round(14*value/peak),style=ACCENT))
+            console.print(Text(f"{i:02}  {row['engine']} / {row['transport']}",style=f"bold {CREAM}"))
+            status=row.get("display_status",row.get("status","QUEUED"))
+            console.print(Text(f"{row.get('direction','--')} · {status}",style=ACCENT if status=="OK" else WARN_C))
+            console.print(Text(f"{ui.glyph(console,'↓','v')} {ui.fmt(value)} {ui.glyph(console,'↑','^')} {ui.fmt(row.get('ul_mbps'))} Mbps"))
+            if row.get("rtt") is not None and row.get("loss",100)<100:
+                console.print(Text(f"RTT {ui.fmt(row.get('rtt'))} ms · Loss {ui.fmt(row.get('loss'))}%"))
+                if row.get("p95") is not None:
+                    console.print(Text(f"P95 {ui.fmt(row.get('p95'))} ms · {row.get('replies',0)}/{row.get('attempts',0)} replies",style=MUTED))
+            if row.get("reason"):console.print(Text(str(row["reason"]),style=MUTED))
+        return
+    wide=console.width>=104
+    table=_cli_table(title=_section_title(title),expand=True,padding=(0,1))
+    table.add_column("#",justify="right",no_wrap=True,style=MUTED)
+    table.add_column("Engine / Transport",min_width=18 if wide else 12,ratio=2,overflow="fold")
+    if wide:
+        for heading in ("Mode","Status","↓ / ↑ Mbps","Speed","RTT / Jitter","Echo loss","Grade"):table.add_column(heading,overflow="fold")
+    else:table.add_column("Measurement",ratio=3)
     for i,row in enumerate(results,1):
-        name=f"{i:02}  {row['engine']} / {row['transport']}  {row['direction']}"
-        status=row["display_status"]
-        if status=="OK":
-            grade=_grade_badge(min(row["mbps"],row.get("ul_mbps",row["mbps"])) if row.get("p95") is not None else row["mbps"],row.get("p95") if row.get("p95") is not None else row["rtt"],row["loss"])
-            name+="  "+Text.from_markup(grade).plain
-        entries.append((name,row))
-    console.print(ui.comparison_rows(console,entries,accent=ACCENT,cream=CREAM,muted=MUTED,ok=OK_C,bad=BAD_C,
-                                     warn=WARN_C,down=DOWN_C,up=UP_C))
+        name=Text(f"{row['engine']} / {row['transport']}",style=CREAM)
+        status=row.get("display_status",row.get("status","QUEUED"));down=row.get("mbps");up=row.get("ul_mbps");loss=row.get("loss");rtt=row.get("rtt")
+        if row.get("p95") is not None:name.append(f"\nP95 {ui.fmt(row['p95'])} ms · {row.get('replies',0)}/{row.get('attempts',0)} · ×{row.get('rounds',1)}",style=MUTED)
+        grade="—"
+        if status=="OK" and all(isinstance(v,(int,float)) and math.isfinite(v) for v in (down,up,rtt,loss)):
+            grade=_grade_badge(min(down,up),row["p95"],loss) if row.get("p95") is not None else _grade_badge(down,rtt,loss)
+        rate=f"{ui.fmt(down)} / {ui.fmt(up)}"
+        timing=f"{ui.fmt(rtt)} / {ui.fmt(row.get('jitter'))} ms"
+        loss_label=ui.fmt(loss,0)+"%" if loss is not None else "--"
+        bar=_speed_bar(down,peak,8) if isinstance(down,(int,float)) and math.isfinite(down) else "--"
+        if wide:table.add_row(str(i),name,row.get("direction","--").upper(),_bench_status(status),rate,bar,timing,loss_label,grade)
+        else:
+            name.append(f"\n{row.get('direction','--').upper()}",style=MUTED)
+            measurement=_bench_status(status)
+            measurement.append(f"\n↓/↑ {rate} Mbps · RTT/jitter {timing} · Echo loss {loss_label}\n",style=CREAM)
+            measurement.append_text(Text.from_markup(f"{bar}  {grade}"))
+            table.add_row(str(i),name,measurement)
+    console.print(table)
+    reasons={}
+    for result in results:
+        if reason:=result.get("reason"):reasons[reason]=reasons.get(reason,0)+1
+    for reason,count in reasons.items():console.print(Text(f"{count} case(s) · {reason}",style=MUTED))
 
 
 def _managed_bench_eligible(tunnel):
@@ -5807,12 +5886,10 @@ def live_monitor_menu():
         nonlocal prev, prev_t
         now_c = psutil.net_io_counters()
         now_t = time.monotonic()
-        dt = max(now_t - prev_t, 0.1)
-        rx = ((now_c.bytes_recv - prev.bytes_recv) * 8.0) / (dt * 1_000_000.0)
-        tx = ((now_c.bytes_sent - prev.bytes_sent) * 8.0) / (dt * 1_000_000.0)
-        prev, prev_t = now_c, now_t
-        rx_hist.append(max(0.0, rx))
-        tx_hist.append(max(0.0, tx))
+        rates=traffic_rate(prev,now_c,now_t-prev_t) if prev and now_c and now_c.bytes_recv>=prev.bytes_recv and now_c.bytes_sent>=prev.bytes_sent else None
+        rx,tx=rates if rates is not None else (None,None)
+        prev,prev_t=now_c,now_t
+        rx_hist.append(rx);tx_hist.append(tx)
 
         cpu = psutil.cpu_percent(interval=None)
         mem = psutil.virtual_memory()
@@ -5826,10 +5903,10 @@ def live_monitor_menu():
         tunnels = list_tunnels(traffic=True)
         tunnel_samples = tunnel_traffic.sample(tunnels, network_counters())
         return ui.monitor_view(console,version=KEROV_VERSION,window=window,cpu=cpu,memory=mem.percent,connections=conns,
-                               rx=max(0,rx),tx=max(0,tx),rx_hist=list(rx_hist)[-window:],tx_hist=list(tx_hist)[-window:],
+                               rx=rx,tx=tx,rx_hist=list(rx_hist)[-window:],tx_hist=list(tx_hist)[-window:],
                                cpu_hist=list(cpu_hist)[-window:],mem_hist=list(mem_hist)[-window:],times=list(sample_times)[-window:],
                                tunnels=tunnels,tunnel_samples=tunnel_samples,accent=ACCENT,cream=CREAM,muted=MUTED,
-                               ok=OK_C,bad=BAD_C,warn=WARN_C,down=DOWN_C,up=UP_C,page=page)
+                               ok=OK_C,bad=BAD_C,warn=WARN_C,down=DOWN_C,up=UP_C,page=page,divider=DIVIDER,memory_used=mem.used/1e9,memory_total=mem.total/1e9)
 
     console.clear()
     try:
@@ -7407,36 +7484,41 @@ def update_menu():
 
 
 MAIN_MENU_LEFT = (
-    ("01", "Create tunnel", "Direct / Reverse"),
-    ("02", "Manage tunnels", "Services, logs & sync"),
-    ("03", "Smart benchmark", "Measure and compare routes"),
-    ("04", "Live monitor", "Traffic & resources"),
-    ("11", "Load balancing", "TCP / UDP path selection"),
-    ("12", "Speed test", "Measure an existing tunnel"),
+    ("01", "Create Tunnel", "Direct / Reverse"),
+    ("02", "Manage Tunnels", "Services, logs & sync"),
+    ("03", "Smart Benchmark", "Test & compare"),
+    ("04", "Live Monitor", "Traffic & resources"),
+    ("11", "Load Balancing", "TCP / UDP groups and path selection"),
+    ("12", "Speed Test", "Measure an existing tunnel or start the peer"),
 )
 MAIN_MENU_RIGHT = (
-    ("05", "Watchdog & alerts", "Recovery & Telegram"),
-    ("06", "Doctor / tools", "Diagnostics & network tuning"),
-    ("07", "Core status", "Installed engines"),
-    ("09", "Web panel", "HTTPS access & password"),
-    ("10", "Update", "Install latest version"),
+    ("05", "Watchdog & Alerts", "Recovery & Telegram"),
+    ("06", "Network Toolkit", "MTU, BBR & tuning"),
+    ("07", "Core Status", "Installed engines"),
+    ("09", "Web Panel", "Manage HTTPS access and password"),
+    ("10", "Update Kerov", "Get the latest version from GitHub"),
     ("08", "Uninstall", "Remove Kerov from this server"),
 )
 
 
 def _section_title(title: str) -> Text:
-    return Text(title, style=f"bold {CREAM}")
+    return Text(title, style=f"bold {ACCENT}")
 
 
 def _menu_cell(num: str, name: str, desc: str, danger: bool = False) -> Text:
-    return ui.menu_cell(console, num, name, desc, accent=ACCENT, cream=CREAM, muted=MUTED,
-                        bad=BAD_C, danger=danger)
+    line = Text(f" {num.upper():>2}   ", style=f"bold {ACCENT}")
+    line.append(name, style=f"bold {BAD_C if danger else CREAM}")
+    if desc:
+        line.append(f"   ·   {desc}", style=MUTED)
+    return line
 
 
 def _print_cli_options(title, options):
     _option_help.clear()
     _option_help.update({item[0]:item for item in options})
-    console.print(ui.surface(ui.frame(console,Group(*(_menu_cell(*option) for option in options)),title=title,divider=DIVIDER,ok=OK_C,bad=BAD_C,warn=WARN_C,accent=ACCENT)))
+    console.print(_cli_rule(_section_title(title), style=DIVIDER, align="left"))
+    for option in options:
+        console.print(_menu_cell(*option))
     if options and sys.stdin.isatty():
         console.print(Text("@ Arrow picker   ? Help",style=MUTED))
 
@@ -7453,25 +7535,52 @@ def _small_tunnel(tunnel,index,detail=False):
         console.print(Text("     "+str(tunnel["endpoint"]),overflow="fold"))
 
 
-def _render_main_menu(selected="01", *, full=False):
-    items=sorted((*MAIN_MENU_LEFT,*MAIN_MENU_RIGHT))
-    colors=dict(accent=ACCENT,divider=DIVIDER,cream=CREAM,muted=MUTED,ok=OK_C,bad=BAD_C,warn=WARN_C)
-    if full:
-        view=ui.control_center(console,items,selected=selected,version=KEROV_VERSION,down=DOWN_C,up=UP_C,**_main_snapshot,**colors)
-    else:
-        view=ui.main_navigation(console,items,selected=selected,**colors)
-    console.print(ui.surface(view))
+def _render_main_menu():
+    items = sorted((*MAIN_MENU_LEFT,*MAIN_MENU_RIGHT))
+    for index,option in enumerate(items):
+        if index in (0,4,10):
+            title = {0:"TUNNELS",4:"SERVER & PANEL",10:"ROUTING & TESTS"}[index]
+            console.print(_cli_rule(_section_title(title),style=DIVIDER,align="left"))
+        num,name,desc = option
+        console.print(_menu_cell(num,name,"" if _compact() else desc,num=="08"))
 
 
 def _render_tunnel_list(w: int, tunnels=None):
-    console.print(_cli_rule(_section_title("LIVE TUNNELS"), style=DIVIDER, align="left"))
+    console.print(Rule(_section_title("LIVE TUNNELS"), style=DIVIDER, align="left"))
     if tunnels is None:
         tunnels = list_tunnels()
     if not tunnels:
         console.print(Text("  No tunnels · 01 Create",style=MUTED))
     else:
-        for index,tunnel in enumerate(tunnels[:5],1):
-            _small_tunnel(tunnel,index)
+        g = Table.grid(padding=(0, 1), expand=True)
+        g.width = w
+        g.add_column(width=3, no_wrap=True)
+        g.add_column(no_wrap=True, overflow="ellipsis")
+        g.add_column(ratio=1)
+        g.add_column(no_wrap=True)
+        if w >= 58:
+            g.add_column(ratio=1, overflow="ellipsis")
+        for t in tunnels[:5]:
+            up = t["status"] == "active"
+            color = OK_C if up else BAD_C
+            endpoint = str(t.get("endpoint", ""))
+            method = Text(f"{t.get('engine', '?')} · {t.get('transport', '?')}", style=MUTED)
+            if w < 58 and endpoint:
+                method.append(f"\n{endpoint}")
+            cells = [
+                Text(" ●", style=color),
+                Text(str(t.get("name", "?")), style=f"bold {CREAM}"),
+                method,
+                Text(_instance_status(t["engine"], t["status"], "ONLINE").lower(), style=color),
+            ]
+            if w >= 58:
+                cells.append(Text(endpoint, style=MUTED))
+            g.add_row(*cells)
+        if _compact() or w<76:
+            for index,tunnel in enumerate(tunnels[:5],1):
+                _small_tunnel(tunnel,index)
+        else:
+            console.print(g)
         if len(tunnels) > 5:
             console.print(Text(f"    +{len(tunnels) - 5} more · open 02 to manage", style=MUTED, no_wrap=True))
 
@@ -7481,15 +7590,13 @@ def _render_tunnel_list(w: int, tunnels=None):
     line.append("best route  ", style=MUTED)
     if win and win.get("winner"):
         b = win["winner"]
-        mbps = float(b.get("mbps", 0) or 0)
-        rtt = float(b.get("rtt", 0) or 0)
+        mbps = b.get("mbps")
+        rtt = b.get("rtt")
         line.append(f"{str(b.get('engine', '')).upper()} / {b.get('transport', '')}", style=f"bold {ACCENT}")
         if b.get("udp") and not mbps:
-            line.append(f"  UDP · {rtt:.1f} ms",style=MUTED)
+            line.append(f"  UDP · {ui.fmt(rtt)} ms",style=MUTED)
         else:
-            line.append("  ")
-            line.append_text(_rate_pair(mbps, b.get("ul_mbps"), "Mbps"))
-            line.append(f" · {rtt:.1f} ms", style=MUTED)
+            line.append(f"  ↓{ui.fmt(mbps)} ↑{ui.fmt(b.get('ul_mbps'))} Mbps · {ui.fmt(rtt)} ms",style=MUTED)
         if b.get("engine") == "kerov-udp" and b.get("display_status", "ESTIMATE") == "ESTIMATE":
             line.append("  ·  estimate", style=WARN_C)
     else:
@@ -7521,14 +7628,13 @@ def _pick_menu(items):
         tty.setcbreak(fd,termios.TCSANOW)
         while True:
             console.clear()
-            console.print(ui.surface(ui.heading(console,"SELECT OPTION",accent=ACCENT,divider=DIVIDER)))
-            count=max(1,min(len(items),console.height-5))
+            console.print(Rule(_section_title("↑ ↓ SELECT · ENTER · Q BACK"),style=DIVIDER))
+            count=max(1,min(len(items),console.height-4))
             top=min(max(0,index-count//2),len(items)-count)
             for j,(num,title,desc) in enumerate(items[top:top+count],top):
-                console.print(ui.surface(ui.navigation_line(console,num,title,desc,selected=index==j,
-                    accent=ACCENT,cream=CREAM,muted=MUTED,warn=WARN_C,width=console.width)))
+                console.print(Text(("› " if index==j else "  ")+num+"  "+title,
+                    style=f"bold reverse {ACCENT}" if j==index else CREAM,no_wrap=True))
             console.print(Text(items[index][2] or items[index][1],style=MUTED))
-            render_footer_bar(ui.glyph(console,"↑↓","^v")+" Navigate   Enter Open   q Back")
             key=os.read(fd,1)
             if key in (b"",b"q",b"Q"):
                 return ""
@@ -7544,46 +7650,6 @@ def _pick_menu(items):
                 index=(index+(-1 if key in (b"A",b"D",b"k") else 1))%len(items)
     finally:
         termios.tcsetattr(fd,termios.TCSADRAIN,old)
-
-def _read_main_choice(redraw):
-    """Use actual up/down keys on the control center while keeping typed commands."""
-    if not sys.stdin.isatty() or not sys.stdout.isatty():
-        return Prompt.ask(f" [bold {ACCENT}]❯[/]",default="",show_default=False).strip().lower()
-    import tty
-    fd=sys.stdin.fileno();old=termios.tcgetattr(fd)
-    selected=0; typed=bytearray()
-    def echo_prompt():
-        console.print(Text(ui.glyph(console,"❯ ","> ")+typed.decode("utf-8",errors="replace"),style=ACCENT),end="")
-    try:
-        tty.setcbreak(fd,termios.TCSANOW);echo_prompt()
-        while True:
-            key=os.read(fd,1)
-            if key in (b"",b"\x04"):raise EOFError
-            if key in (b"\r",b"\n"):
-                console.print()
-                return typed.decode("utf-8",errors="replace").strip().lower() if typed else str(selected+1)
-            if key==b"\x1b":
-                if select.select([fd],[],[],.25)[0] and os.read(fd,1) in (b"[",b"O") and select.select([fd],[],[],.25)[0]:
-                    direction=os.read(fd,1)
-                    if direction in (b"A",b"B",b"C",b"D"):
-                        selected=(selected+(-1 if direction in (b"A",b"D") else 1))%12
-                        typed.clear();redraw(f"{selected+1:02}");echo_prompt()
-                else:
-                    typed.clear();redraw(f"{selected+1:02}");echo_prompt()
-                continue
-            if key in (b"\x7f",b"\b"):
-                if typed:
-                    value=typed.decode("utf-8",errors="ignore")[:-1]
-                    typed=bytearray(value.encode());redraw(f"{selected+1:02}");echo_prompt()
-                continue
-            if key in (b"q",b"Q") and not typed:return "q"
-            if key==b"\x03":raise KeyboardInterrupt
-            if len(typed)<512 and (key[0]>=32):
-                typed.extend(key)
-                if key[0]<128:console.print(Text(key.decode(),style=ACCENT),end="",soft_wrap=True)
-    finally:
-        termios.tcsetattr(fd,termios.TCSADRAIN,old)
-
 
 def main():
     if os.geteuid() != 0:
@@ -7648,18 +7714,16 @@ def main():
     while True:
         tunnels = render_header(main_menu=True)
         w = console.width
-        def draw_menu(selected="01", *, redraw=False):
-            if redraw:
-                _ui_width()
-                console.clear()
-            _render_main_menu(selected,full=True)
-        draw_menu()
+        _render_main_menu()
+        console.print()
+        _render_tunnel_list(w,tunnels)
+        render_footer_bar()
         if invalid:
             console.print(Text("Unknown option. Enter 1–12 or Q to quit.", style=BAD_C))
 
         flush_stdin()
         try:
-            raw = _read_main_choice(lambda selected:draw_menu(selected,redraw=True))
+            raw = Prompt.ask(f" [bold {ACCENT}]❯[/]", default="", show_default=False).strip().lower()
         except EOFError:
             break
         if raw=="?":
@@ -7670,7 +7734,7 @@ def main():
             continue
         if raw=="h":
             try:
-                _select_palette(Prompt.ask("Theme",choices=list(CLI_PALETTES),default="teal"),True)
+                _select_palette(Prompt.ask("Theme",choices=list(CLI_PALETTES),default="copper"),True)
             except OSError as exc:
                 console.print(Text(str(exc),style=BAD_C))
                 pause()
