@@ -1,6 +1,6 @@
 # Kerov operator guide
 
-[Install, download or update](../README.md) · [راهنمای فارسی](Release-6.4.0-FA.md)
+[Install, download or update](../README.md) · [راهنمای فارسی](Release-6.5.0-FA.md)
 
 ## Install and update
 
