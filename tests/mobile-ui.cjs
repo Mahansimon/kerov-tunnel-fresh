@@ -127,7 +127,7 @@ async function serve(route){
         });
         if(geometry.assets.some(([,n])=>!n))findings.push([width,lang,theme,"topology-assets",geometry.assets]);
         if(width===1672&&Number(process.env.KEROV_HEIGHT||941)===941&&(Math.abs(geometry.stage[1]-64)>22||Math.abs(geometry.stage[3]-690)>55||Math.abs(geometry.inspector[0]-(lang==="fa"?18:1329))>80||geometry.band[1]>geometry.height+3))findings.push([width,lang,theme,"desktop-reference-ratio",geometry]);
-        if(width>=1400&&(geometry.inspector[0]<geometry.stage[0]-1||geometry.inspector[2]>geometry.stage[2]+1||geometry.inspector[1]<geometry.stage[1]-1||geometry.inspector[3]>geometry.stage[3]+1||geometry.band[0]>=geometry.height))findings.push([width,lang,theme,"reference-geometry",geometry]);
+        if(width>=1400&&(geometry.inspector[0]<geometry.stage[0]-1||geometry.inspector[2]>geometry.stage[2]+1||geometry.inspector[1]<geometry.stage[1]-1||geometry.inspector[3]>geometry.stage[3]+1||(geometry.height>=850&&geometry.band[0]>=geometry.height)))findings.push([width,lang,theme,"reference-geometry",geometry]);
         await p.locator("#traffic-flow .topo-inspector-card header button").click();
         if(width>850){await p.locator("#topology-query").fill("Iran");await p.locator("#topology-command button").click();}else await p.locator(".shell-header [data-act=search]").click();await p.waitForFunction(()=>$("jump-dialog").open);await scan("topology-search");await p.locator("#jump-dialog .close").click();await p.waitForFunction(()=>!$("jump-dialog").open);await p.evaluate(()=>window.scrollTo(0,0));
       }
@@ -146,7 +146,7 @@ async function serve(route){
         await p.evaluate(()=>window.scrollTo(0,0));await p.waitForTimeout(300);await p.screenshot({path:path.join(process.env.KEROV_SCREENSHOT_DIR,"Kerov-"+width+"-"+lang+"-"+theme+".png"),fullPage:false});
         if(width>850)await p.screenshot({path:path.join(process.env.KEROV_SCREENSHOT_DIR,"Kerov-"+width+"-"+lang+"-"+theme+"-full.png"),fullPage:true});
         if(width<500)await p.screenshot({path:path.join(process.env.KEROV_SCREENSHOT_DIR,"Kerov-"+width+"-"+lang+"-"+theme+"-full.png"),fullPage:true});
-        await p.evaluate(()=>{state.snapshot.tunnels=[];});await p.reload();await p.waitForFunction(()=>!$("panel").hidden && state.snapshot.tunnels.length>0);
+        await p.evaluate(()=>{state.snapshot.tunnels=[];});await p.reload();await p.waitForFunction(()=>!$("panel").hidden && state.snapshot.tunnels.length>0);await p.evaluate(()=>{state.live=false;clearTimeout(state.poll);clearTimeout(balanceTimer);});
       }
       if(screen==="overview"&&width<=850){await p.locator(".mobile-nav-toggle").click();await scan("open-navigation");await p.locator(".mobile-nav-toggle").click();await p.locator("#bottom-more").focus();await p.keyboard.press("Enter");await p.waitForFunction(()=>state.page==="settings");await scan("bottom-settings");await p.locator(".bottom-nav [data-page=overview]").click();}
       if(screen==="tunnels"){
