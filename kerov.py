@@ -49,9 +49,8 @@ import yaml
 from kerov_overal import CASES as OVERAL_CASES, TRANSPORTS as OVERAL_TRANSPORTS
 from kerov_rakhsh import CASES as RAKHSH_BENCH_CASES, TRANSPORTS as RAKHSH_TRANSPORTS
 from rich import box
-from rich.console import Console, Group
+from rich.console import Console
 from rich.live import Live
-from rich.panel import Panel
 from rich.rule import Rule
 from rich.table import Table
 from rich.prompt import Confirm as RichConfirm, IntPrompt as RichIntPrompt, Prompt as RichPrompt
