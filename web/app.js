@@ -236,7 +236,8 @@ Object.assign(translations,{
   bandwidthFlow:["Bandwidth Flow","جریان پهنای باند"],serverCapacity:["Server Capacity","ظرفیت سرور"],
   topologySearch:["Search a tunnel or page…","جستجوی تونل یا صفحه…"],serviceRoster:["Service roster","فهرست سرویس‌ها"],
   topologyCore:["KEROV Core","هستهٔ KEROV"],routeOnline:["Route online","مسیر متصل"],remoteSite:["Remote site","مقصد"],
-  createFourSteps:["Set up a network tunnel in four steps","راه‌اندازی تونل در چهار مرحله"]
+  createFourSteps:["Set up a network tunnel in four steps","راه‌اندازی تونل در چهار مرحله"],
+  serviceChanged:["This tunnel changed. Review the current status before using service controls.","این تونل تغییر کرده است. قبل از کنترل سرویس وضعیت فعلی را بررسی کنید."]
 });
 const viewerPages=["overview","statistics","settings"];
 const chosen=new Set();
@@ -251,6 +252,7 @@ function applyDisplay(redraw=true){
   document.querySelector(".overview-lead").classList.toggle("without-flow",!displayPrefs.flow);
   document.querySelector(".overview-table-card").hidden=!displayPrefs.recent;
   palette.clear();
+  syncLiveMotion();
   if(redraw) drawLivePage();
 }
 function syncPrefs(data){
@@ -545,7 +547,16 @@ function updatePasswordToggle() {
   $("reveal-password").setAttribute("aria-pressed", String(visible));
 }
 
+// Motion is a view-only representation of actual measurements, never a new probe.
+function syncLiveMotion() {
+  const panel=$("panel");
+  const age=Date.now()/1000-state.snapshot?.metrics?.sample;
+  panel.dataset.liveMotion=String(!panel.hidden&&state.live&&state.status==="live"&&Number.isFinite(age)&&age>=-20&&age<20&&!document.hidden);
+  for(const label of panel.querySelectorAll(".topo-core-label>small"))label.textContent=t(state.live?state.status:"livePaused");
+}
+
 function updateStatus() {
+  syncLiveMotion();
   const badge = $("live-badge");
   badge.classList.toggle("offline", state.status === "stale" || !state.live);
   const statusLabel=t(state.live ? state.status : "livePaused");
@@ -558,7 +569,7 @@ function updateStatus() {
 }
 
 function showLogin() {
-  for(const [kind,m] of Object.entries(topology)){m.selected=null;m.offset=0;m.closed=kind==="overview"&&mobileTopology();}
+  for(const [kind,m] of Object.entries(topology)){m.selected=null;m.offset=0;m.closed=kind==="overview"&&mobileTopology();delete m.rows;delete m.tab;}
   state.authRevision++;
   state.auditData=state.doctorData=state.otpData=null;state.doctorCheckedAt=null;
   for(const id of ["doctor-result","audit-result","otp-account-status"])$(id).replaceChildren();
@@ -580,7 +591,7 @@ function showLogin() {
   for(const id of ["changes","history-table","volume-report","batch-result","tunnel-detail","alerts"])$(id).replaceChildren();
   balanceRevision++;balanceView=null;balanceStatusKey="";
   for(const id of ["balance-key","balance-probe-key"])$(id).value="";
-  for(const id of ["balance-status","balance-routes","overview-table","fleet-tunnels","traffic-flow","tunnels-table"])$(id).replaceChildren();
+  for(const id of ["balance-status","balance-routes","overview-table","fleet-tunnels","traffic-flow","tunnels-table","tunnel-map","roster-inspector"])$(id).replaceChildren();
   if($("balance-probe-edit").open)$("balance-probe-edit").close();
   setMobileMenu(false);
   clearTimeout(balanceTimer);
@@ -613,6 +624,7 @@ function showLogin() {
   state.tunnelPings = new Map();
   state.snapshot = {metrics:{},tunnels:[]};
   $("panel").hidden = true;
+  syncLiveMotion();
   $("login").hidden = false;
   if ($("modal").open) $("modal").close();
   if ($("creation-dialog").open) $("creation-dialog").close();
@@ -630,10 +642,11 @@ function showPanel(identity) {
   $("panel").classList.toggle("viewer",state.viewer);
   $("access-banner").hidden=!state.viewer;
   $("scope-panel").hidden=state.viewer;
-  document.querySelector(".brand small").textContent=identity.version||"v6.4.0";
+  document.querySelector(".brand small").textContent=identity.version||"v6.5.0";
   state.live=true;
   updateStatus();
   $("panel").hidden = false;
+  syncLiveMotion();
   $("login").hidden = true;
   setText("login-error", "");
   navigate(state.page);
@@ -706,7 +719,7 @@ async function poll() {
   const revision = state.authRevision;
   try {
     const snapshot = await api("/api/snapshot");
-    if (revision !== state.authRevision || $("panel").hidden) return;
+    if (revision !== state.authRevision || $("panel").hidden || !state.live) return;
     if (snapshot.metrics.sample && state.samples.at(-1)?.sample !== snapshot.metrics.sample) {
       state.samples.push(snapshot.metrics);
       const measured = new Map();
@@ -1013,7 +1026,11 @@ function renderOverview() {
   setText("topo-down",headlineRate(m.rx));setText("topo-up",headlineRate(m.tx));
   setText("fleet-total",num(rows.length));
   setText("fleet-active-ring",num(counts.active));setText("fleet-mobile-active",num(counts.active));setText("fleet-mobile-total",num(rows.length));
-  $("fleet-segments").replaceChildren(...Object.entries(counts).filter(([,n])=>n>0).flatMap(([key,n])=>rows.length<=12?Array.from({length:n},()=>make("span",{className:"segment "+key,style:"flex:1"})):[make("span",{className:"segment "+key,style:"flex:"+n})]));
+  // SVG geometry uses no inline styles (the production panel's strict CSP permits self styles only).
+  const segmentCounts=Object.entries(counts).filter(([,n])=>n>0).flatMap(([key,n])=>rows.length<=12?Array.from({length:n},()=>[key,1]):[[key,n]]);
+  const segments=advancedSVG("svg",{viewBox:"0 0 1000 12",preserveAspectRatio:"none",class:"fleet-segment-svg","aria-hidden":"true"});
+  let segmentX=0;for(const [key,n] of segmentCounts){const w=1000*n/Math.max(1,rows.length);segments.append(advancedSVG("rect",{x:segmentX,y:0,width:w,height:12,class:"segment "+key}));segmentX+=w;}
+  $("fleet-segments").replaceChildren(segments);
   setText("overview-count",num(new Set(rows.map(r=>r.engine).filter(Boolean)).size)+" "+t("engineCount")+" · "+num(rows.length)+" "+t("tunnels"));
   for(const key of Object.keys(counts))setText("fleet-"+key,num(counts[key]));
   drawFleetRing($("fleet-canvas"),counts);
@@ -1416,7 +1433,12 @@ function startTunnelSpeed(name) {
   openFlow("managed", name);
 }
 
+function serviceControlKey(row){return row?JSON.stringify([row.name,row.engine,row.transport,row.endpoint,row.role,row.direction,row.status]):"";}
 async function changeCardService(row, action, control) {
+  const current=state.snapshot.tunnels.find(tunnel=>tunnel.name===row.name);
+  if(state.viewer||!current||serviceControlKey(current)!==serviceControlKey(row)){
+    toast(t("serviceChanged"),true);drawLivePage();return;
+  }
   if (action === "stop" && !window.confirm(t("confirmStop"))) return;
   control.disabled = true;
   try {
@@ -1505,29 +1527,58 @@ const topology={overview:{selected:null,offset:0,closed:mobileTopology()},roster
 function nodeTone(row){return row.status==="active"?"active":row.status==="failed"?"failed":row.status==="inactive"?"stopped":"other";}
 function art(file,cls){return make("img",{src:"/kerov-"+file+".webp",className:cls,alt:"",draggable:"false","aria-hidden":"true"});}
 function sceneAsset(file,kind){return kind==="roster"?"roster-"+file:mobileTopology()?"mobile-"+file:file;}
+// Direction is local to this host: rx travels from the remote node to Kerov,
+ // tx travels from Kerov toward the remote node. Unknown/zero counters stay still.
+function measuredDirections(row){
+  if(row?.status!=="active")return [];
+  return [["rx",row.throughput?.[0]],["tx",row.throughput?.[1]]].filter(([,value])=>Number.isFinite(value)&&value>0).map(([direction])=>direction);
+}
+function routeStream(d,direction,slot=0){
+  // Normalized path length makes animation velocity robust across mobile/desktop geometry.
+  return advancedSVG("path",{d,pathLength:"100",class:"live-route-stream "+direction+" stream-"+(slot%4),"data-flow":direction});
+}
 function topologyLinks(items,kind){
   if(!document.createElementNS)return null;
-  const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
-  for(const [k,v] of Object.entries({class:"topo-links",viewBox:"0 0 1000 500",preserveAspectRatio:"none","aria-hidden":"true"}))svg.setAttribute(k,v);
+  const svg=advancedSVG("svg",{class:"topo-links",viewBox:"0 0 1000 500",preserveAspectRatio:"none","aria-hidden":"true"});
   const routes=kind==="roster"?["M300 250C440 250 420 75 650 75","M300 250C460 250 460 185 650 185","M300 250C460 250 460 315 650 315","M300 250C440 250 420 425 650 425"]:
     mobileTopology()?["M410 348C376 393 324 403 278 370S220 335 205 335","M570 348C615 393 686 403 735 369S785 335 795 335","M525 349C530 378 590 393 567 417S526 431 500 438"]:
     ["M401 246C340 247 326 171 183 174","M464 251C540 251 555 208 648 192","M395 261C325 270 285 338 150 352","M468 264C548 288 565 343 657 354"];
-  const reduce=typeof matchMedia==="function"&&matchMedia("(prefers-reduced-motion: reduce)").matches||displayPrefs.motion;
+  svg.dataset.linkSignature=JSON.stringify([routes,items.map(row=>[row.name,nodeTone(row),measuredDirections(row)])]);
   items.forEach((row,i)=>{
     const d=routes[i];if(!d)return;
-    for(const style of ["route-glow","route-rail","route-inner","route-core"]){
-      const p=document.createElementNS(svg.namespaceURI,"path");p.setAttribute("d",d);p.setAttribute("class",style+" "+nodeTone(row));svg.append(p);
+    const link=advancedSVG("g",{class:"live-topology-link "+nodeTone(row),"data-route-name":row.name,"data-route-signature":JSON.stringify([row.name,d,nodeTone(row),measuredDirections(row)])});
+    for(const style of ["route-glow","route-rail","route-inner","route-core"])
+      link.append(advancedSVG("path",{d,class:style+" "+nodeTone(row)}));
+    for(const direction of measuredDirections(row))link.append(routeStream(d,direction,i));
+    svg.append(link);
+  });
+  return svg;
+}
+// Keep the actual SVG connected across refreshes. Updating labels/art must not
+// reset the animated route phase or constantly recreate an active SVG timeline.
+function refreshTopologyStage(host,next){
+  const current=host.querySelector(":scope > .topo-stage");
+  if(!current){host.prepend(next);return;}
+  const oldSvg=current.querySelector(":scope > .topo-links");
+  const newSvg=next.querySelector(":scope > .topo-links");
+  if(!oldSvg||!newSvg){current.replaceWith(next);return;}
+  const children=[...next.children];
+  if(oldSvg.dataset.linkSignature!==newSvg.dataset.linkSignature){
+    const paths=[...newSvg.children];
+    for(const [i,group] of paths.entries()){
+      const old=oldSvg.children[i];
+      if(!old)oldSvg.append(group);
+      else if(old.dataset.routeSignature!==group.dataset.routeSignature)old.replaceWith(group);
     }
-    if(row.status==="active"){
-      const arrowD="M-15 -4 -10 0 -15 4 M-7 -4 -2 0 -7 4 M1 -4 6 0 1 4";
-      const guide=document.createElementNS(svg.namespaceURI,"path");guide.setAttribute("d",d);
-      try{const length=guide.getTotalLength(),pt=guide.getPointAtLength(length*.55),p2=guide.getPointAtLength(Math.min(length,length*.55+2)),angle=Math.atan2(p2.y-pt.y,p2.x-pt.x)*180/Math.PI;
-        const arrow=document.createElementNS(svg.namespaceURI,"path");arrow.setAttribute("d",arrowD);arrow.setAttribute("class","route-chevron");arrow.setAttribute("transform",`translate(${pt.x} ${pt.y}) rotate(${angle})`);svg.append(arrow);
-      }catch{}
-      if(!reduce){const p=document.createElementNS(svg.namespaceURI,"path");p.setAttribute("d",arrowD);p.setAttribute("class","route-chevron");
-        const anim=document.createElementNS(svg.namespaceURI,"animateMotion");anim.setAttribute("path",d);anim.setAttribute("dur",String(3+i*.3)+"s");anim.setAttribute("repeatCount","indefinite");anim.setAttribute("rotate","auto");p.append(anim);svg.append(p);}
-    }
-  });return svg;
+    while(oldSvg.children.length>paths.length)oldSvg.lastElementChild.remove();
+    oldSvg.dataset.linkSignature=newSvg.dataset.linkSignature;
+  }
+  for(const node of [...current.children])if(node!==oldSvg)node.remove();
+  for(const node of children){
+    if(node===newSvg)continue;
+    if(children.indexOf(node)<children.indexOf(newSvg))current.prepend(node);
+    else current.append(node);
+  }
 }
 function topologyPanel(row,kind){
   if(!row)return make("div",{className:"topo-inspector-empty"},message(t("noTunnels")));
@@ -1540,9 +1591,9 @@ function topologyPanel(row,kind){
       detail([[t("engine"),joined(" / ",row.engine,row.transport)],[t("endpoint"),row.endpoint],[t("ports"),actualListenPort(row)],[t("lastProbe"),pingLabel(row)],[t("routeInterface"),row.device],[t("uptime"),Number.isFinite(row.uptime)?uptime(row.uptime):"—"]]));
   const content=kind==="roster"&&tab==="route"?detail([[t("direction"),t(row.direction)],[t("localEndpoint"),row.peer],[t("endpoint"),row.endpoint],[t("routeInterface"),row.device]]):
     kind==="roster"&&tab==="traffic"?detail([[t("rx"),rx],[t("tx"),tx],[t("trafficToday"),volume(sumTraffic(row.traffic?.today))],[t("trafficMonth"),volume(sumTraffic(row.traffic?.thisMonth))]]):details;
-  return make("div",{className:"topo-inspector-card"},
+  return make("div",{className:"topo-inspector-card","data-service-key":serviceControlKey(row)},
     make("header",{},art(sceneAsset("node",kind),"topo-inspect-art"),make("div",{},make("h3",{},make("i",{className:"topo-dot "+nodeTone(row)}),ltr(row.name)),make("small",{},joined(" · ",row.engine,row.transport))),
-      kind==="overview"?button(glyph("close"),{"aria-label":t("close"),onclick:()=>{m.closed=true;renderTrafficFlow(state.snapshot.tunnels);}}):serviceStatus(row.status)),
+      kind==="overview"?button(glyph("close"),{"aria-label":t("close"),onclick:()=>{m.closed=true;renderTrafficFlow(state.snapshot.tunnels,true);}}):serviceStatus(row.status)),
     kind==="roster"?make("div",{className:"roster-inspector-tabs"},...["details","traffic","route","logs"].map(k=>button(t(k==="traffic"?"rosterTraffic":k==="route"?"rosterRoute":k==="details"?"referenceDetails":k),{"aria-pressed":String(tab===k),onclick:()=>{if(k==="logs"){openTunnel(row.name);switchTunnelTab("logs");}else{m.tab=k;renderRosterTopology(true);}}}))):null,
     content,
     state.viewer?null:make("div",{className:"topo-inspector-actions"},
@@ -1565,7 +1616,7 @@ function topologyScene(items,kind){
     art(sceneAsset("platform",kind),"topo-platform"),topologyLinks(items,kind),
     make("div",{className:"topo-core"},art(sceneAsset("hero",kind),"topo-core-art"),
       make("div",{className:"topo-core-label"},make("strong",{},t("topologyCore")),
-        make("small",{},state.status==="live"?t("live"):t(state.status)),make("span",{},t("cpu")+" "+(Number.isFinite(metrics.cpu)?num(metrics.cpu)+"%":"—")+" · "+t("ram")+" "+(Number.isFinite(metrics.ram)?num(metrics.ram)+"%":"—")))),
+        make("small",{},t(state.live?state.status:"livePaused")),make("span",{},t("cpu")+" "+(Number.isFinite(metrics.cpu)?num(metrics.cpu)+"%":"—")+" · "+t("ram")+" "+(Number.isFinite(metrics.ram)?num(metrics.ram)+"%":"—")))),
     kind==="roster"?make("div",{className:"routing-node"},make("strong",{},glyph("balance"),t("rosterRoute")),...items.map(r=>make("small",{},make("i",{className:"topo-dot "+nodeTone(r)}),ltr(r.name)))):null,
     ...items.map((row,i)=>button([art(sceneAsset("node",kind),"topo-node-art"),
       make("span",{className:"topo-node-label"},make("strong",{},make("i",{className:"topo-dot"}),ltr(row.name)),
@@ -1585,10 +1636,17 @@ function renderTrafficFlow(rows,force=false) {
   setText("flow-count",num(rows.filter(r=>r.status==="active").length)+" / "+num(rows.length));
   $("topology-prev").disabled=m.offset===0;$("topology-next").disabled=m.offset+pageSize>=rows.length;
   const focus=document.activeElement,focusName=focus?.dataset?.topoNode;
-  if(!force&&root.contains(focus)&&!focusName)return;
-  root.replaceChildren(make("div",{className:"topo-layout"+(m.closed?" inspector-closed":"")},
-    topologyScene(items,"overview"),
-    !m.closed&&items.length?make("aside",{className:"topo-inspector"},topologyPanel(items.find(r=>r.name===m.selected),"overview")):null));
+  let layout=root.querySelector(":scope > .topo-layout");
+  if(!layout){layout=make("div",{className:"topo-layout"});root.replaceChildren(layout);}
+  layout.classList.toggle("inspector-closed",m.closed);
+  const oldInspector=layout.querySelector(":scope > .topo-inspector");
+  const selected=items.find(r=>r.name===m.selected);
+  const keepInspector=!force&&!m.closed&&selected&&oldInspector?.contains(focus)&&oldInspector.querySelector(".topo-inspector-card")?.dataset.serviceKey===serviceControlKey(selected);
+  refreshTopologyStage(layout,topologyScene(items,"overview"));
+  if(!keepInspector){
+    oldInspector?.remove();
+    if(!m.closed&&items.length)layout.append(make("aside",{className:"topo-inspector"},topologyPanel(selected,"overview")));
+  }
   if(focusName)Array.from(root.querySelectorAll("[data-topo-node]")).find(n=>n.dataset.topoNode===focusName)?.focus({preventScroll:true});
 }
 function renderRosterTopology(force=false){
@@ -1600,9 +1658,9 @@ function renderRosterTopology(force=false){
   const items=source.slice(offset,offset+4);
   if(!items.some(r=>r.name===m.selected))m.selected=items[0]?.name||null;
   const focus=document.activeElement,focusName=focus?.dataset?.topoNode;
-  if(!force&&(root.contains(focus)||inspector.contains(focus))&&!focusName)return;
-  root.replaceChildren(topologyScene(items,"roster"));
-  inspector.replaceChildren(topologyPanel(items.find(r=>r.name===m.selected),"roster"));
+  refreshTopologyStage(root,topologyScene(items,"roster"));
+  const selected=items.find(r=>r.name===m.selected);
+  if(force||!inspector.contains(focus)||!selected||inspector.querySelector(".topo-inspector-card")?.dataset.serviceKey!==serviceControlKey(selected))inspector.replaceChildren(topologyPanel(selected,"roster"));
   for(const card of $("tunnels-table").querySelectorAll("[data-tunnel-card],[data-roster-row]"))card.dataset.topoSelected=String((card.dataset.tunnelCard||card.dataset.rosterRow)===m.selected);
   if(focusName)Array.from(root.querySelectorAll("[data-topo-node]")).find(n=>n.dataset.topoNode===focusName)?.focus({preventScroll:true});
 }
@@ -1637,14 +1695,20 @@ function openTunnel(name, toggle = false) {
   $("tunnelDetail").scrollIntoView({block:"start",behavior:"auto"});
 }
 
+function refreshDetailFlow(svg,tunnel){
+  if(!svg)return;
+  const directions=measuredDirections(tunnel),key=directions.join(",");
+  if(svg.dataset.flowKey===key)return;
+  svg.dataset.flowKey=key;
+  svg.querySelectorAll(".live-route-stream").forEach(node=>node.remove());
+  for(const direction of directions)svg.append(routeStream("M0 11H62Q79 11 89 26T115 35H185Q202 35 212 24T238 11H300",direction));
+}
 function routeDetailLinks(tunnel){
-  const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
-  for(const [k,v] of Object.entries({class:"detail-route-links",viewBox:"0 0 300 48",preserveAspectRatio:"none","aria-hidden":"true"}))svg.setAttribute(k,v);
+  const svg=advancedSVG("svg",{class:"detail-route-links",viewBox:"0 0 300 48",preserveAspectRatio:"none","aria-hidden":"true"});
   const d="M0 11H62Q79 11 89 26T115 35H185Q202 35 212 24T238 11H300";
-  for(const cls of ["detail-route-glow","detail-route-rail","detail-route-inner","detail-route-core"]){
-    const path=document.createElementNS(svg.namespaceURI,"path");path.setAttribute("class",cls);path.setAttribute("d",d);svg.append(path);
-  }
-  {const path=document.createElementNS(svg.namespaceURI,"path");path.setAttribute("class","detail-route-arrows");path.setAttribute("d","M130 20l5 4 -5 4m9 -8 5 4 -5 4m9 -8 5 4 -5 4");svg.append(path);}
+  for(const cls of ["detail-route-glow","detail-route-rail","detail-route-inner","detail-route-core"])
+    svg.append(advancedSVG("path",{class:cls,d}));
+  refreshDetailFlow(svg,tunnel);
   return svg;
 }
 function renderTunnelModal() {
@@ -1721,7 +1785,9 @@ function refreshTunnelHeader() {
   if ($("tunnel-chart")) drawChart($("tunnel-chart"), state.tunnelSeries.get(tunnel.name) || [],120,["rx"]);
   if ($("tunnel-upload-chart")) drawChart($("tunnel-upload-chart"), state.tunnelSeries.get(tunnel.name) || [],120,["tx"]);
   $("route-status")?.replaceChildren(serviceStatus(tunnel.status),make("small",{},pingLabel(tunnel)));
-  const connection=document.querySelector(".route-connection");if(connection)connection.className="route-connection "+nodeTone(tunnel);
+  const connection=$("tunnel-detail").querySelector(".route-connection");
+  if(connection){connection.className="route-connection "+nodeTone(tunnel);refreshDetailFlow(connection.querySelector(".detail-route-links"),tunnel);}
+  $("tunnel-detail").querySelector(".tunnel-expanded-head .topo-dot")?.setAttribute("class","topo-dot "+nodeTone(tunnel));
 }
 function setTextIfPresent(id, value) {
   if ($(id)) setText(id,value);
@@ -2607,6 +2673,10 @@ function advancedRaceCanvas(model) {
       svg.append(advancedSVG("path",{d,fill:"none",class:"adv-waterline"}));
     }
     for(const [xx,yy] of coords)svg.append(advancedSVG("circle",{cx:xx,cy:yy,r:coords.length===1?4:1.2,class:"adv-water-dot"}));
+    if(model.live&&model.primary&&lane.label===[...model.primary].filter(Boolean).join(" / ")&&["DOWNLOAD","UPLOAD"].includes(model.latest?.status)){
+      const [x,y]=coords.at(-1);
+      svg.append(advancedSVG("circle",{cx:x,cy:y,r:5,class:"adv-sample-beacon"}));
+    }
     const ly=coords[0][1]+14;
     const duplicate=model.lanes.some(other=>other!==lane&&other.engine===lane.engine);
     const laneName=duplicate?lane.label:lane.engine;
@@ -2635,7 +2705,7 @@ function advancedRace(job) {
         make("progress",{max:Math.max(1,max),value:row.mbps,"aria-label":lane.label+" Mbps"})),
       make("bdi",{dir:"ltr"},value(row.mbps,"Mbps")),make("small",{dir:"ltr"},index?num((row.mbps/max-1)*100,1)+"%":"—"),make("small",{dir:"ltr"},value(row.rtt,"ms")),make("small",{dir:"ltr"},value(row.loss,"%")));
   })):message(t("advNoSamples"));
-  return make("article",{className:"card adv-bench-race"},
+  return make("article",{className:"card adv-bench-race"+(live?" bench-live":"")},
     make("header",{className:"adv-race-heading"},make("div",{},make("h2",{},t("advRaceTitle")),make("p",{},t(live?"advSessionMeasured":model.hasJob?"advSessionResults":"advHistoricHint"))),status),
     make("div",{className:"adv-race-grid"},
       make("section",{className:"adv-race-plot"},advancedRaceCanvas(model),
@@ -3587,25 +3657,26 @@ function advancedBalanceMap(view) {
   const status=row=>!view.active?["balOff",""]:row.draining?["balDraining","warning"]:
     row.udpHealthy||row.healthy&&row.routingBlock!=="destination"?["balHealthy","good"]:
       row.reason==="pending"||row.udpReason==="pending"?["balReason_pending",""]:["balDown","bad"];
+  const activeConnections=row=>view.active&&!row.draining&&((row.healthy&&row.routingBlock!=="destination"&&Number.isFinite(row.active)&&row.active>0)||(row.udpHealthy&&Number.isFinite(row.udpActive)&&row.udpActive>0));
   const routeCards=list.map((row,index)=>{
     const [label,tone]=status(row),preferred=!!(view.active&&(row.preferred||row.name===view.preferred||row.name===view.manualPath));
-    return make("div",{className:"adv-backend "+(tone||"unknown")+(preferred?" selected":"")},
+    return make("div",{className:"adv-backend "+(tone||"unknown")+(preferred?" selected":"")+(activeConnections(row)?" carrying":"")},
       make("span",{className:"adv-route-id",dir:"ltr"},"R"+(index+1)),
       make("div",{},make("strong",{dir:"auto"},row.name||"—"),make("small",{dir:"auto"},[row.engine,row.transport].filter(Boolean).join(" / ")||"—")),
       tag(t(label),tone));
   });
   const fabric=advancedSVG("svg",{class:"adv-routing-lines",viewBox:"0 0 1000 500",preserveAspectRatio:"none","aria-hidden":"true"});
-  const markers=advancedSVG("defs");
-  for(const color of ["ready","good","warning","bad","unknown"]){
-    markers.append(advancedSVG("marker",{id:"adv-route-arrow-"+color,viewBox:"0 0 10 10",refX:"7",refY:"5",markerUnits:"strokeWidth",markerWidth:"4",markerHeight:"4",orient:"auto"},
-      [advancedSVG("path",{d:"M 1 1 L 8 5 L 1 9",fill:"none",stroke:"context-stroke","stroke-width":"1.5"})]));
-  }
-  fabric.append(markers,advancedSVG("path",{d:"M 148 250 L 323 250 L 495 250",class:"adv-route-wire "+(view.active?"ready":"unknown"),"marker-mid":"url(#adv-route-arrow-"+(view.active?"ready":"unknown")+")"}));
+  fabric.dataset.linkSignature=JSON.stringify([!!view.active,list.map(row=>[row.name,status(row)[1],!!(row.preferred||row.name===view.preferred||row.name===view.manualPath),activeConnections(row)])]);
+  const ingressD="M 148 250 L 323 250 L 495 250";
+  fabric.append(advancedSVG("path",{d:ingressD,class:"adv-route-wire "+(view.active?"ready":"unknown")}));
+  if(list.some(activeConnections))fabric.append(routeStream(ingressD,"routing"));
   for(const [index,row] of list.entries()){
     const y=500*(index+.5)/list.length,[,tone]=status(row);
     const chosen=!!(view.active&&(row.preferred||row.name===view.preferred||row.name===view.manualPath));
     const wireTone=tone==="good"&&!chosen?"ready":tone||"unknown";
-    fabric.append(advancedSVG("path",{d:`M 495 250 C 610 250 580 ${y} 680 ${y} L 860 ${y}`,class:"adv-route-wire "+wireTone,"marker-mid":"url(#adv-route-arrow-"+wireTone+")"}));
+    const d=`M 495 250 C 610 250 580 ${y} 680 ${y} L 860 ${y}`;
+    fabric.append(advancedSVG("path",{d,class:"adv-route-wire "+wireTone}));
+    if(activeConnections(row))fabric.append(routeStream(d,"routing",index));
   }
   const col=(k,value)=>make("div",{className:"adv-stat"},make("small",{},t(k)),make("strong",{dir:"auto"},value));
   return make("section",{className:"adv-balance-scene"},
@@ -3657,10 +3728,23 @@ function renderBalanceStatus(view, force = false) {
   $("balance-probe").hidden = view.probeActive;
   $("balance-probe-stop").hidden = !view.probeActive;
   $("balance-probe-status").textContent = t(view.probeActive ? "balOn" : "balOff");
-  status.replaceChildren(make("p", {}, t(view.active ? "balOn" : "balOff") +
+  // Preserve the topology's connected wire SVG when only counters/labels changed.
+  const scene=advancedBalanceMap(view),oldScene=status.querySelector(":scope > .adv-balance-scene");
+  const nextTopology=scene.querySelector(".adv-router-topology"),oldTopology=oldScene?.querySelector(".adv-router-topology");
+  const nextWire=nextTopology?.querySelector(".adv-routing-lines"),oldWire=oldTopology?.querySelector(".adv-routing-lines");
+  const keepWire=oldWire&&nextWire&&oldWire.dataset.linkSignature===nextWire.dataset.linkSignature;
+  if(keepWire){
+    for(const child of [...oldTopology.children])if(child!==oldWire)child.remove();
+    for(const child of [...nextTopology.children])if(child!==nextWire)oldTopology.append(child);
+    for(const child of [...oldScene.children])if(child!==oldTopology)child.remove();
+    for(const child of [...scene.children])if(child!==nextTopology){
+      if(child.classList.contains("adv-balance-title"))oldScene.prepend(child);else oldScene.append(child);
+    }
+    for(const child of [...status.children])if(child!==oldScene)child.remove();
+  }else status.replaceChildren(scene);
+  status.prepend(make("p", {}, t(view.active ? "balOn" : "balOff") +
     (view.active ? " · " + (view.protocols || ["tcp"]).join(" / ").toUpperCase() + " " + joined(":",view.listenAddress,view.listenPort) : "")));
   const routes=view.routes||[];
-  status.append(advancedBalanceMap(view));
   $("route-counts").replaceChildren(...(view.active?pulse([["tcpReady",num(routes.filter(r=>r.healthy).length)+" / "+num(routes.length)],["udpReady",num(routes.filter(r=>r.udpHealthy).length)+" / "+num(routes.length)],["drainCount",num(routes.filter(r=>r.draining).length)]]):[]));
   if (!view.active) return;
   if (view.collecting) status.append(message(t("balCollecting")));
@@ -3832,18 +3916,21 @@ function renderBalanceRoutes(view) {
 async function loadBalance() {
   const request = ++balanceRevision;
   clearTimeout(balanceTimer);
+  $("balance-status").dataset.fresh="false";
   try {
     const view = await api("/api/balance");
     if (state.page !== "balance" || request !== balanceRevision) return;
     balanceView = view;
+    $("balance-status").dataset.fresh="true";
     renderBalanceRoutes(view);
     renderBalanceStatus(view);
     $("balance-read-error").textContent = "";
-    balanceTimer = setTimeout(refreshBalance, 2000);
+    if(state.live)balanceTimer = setTimeout(refreshBalance, document.hidden?10000:2000);
   } catch (error) {
     if (state.page !== "balance" || request !== balanceRevision) return;
+    $("balance-status").dataset.fresh="false";
     $("balance-read-error").textContent = tr(error.message);
-    if (error.status !== 401) balanceTimer = setTimeout(loadBalance, 5000);
+    if (error.status !== 401 && state.live) balanceTimer = setTimeout(loadBalance, document.hidden?15000:5000);
   }
 }
 
@@ -3852,12 +3939,14 @@ async function refreshBalance() {
   if (state.page !== "balance" || !state.live) return;
   try {
     const view = await api("/api/balance/status");
-    if (state.page !== "balance" || request !== balanceRevision) return;
+    if (state.page !== "balance" || request !== balanceRevision || !state.live) return;
     balanceView = view;
+    $("balance-status").dataset.fresh="true";
     renderBalanceStatus(view);
     $("balance-read-error").textContent = "";
   } catch (error) {
     if (state.page !== "balance" || request !== balanceRevision || error.status === 401) return;
+    $("balance-status").dataset.fresh="false";
     $("balance-read-error").textContent = t("balStatusUnavailable");
   }
   if (state.page === "balance" && request === balanceRevision) {
@@ -4258,6 +4347,7 @@ const chartObserver = new ResizeObserver(() => {
 });
 for (const id of ["traffic-chart","stats-network"]) chartObserver.observe($(id));
 document.addEventListener("visibilitychange",() => {
+  syncLiveMotion();
   if (document.hidden || $("panel").hidden) return;
   poll();
   if (state.job) pollJob();

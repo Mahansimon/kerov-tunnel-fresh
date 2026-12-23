@@ -1,5 +1,12 @@
 # Kerov Tunnel changelog
 
+## v6.5.0
+
+- Rebuilt the terminal UI around the approved single-column Control Center design, with separate measured download and upload benchmark results.
+- Animated tunnel routes and live panel indicators based on measured traffic and service state, honoring pause, stale data and reduced motion.
+- Fixed live-panel refresh, strict CSP compatibility, stale focused service controls, tablet overflow and logout state cleanup, retaining the existing management actions and root execution identity.
+- Preserved complete single-file offline installs for Ubuntu AMD64 and an optional exact-base offline update.
+
 ## v6.4.0
 
 - Rebuilt the web interface around the illustrated three-dimensional server workspace, live tunnel routes, contextual details, and a dedicated mobile layout. Added local artwork with no remote assets.

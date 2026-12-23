@@ -3232,3 +3232,69 @@ body .jump-result .k-icon{color:var(--accent)}
  #panel #overview:not(.custom-grid) #gauges .metric-ring{width:72px;height:72px;top:21px}
  #panel #overview:not(.custom-grid) #gauges .metric-info>small{top:99px;bottom:auto;line-height:1.15;overflow-wrap:anywhere}
 }
+
+/* Live route instrumentation. The luminous track is always a physical link;
+   moving highlights exist only for positive measured RX/TX. No frame timers,
+   JS-generated samples, external effects or inline style attributes. */
+#panel :is(.topo-links,.detail-route-links) .live-route-stream,
+#panel .adv-routing-lines .live-route-stream{
+  fill:none;stroke-width:6;stroke-linecap:round;stroke-linejoin:round;
+  stroke-dasharray:6 44;stroke-dashoffset:0;opacity:0;pointer-events:none;
+}
+#panel :is(.topo-links,.detail-route-links) .live-route-stream.rx{stroke:#f1fcff;filter:drop-shadow(0 0 4px #72dfff)}
+#panel :is(.topo-links,.detail-route-links) .live-route-stream.tx{stroke:#ffd69c;filter:drop-shadow(0 0 4px #ffb465)}
+#panel .detail-route-links .live-route-stream{stroke-width:4;stroke-dasharray:5 45}
+#panel .adv-routing-lines .live-route-stream{stroke:#d9f9ff;stroke-width:3;vector-effect:non-scaling-stroke;filter:drop-shadow(0 0 3px #8ee6ff)}
+#panel .topo-links .live-topology-link:not(.active) .route-glow,
+#panel .route-connection:not(.active) .detail-route-glow{opacity:.08!important}
+#panel .topo-links .live-topology-link:not(.active) .route-rail,
+#panel .route-connection:not(.active) .detail-route-rail{opacity:.35!important}
+#panel .topo-links .live-topology-link:not(.active) .route-core,
+#panel .route-connection:not(.active) .detail-route-core{stroke:currentColor;opacity:.22!important}
+#panel .topo-links .live-topology-link:not(.active) .route-inner,
+#panel .route-connection:not(.active) .detail-route-inner{opacity:.35!important}
+#panel .topo-node:not(.active).selected .topo-node-art{filter:drop-shadow(0 9px 10px #0009)}
+#panel .topo-core{--live-halo:#58d4ff}
+#panel .topo-core::after{content:"";position:absolute;inset:auto 13% 14%;height:13%;border-radius:50%;background:radial-gradient(ellipse,var(--live-halo),transparent 66%);opacity:0;pointer-events:none;z-index:-1}
+@keyframes kerov-route-travel{from{stroke-dashoffset:0}to{stroke-dashoffset:-50}}
+@keyframes kerov-status-breathe{0%,100%{opacity:.62}50%{opacity:1}}
+@keyframes kerov-halo-breathe{0%,100%{opacity:.10;transform:scale(.94)}50%{opacity:.26;transform:scale(1.05)}}
+@keyframes kerov-sample-beacon{0%,100%{opacity:.6}50%{opacity:1}}
+#panel .adv-sample-beacon{fill:#fff;stroke:var(--adv-ice);stroke-width:2;opacity:0}
+@media(prefers-reduced-motion:no-preference){
+  :root:not([data-motion=true]) #panel[data-live-motion=true] .live-route-stream{
+    opacity:1;animation:kerov-route-travel 2.6s linear infinite;
+  }
+  :root:not([data-motion=true]) #panel[data-live-motion=true] .live-route-stream.rx{animation-direction:reverse;animation-delay:-.9s}
+  :root:not([data-motion=true]) #panel[data-live-motion=true] .live-route-stream.stream-1{animation-duration:3.1s}
+  :root:not([data-motion=true]) #panel[data-live-motion=true] .live-route-stream.stream-2{animation-duration:2.9s}
+  :root:not([data-motion=true]) #panel[data-live-motion=true] .live-route-stream.stream-3{animation-duration:3.3s}
+  :root:not([data-motion=true]) #panel[data-live-motion=true] .topo-node.active .topo-dot,
+  :root:not([data-motion=true]) #panel[data-live-motion=true] .route-connection.active .tag>i{
+    animation:kerov-status-breathe 2.7s ease-in-out infinite;
+  }
+  :root:not([data-motion=true]) #panel[data-live-motion=true] .topo-stage:has(.live-route-stream) .topo-core::after{
+    animation:kerov-halo-breathe 3.8s ease-in-out infinite;
+  }
+  :root:not([data-motion=true]) #panel[data-live-motion=true] .adv-bench-race.bench-live .adv-active-head>.k-icon,
+  :root:not([data-motion=true]) #panel[data-live-motion=true] .adv-bench-race.bench-live .adv-sample-beacon{
+    animation:kerov-sample-beacon 1.4s ease-in-out infinite;
+  }
+  #panel #balance-status[data-fresh=false] .live-route-stream{animation:none!important;opacity:0!important}
+}
+.fleet-segment-svg{display:block;width:100%;height:100%;min-height:7px;overflow:hidden;border-radius:4px}
+.fleet-segment-svg .segment{fill:var(--fleet-other)}
+.fleet-segment-svg .active{fill:var(--fleet-active)}
+.fleet-segment-svg .failed{fill:var(--fleet-failed)}
+.fleet-segment-svg .stopped{fill:var(--fleet-stopped)}
+:root[dir=rtl] .fleet-segment-svg{transform:scaleX(-1)}
+
+/* The desktop side rail is narrow on landscape tablets: the old two fixed
+   minimum-width ring/legend columns exceeded the card and the viewport. */
+@media(min-width:851px) and (max-width:1180px){
+  #overview #tile-fleet .fleet-center{grid-template-columns:minmax(0,1fr);min-width:0;padding:10px;gap:8px;min-height:0}
+  #overview #tile-fleet .fleet-ring{width:min(100%,115px)}
+  #overview #tile-fleet .fleet-key{grid-template-columns:repeat(2,minmax(0,1fr));min-width:0;width:100%;gap:3px 6px}
+  #overview #tile-fleet .fleet-key span{min-width:0;font-size:.73rem;gap:3px;padding:4px 0}
+  #overview #tile-fleet .fleet-key span b{min-width:0;overflow-wrap:anywhere}
+}

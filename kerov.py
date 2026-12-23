@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Kerov Tunnel v6.4.0 — Multi-Core Tunnel Manager & Smart Benchmark CLI
+Kerov Tunnel v6.5.0 — Multi-Core Tunnel Manager & Smart Benchmark CLI
 Engines:
   [Reverse] BrokenNode (12 transports incl. ip-spoofing)
             DaggerConnect v4.3.1 (13 transports)
@@ -52,7 +52,6 @@ from rich import box
 from rich.console import Console, Group
 from rich.live import Live
 from rich.prompt import Confirm as RichConfirm, IntPrompt as RichIntPrompt, Prompt as RichPrompt
-from rich.table import Table
 from rich.text import Text
 
 console = Console()
@@ -474,24 +473,31 @@ _header_network = None
 
 def _sample_net_mbps():
     global _header_network
-    links = link_rates(psutil.net_io_counters(pernic=True))
-    counters = InterfaceBytes(sum(x.bytes_recv for x in links), sum(x.bytes_sent for x in links))
+    try:
+        links = link_rates(psutil.net_io_counters(pernic=True) or {})
+        if not links:
+            _header_network=None
+            return None, None
+        counters = InterfaceBytes(sum(x.bytes_recv for x in links), sum(x.bytes_sent for x in links))
+    except (OSError,ValueError,psutil.Error):
+        _header_network=None
+        return None,None
     now = time.monotonic()
-    if counters is None:
-        return 0.0, 0.0
     previous = _header_network
     _header_network = (counters, now)
     if previous is None:
-        return 0.0, 0.0
+        return None, None
     old, sampled = previous
-    return traffic_rate(old, counters, now - sampled) or (0.0, 0.0)
+    if now-sampled<.05 or counters.bytes_recv<old.bytes_recv or counters.bytes_sent<old.bytes_sent:
+        return None,None
+    return traffic_rate(old,counters,now-sampled) or (None,None)
 
 
 UI_MAX_W = 124
 def _compact():
     return console.width < 68 or os.environ.get("KEROV_COMPACT") == "1"
 
-KEROV_VERSION = "v6.4.0"
+KEROV_VERSION = "v6.5.0"
 CLI_PALETTES = ui.palettes(console)
 ACCENT, DIVIDER, CREAM, MUTED = CLI_PALETTES["teal"]
 OK_C, BAD_C, WARN_C, DOWN_C, UP_C = ui.semantic_colors(console)
@@ -612,15 +618,12 @@ def render_footer_bar(hints: str = None):
     if hints:
         console.print(Text(hints, style=MUTED))
         return
-    if _main_system_line is not None:
-        console.print(ui.surface(_main_system_line() if callable(_main_system_line) else _main_system_line))
-    console.print(ui.surface(Text(ui.glyph(console,"─","-") * min(console.width,68),style=ACCENT)))
+    console.print(ui.surface(Text(ui.glyph(console,"─","-") * console.width,style=DIVIDER)))
     arrows=ui.glyph(console,"↑↓","^v")
-    console.print(ui.surface(Text.assemble((f"[{arrows}] ",ACCENT),("Select  ",CREAM),("[Enter] ",ACCENT),("Run  ",CREAM),("[q] ",ACCENT),("Quit",CREAM))))
+    console.print(ui.surface(Text(f" {arrows} Navigate   Enter Open   q Quit",style=MUTED)))
 
 
-_main_header_cache = None
-_main_system_line = None
+_main_snapshot = {}
 
 
 def _uptime_label():
@@ -633,36 +636,29 @@ def _uptime_label():
 
 
 def render_header(*, main_menu=False):
-    global _main_header_cache, _main_system_line
-    w = _ui_width()
+    global _main_snapshot
+    _ui_width()
     console.clear()
     tunnels=list_tunnels()
     active=sum(t["status"]=="active" for t in tunnels)
-    stopped=sum(t["status"] in ("inactive","failed","dead","stopped") for t in tunnels)
-    other=len(tunnels)-active-stopped
-    status=Text()
-    healthy_tunnels=bool(tunnels) and active==len(tunnels)
-    dot=ui.glyph(console,"●","*")
-    if healthy_tunnels:
-        status.append(dot+" online",style=OK_C)
-    else:
-        status.append(f"{active}/{len(tunnels)} active",style=OK_C if active else MUTED)
-    status.append(f"  |  {len(tunnels)} tunnels",style=CREAM)
+    status=Text.assemble((ui.glyph(console,"●","*")+" ",OK_C if active else MUTED),(f"{active}/{len(tunnels)} active",CREAM))
     if main_menu:
-        cpu=psutil.cpu_percent();memory=psutil.virtual_memory()
-        try:disk=psutil.disk_usage("/").percent
-        except (OSError,psutil.Error):disk=None
-        uptime=_uptime_label()
-        _main_header_cache=lambda:ui.brand_banner(console,KEROV_VERSION,status,accent=ACCENT,cream=CREAM,
-                                                   muted=MUTED,compact=os.environ.get("KEROV_COMPACT")=="1",ok=OK_C,rack_color=OK_C if healthy_tunnels else MUTED)
-        view=_main_header_cache()
-        _main_system_line=lambda:ui.system_line(console,cpu=cpu,memory=memory.percent,disk=disk,uptime=uptime,
-                                         free_gb=memory.available/1e9,cream=CREAM,muted=MUTED,accent=ACCENT,
-                                         health="healthy" if not (stopped or other) and cpu<85 and memory.percent<90 and disk is not None and disk<90 else "attention" if (stopped or other or cpu>=85 or memory.percent>=90 or disk is not None and disk>=90) else "unknown",
-                                         ok=OK_C,warn=WARN_C)
+        # Sample over a real short interval, never present first-counter zeros
+        # as measured throughput. Do not query or change tunnel services again.
+        _sample_net_mbps()
+        try:cpu=psutil.cpu_percent(interval=.12)
+        except (OSError,ValueError,psutil.Error):cpu=None
+        rx,tx=_sample_net_mbps()
+        try:
+            memory=psutil.virtual_memory()
+            mem=memory.percent;used=memory.used/1e9
+        except (OSError,ValueError,psutil.Error):mem=used=None
+        try:cores=psutil.cpu_count()
+        except (OSError,ValueError,psutil.Error):cores=None
+        _main_snapshot=dict(active=active,tunnels=len(tunnels),cpu=cpu,cores=cores,memory=mem,used_gb=used,rx=rx,tx=tx,uptime=_uptime_label())
     else:
-        view=Text.assemble((ui.glyph(console,"●","*")+" ",OK_C),(f"KEROV Linux {KEROV_VERSION}  |  ",CREAM),status)
-    console.print(ui.surface(view))
+        console.print(ui.surface(ui.status_banner(console,KEROV_VERSION,status,cream=CREAM,muted=MUTED,ok=OK_C)))
+        console.print()
     return tunnels
 
 
@@ -7413,17 +7409,17 @@ def update_menu():
 MAIN_MENU_LEFT = (
     ("01", "Create tunnel", "Direct / Reverse"),
     ("02", "Manage tunnels", "Services, logs & sync"),
-    ("03", "Smart benchmark", "Test & compare"),
+    ("03", "Smart benchmark", "Measure and compare routes"),
     ("04", "Live monitor", "Traffic & resources"),
-    ("11", "Load balancing", "TCP / UDP groups and path selection"),
-    ("12", "Speed test", "Measure an existing tunnel or start the peer"),
+    ("11", "Load balancing", "TCP / UDP path selection"),
+    ("12", "Speed test", "Measure an existing tunnel"),
 )
 MAIN_MENU_RIGHT = (
     ("05", "Watchdog & alerts", "Recovery & Telegram"),
-    ("06", "Doctor / tools", "MTU, BBR, diagnostics & tuning"),
+    ("06", "Doctor / tools", "Diagnostics & network tuning"),
     ("07", "Core status", "Installed engines"),
-    ("09", "Web panel", "Manage HTTPS access and password"),
-    ("10", "Update", "Get the latest version from GitHub"),
+    ("09", "Web panel", "HTTPS access & password"),
+    ("10", "Update", "Install latest version"),
     ("08", "Uninstall", "Remove Kerov from this server"),
 )
 
@@ -7440,7 +7436,7 @@ def _menu_cell(num: str, name: str, desc: str, danger: bool = False) -> Text:
 def _print_cli_options(title, options):
     _option_help.clear()
     _option_help.update({item[0]:item for item in options})
-    console.print(_cli_panel(Group(*(_menu_cell(*option) for option in options)), title=_section_title(title), border_style=ACCENT))
+    console.print(ui.surface(ui.frame(console,Group(*(_menu_cell(*option) for option in options)),title=title,divider=DIVIDER,ok=OK_C,bad=BAD_C,warn=WARN_C,accent=ACCENT)))
     if options and sys.stdin.isatty():
         console.print(Text("@ Arrow picker   ? Help",style=MUTED))
 
@@ -7457,10 +7453,14 @@ def _small_tunnel(tunnel,index,detail=False):
         console.print(Text("     "+str(tunnel["endpoint"]),overflow="fold"))
 
 
-def _render_main_menu(selected="01"):
+def _render_main_menu(selected="01", *, full=False):
     items=sorted((*MAIN_MENU_LEFT,*MAIN_MENU_RIGHT))
-    console.print(ui.surface(ui.main_navigation(console,items,selected=selected,accent=ACCENT,divider=DIVIDER,
-                                     cream=CREAM,muted=MUTED,ok=OK_C,bad=BAD_C,warn=WARN_C,compact=console.width<44)))
+    colors=dict(accent=ACCENT,divider=DIVIDER,cream=CREAM,muted=MUTED,ok=OK_C,bad=BAD_C,warn=WARN_C)
+    if full:
+        view=ui.control_center(console,items,selected=selected,version=KEROV_VERSION,down=DOWN_C,up=UP_C,**_main_snapshot,**colors)
+    else:
+        view=ui.main_navigation(console,items,selected=selected,**colors)
+    console.print(ui.surface(view))
 
 
 def _render_tunnel_list(w: int, tunnels=None):
@@ -7470,35 +7470,8 @@ def _render_tunnel_list(w: int, tunnels=None):
     if not tunnels:
         console.print(Text("  No tunnels · 01 Create",style=MUTED))
     else:
-        g = Table.grid(padding=(0, 1), expand=True)
-        g.width = w
-        g.add_column(width=3, no_wrap=True)
-        g.add_column(no_wrap=True, overflow="ellipsis")
-        g.add_column(ratio=1)
-        g.add_column(no_wrap=True)
-        if w >= 58:
-            g.add_column(ratio=1, overflow="ellipsis")
-        for t in tunnels[:5]:
-            up = t["status"] == "active"
-            color = OK_C if up else BAD_C
-            endpoint = str(t.get("endpoint", ""))
-            method = Text(f"{t.get('engine', '?')} · {t.get('transport', '?')}", style=MUTED)
-            if w < 58 and endpoint:
-                method.append(f"\n{endpoint}")
-            cells = [
-                Text(" ●", style=color),
-                Text(str(t.get("name", "?")), style=f"bold {CREAM}"),
-                method,
-                Text(_instance_status(t["engine"], t["status"], "ONLINE").lower(), style=color),
-            ]
-            if w >= 58:
-                cells.append(Text(endpoint, style=MUTED))
-            g.add_row(*cells)
-        if _compact() or w<76:
-            for index,tunnel in enumerate(tunnels[:5],1):
-                _small_tunnel(tunnel,index)
-        else:
-            console.print(g)
+        for index,tunnel in enumerate(tunnels[:5],1):
+            _small_tunnel(tunnel,index)
         if len(tunnels) > 5:
             console.print(Text(f"    +{len(tunnels) - 5} more · open 02 to manage", style=MUTED, no_wrap=True))
 
@@ -7548,13 +7521,14 @@ def _pick_menu(items):
         tty.setcbreak(fd,termios.TCSANOW)
         while True:
             console.clear()
-            console.print(_cli_rule(_section_title("↑ ↓ SELECT · ENTER · Q BACK"),style=DIVIDER))
-            count=max(1,min(len(items),console.height-4))
+            console.print(ui.surface(ui.heading(console,"SELECT OPTION",accent=ACCENT,divider=DIVIDER)))
+            count=max(1,min(len(items),console.height-5))
             top=min(max(0,index-count//2),len(items)-count)
             for j,(num,title,desc) in enumerate(items[top:top+count],top):
-                console.print(Text(("› " if index==j else "  ")+num+"  "+title,
-                    style=ui.selected_style(console,WARN_C) if j==index else CREAM,no_wrap=True))
+                console.print(ui.surface(ui.navigation_line(console,num,title,desc,selected=index==j,
+                    accent=ACCENT,cream=CREAM,muted=MUTED,warn=WARN_C,width=console.width)))
             console.print(Text(items[index][2] or items[index][1],style=MUTED))
+            render_footer_bar(ui.glyph(console,"↑↓","^v")+" Navigate   Enter Open   q Back")
             key=os.read(fd,1)
             if key in (b"",b"q",b"Q"):
                 return ""
@@ -7678,10 +7652,7 @@ def main():
             if redraw:
                 _ui_width()
                 console.clear()
-                if _main_header_cache is not None:console.print(ui.surface(_main_header_cache()))
-            _render_main_menu(selected)
-            # Tunnel details remain available in Manage Tunnels; avoid pushing the control menu off small screens.
-            render_footer_bar()
+            _render_main_menu(selected,full=True)
         draw_menu()
         if invalid:
             console.print(Text("Unknown option. Enter 1–12 or Q to quit.", style=BAD_C))
