@@ -53,6 +53,8 @@ ASSETS = {
     "/kerov-platform.webp": ("kerov-platform.webp", "image/webp"),
     "/kerov-exploded.webp": ("kerov-exploded.webp", "image/webp"),
     "/kerov-router.webp": ("kerov-router.webp", "image/webp"),
+    "/kerov-backend-stack.webp": ("kerov-backend-stack.webp", "image/webp"),
+    "/kerov-instrument-floor.webp": ("kerov-instrument-floor.webp", "image/webp"),
     "/kerov-mobile-hero.webp": ("kerov-mobile-hero.webp", "image/webp"),
     "/kerov-mobile-node.webp": ("kerov-mobile-node.webp", "image/webp"),
     "/kerov-mobile-platform.webp": ("kerov-mobile-platform.webp", "image/webp"),
