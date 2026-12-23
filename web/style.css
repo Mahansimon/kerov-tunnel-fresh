@@ -3226,3 +3226,9 @@ body .jump-result .k-icon{color:var(--accent)}
 }
 #panel .route-connection:not(.active) .detail-route-arrows{display:none}
 :root[dir=rtl] #panel .detail-route-links{scale:-1 1}
+
+/* Keep wrapped capacity availability separate from the instrument face. */
+@media(min-width:851px){
+ #panel #overview:not(.custom-grid) #gauges .metric-ring{width:72px;height:72px;top:21px}
+ #panel #overview:not(.custom-grid) #gauges .metric-info>small{top:99px;bottom:auto;line-height:1.15;overflow-wrap:anywhere}
+}

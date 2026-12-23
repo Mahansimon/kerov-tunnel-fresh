@@ -125,6 +125,10 @@ async function serve(route){
           return {stage:[s.left,s.top,s.right,s.bottom],inspector:[i.left,i.top,i.right,i.bottom],band:[b.top,b.bottom],height:innerHeight,
             assets:[...document.querySelectorAll("#traffic-flow img")].map(im=>[im.getAttribute("src"),im.naturalWidth])};
         });
+        if(width>=1400){
+          const overlaps=await p.evaluate(()=>Array.from(document.querySelectorAll("#gauges>.metric")).filter(metric=>{const ring=metric.querySelector(".metric-ring"),label=metric.querySelector(".metric-info>small");return ring&&label&&label.getBoundingClientRect().top<ring.getBoundingClientRect().bottom-1;}).map(metric=>metric.className));
+          if(overlaps.length)findings.push([width,lang,theme,"capacity-label-overlap",overlaps]);
+        }
         if(geometry.assets.some(([,n])=>!n))findings.push([width,lang,theme,"topology-assets",geometry.assets]);
         if(width===1672&&Number(process.env.KEROV_HEIGHT||941)===941&&(Math.abs(geometry.stage[1]-64)>22||Math.abs(geometry.stage[3]-690)>55||Math.abs(geometry.inspector[0]-(lang==="fa"?18:1329))>80||geometry.band[1]>geometry.height+3))findings.push([width,lang,theme,"desktop-reference-ratio",geometry]);
         if(width>=1400&&(geometry.inspector[0]<geometry.stage[0]-1||geometry.inspector[2]>geometry.stage[2]+1||geometry.inspector[1]<geometry.stage[1]-1||geometry.inspector[3]>geometry.stage[3]+1||(geometry.height>=850&&geometry.band[0]>=geometry.height)))findings.push([width,lang,theme,"reference-geometry",geometry]);
