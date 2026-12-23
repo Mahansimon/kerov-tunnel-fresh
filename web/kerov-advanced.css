@@ -820,3 +820,16 @@
  #panel .adv-doctor-module::before,#panel .adv-doctor-module::after{display:none}
  #panel .adv-machine::before{background:url("/kerov-instrument-floor.webp") center/cover;transform:none;mask-image:linear-gradient(transparent,#000)}
 }
+
+/* On phones the routing diagram stacks instead of showing the desktop wires.
+   Animate a restrained indicator only on cards with reported active connections. */
+#panel .adv-backend.carrying{position:relative}
+@media(max-width:800px) and (prefers-reduced-motion:no-preference){
+  :root:not([data-motion=true]) #panel[data-live-motion=true] #balance-status:not([data-fresh=false]) .adv-backend.carrying::after{
+    content:"";position:absolute;inset-block-end:0;inset-inline-start:5px;width:40%;height:2px;pointer-events:none;
+    background:linear-gradient(90deg,transparent,var(--adv-ice-bright),transparent);
+    animation:kerov-mobile-route 2.6s linear infinite;
+  }
+  :root[dir=rtl]:not([data-motion=true]) #panel[data-live-motion=true] #balance-status:not([data-fresh=false]) .adv-backend.carrying::after{animation-direction:reverse}
+}
+@keyframes kerov-mobile-route{0%{transform:translateX(0);opacity:0}20%,80%{opacity:.95}100%{transform:translateX(135%);opacity:0}}

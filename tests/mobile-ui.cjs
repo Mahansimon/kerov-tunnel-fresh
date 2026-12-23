@@ -42,7 +42,7 @@ async function serve(route){
   const f=pathname==="/"?path.join(web,"index.html"):path.join(web,pathname.slice(1));
   if(!f.startsWith(web)||!fs.existsSync(f))return route.fulfill({status:404});
   const contentType=pathname.endsWith(".js")?"application/javascript":pathname.endsWith(".css")?"text/css":pathname.endsWith(".woff2")?"font/woff2":pathname.endsWith(".ttf")?"font/ttf":pathname.endsWith(".webp")?"image/webp":pathname.endsWith(".png")?"image/png":"text/html";
-  await route.fulfill({status:200,contentType,body:fs.readFileSync(f)});
+  await route.fulfill({status:200,contentType,headers:{"Content-Security-Policy":"default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"},body:fs.readFileSync(f)});
 }
 (async()=>{
   const launch=()=>chromium.launch({executablePath:process.env.KEROV_CHROMIUM_PATH||undefined,headless:true,args:JSON.parse(process.env.KEROV_CHROMIUM_ARGS||'["--no-sandbox","--disable-dev-shm-usage"]')});
@@ -52,6 +52,7 @@ async function serve(route){
     const browser=await launch();
     const p=await browser.newPage({viewport:{width,height:Number(process.env.KEROV_HEIGHT)||(width>500?1000:844)},isMobile:width<500,hasTouch:width<500});
     p.on("pageerror",e=>errors.push([width,lang,theme,e.stack]));
+    p.on("console",m=>{if(m.type()==="error"&&/Content Security Policy/i.test(m.text()))errors.push([width,lang,theme,"CSP",m.text()]);});
     await p.addInitScript(({lang,theme})=>{localStorage.setItem("kerov-language",lang);localStorage.setItem("kerov-display-theme",theme);},{lang,theme});
     await p.route("http://kerov.test/**",serve);
     await p.goto("http://kerov.test/");

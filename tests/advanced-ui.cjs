@@ -32,7 +32,8 @@ async function serve(route){
   const u=new URL(route.request().url()),p=u.pathname;
   if(u.host!=="kerov.test")return route.abort();
   if(p.startsWith("/api/")){
-    assert.equal(route.request().method(),"GET","Fixture must not mutate services");
+    const configRead=route.request().method()==="POST"&&/^\/api\/tunnel\/[^/]+\/config$/.test(p)&&Object.keys(route.request().postDataJSON()||{}).length===0;
+    assert(route.request().method()==="GET"||configRead,"Fixture must not mutate services: "+p);
     const result=p==="/api/session"?{username:"admin",role:"admin",viewer:false,version:"v6.4.0"}:
       p==="/api/snapshot"?{metrics:{sample:now,cpu:12,ram:42,disk:92,memory:[2**30,4*2**30],storage:[20*2**30,50*2**30],uptime:1065600,rx:182.4,tx:96.2},tunnels:names.map((name,i)=>({name,engine:engines[i],transport:"tcp",status:i===3?"inactive":"active",throughput:[throughput[i],42],speedTest:true}))}:
       p==="/api/history"?{history}:p==="/api/doctor"?doctor:
@@ -40,13 +41,13 @@ async function serve(route){
       p==="/api/watch-report"?{age:10,stale:false,checks:[],errors:[]}:
       p==="/api/cores"?Object.fromEntries(engines.map(e=>[e,true])):p==="/api/inventory"?{}:
       p==="/api/scopes"?{users:[],names:[],adminOtpEnabled:true}:p==="/api/audit"?{available:true,events:[]}:
-      p==="/api/timeline"?{samples:[],daily:[],events:[],persistent:true}:p==="/api/notices"?{events:[]}:{};
+      p==="/api/timeline"?{samples:[],daily:[],events:[],persistent:true}:p==="/api/notices"?{events:[]}:configRead?{text:"Fixture-only configuration",editable:false}:{};
     return route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(result)});
   }
   const f=p==="/"?path.join(web,"index.html"):path.join(web,p.slice(1));
   if(!f.startsWith(web)||!fs.existsSync(f))return route.fulfill({status:404});
   const type=p.endsWith(".js")?"application/javascript":p.endsWith(".css")?"text/css":p.endsWith(".woff2")?"font/woff2":p.endsWith(".ttf")?"font/ttf":p.endsWith(".webp")?"image/webp":"text/html";
-  await route.fulfill({status:200,contentType:type,body:fs.readFileSync(f)});
+  await route.fulfill({status:200,contentType:type,headers:{"Content-Security-Policy":"default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"},body:fs.readFileSync(f)});
 }
 (async()=>{
   const launch=()=>chromium.launch({executablePath:process.env.KEROV_CHROMIUM_PATH||undefined,headless:true,
@@ -59,10 +60,49 @@ async function serve(route){
       const [size,lang,theme]=entry.split(":"),[width,height]=size.split("x").map(Number);
       const page=await browser.newPage({viewport:{width,height},isMobile:width<600,hasTouch:width<600,reducedMotion:"reduce"});
       page.on("pageerror",e=>failures.push([entry,"JavaScript",e.message]));
+      page.on("console",m=>{if(m.type()==="error"&&/Content Security Policy/i.test(m.text()))failures.push([entry,"CSP",m.text()]);});
       await page.addInitScript(({lang,theme})=>{localStorage.setItem("kerov-language",lang);localStorage.setItem("kerov-display-theme",theme);},{lang,theme});
       await page.route("http://kerov.test/**",serve);
       await page.goto("http://kerov.test/");await page.waitForFunction(()=>!$("panel").hidden && state.snapshot.metrics.sample);
-      await page.evaluate(()=>{state.live=false;clearTimeout(state.poll);clearTimeout(balanceTimer);});
+      await page.evaluate(()=>{state.live=false;updateStatus();clearTimeout(state.poll);clearTimeout(balanceTimer);});
+      // Capture the real SVG in Chrome; animation is CSS-only, and the fixture is local.
+      await page.emulateMedia({reducedMotion:"no-preference"});
+      await page.evaluate(()=>{state.live=true;state.status="live";state.snapshot.metrics.sample=Date.now()/1000;updateStatus();renderOverview();});
+      const moving=page.locator("#traffic-flow .live-route-stream.rx").first();
+      assert.equal(await page.locator("#traffic-flow .live-route-stream").count(),6);
+      assert.equal(await page.locator("#traffic-flow .live-topology-link:not(.active) .live-route-stream").count(),0);
+      const getPhase=()=>moving.evaluate(el=>({offset:getComputedStyle(el).strokeDashoffset,name:getComputedStyle(el).animationName,opacity:getComputedStyle(el).opacity,direction:getComputedStyle(el).animationDirection}));
+      const a=await getPhase();assert.equal(a.name,"kerov-route-travel");assert.equal(a.direction,"reverse");assert.equal(a.opacity,"1");
+      assert.equal(await page.locator("#traffic-flow .live-route-stream.tx").first().evaluate(el=>getComputedStyle(el).animationDirection),"normal");
+      const motionOut=process.env.KEROV_MOTION_SCREENSHOT_DIR;
+      if(motionOut){fs.mkdirSync(motionOut,{recursive:true});await page.locator("#traffic-flow .topo-stage").screenshot({path:path.join(motionOut,"flow-a-"+entry.replaceAll(":","-")+".png")});}
+      await page.waitForTimeout(330);const b=await getPhase();assert.notEqual(a.offset,b.offset,"visible lights do not advance");
+      if(motionOut)await page.locator("#traffic-flow .topo-stage").screenshot({path:path.join(motionOut,"flow-b-"+entry.replaceAll(":","-")+".png")});
+      assert(await page.evaluate(()=>{const svg=document.querySelector("#traffic-flow .topo-links");renderTrafficFlow(state.snapshot.tunnels);return svg===document.querySelector("#traffic-flow .topo-links");}),"same route SVG replaced on poll");
+      await page.evaluate(()=>{const row=state.snapshot.tunnels[0];row.throughput=[0,null];renderTrafficFlow(state.snapshot.tunnels);});
+      assert.equal(await page.locator('#traffic-flow [data-route-name="Backhaul-01"] .live-route-stream').count(),0,"zero/missing counters animate");
+      await page.evaluate(()=>{state.snapshot.tunnels[0].throughput=[1084.7,42];renderTrafficFlow(state.snapshot.tunnels);state.status="stale";updateStatus();});
+      assert.equal((await getPhase()).opacity,"0","stale visualization still moving");
+      await page.evaluate(()=>{state.status="live";state.live=false;updateStatus();});
+      assert.equal((await getPhase()).opacity,"0","paused visualization still moving");
+      await page.evaluate(()=>{state.live=true;updateStatus();displayPrefs.motion=true;applyDisplay(false);});
+      assert.equal((await getPhase()).opacity,"0","motion preference ignored");
+      await page.evaluate(()=>{displayPrefs.motion=false;applyDisplay(false);});
+      await page.emulateMedia({reducedMotion:"reduce"});assert.equal((await getPhase()).opacity,"0","OS reduced motion ignored");
+      await page.emulateMedia({reducedMotion:"no-preference"});
+      await page.evaluate(()=>{Object.defineProperty(document,"hidden",{configurable:true,value:true});document.dispatchEvent(new Event("visibilitychange"));});
+      assert.equal((await getPhase()).opacity,"0","hidden tab still animating");
+      await page.evaluate(()=>{state.live=false;delete document.hidden;updateStatus();clearTimeout(state.poll);clearTimeout(balanceTimer);});
+      await page.evaluate(()=>navigate("tunnels"));
+      if(width>850) assert.equal(await page.locator("#tunnel-map .live-route-stream").count(),6);
+      await page.evaluate(()=>{openTunnel("Backhaul-01");});
+      await page.waitForFunction(()=>!!document.querySelector(".detail-route-links"));
+      assert.equal(await page.locator(".detail-route-links .live-route-stream").count(),2);
+      await page.evaluate(()=>{const row=state.snapshot.tunnels[0];row.status="inactive";refreshTunnelHeader();});
+      assert.equal(await page.locator(".detail-route-links .live-route-stream").count(),0);
+      assert.equal(await page.locator(".tunnel-expanded-head .topo-dot").evaluate(n=>n.classList.contains("stopped")),true);
+      await page.evaluate(()=>{state.snapshot.tunnels[0].status="active";refreshTunnelHeader();navigate("overview");});
+      await page.emulateMedia({reducedMotion:"reduce"});
       const scan=async(name,selector=null)=>{
         const error=await page.evaluate(()=>{
           const out=[];if(document.documentElement.scrollWidth>innerWidth+2)out.push("horizontal overflow "+document.documentElement.scrollWidth+"/"+innerWidth);
@@ -87,6 +127,7 @@ async function serve(route){
           raceSamples:samples,board:{cases,rows,completed:3,index:0,seq:1}};
         recentBench();renderWorkflow(true);
       },{samples,names,engines,throughput});
+      assert.equal(await page.locator(".adv-sample-beacon").count(),1);
       assert.equal(await page.locator(".adv-waterline").count(),4);
       assert.equal(await page.locator(".adv-lane-badge").count(),4);
       assert.equal(await page.locator(".adv-comparison .adv-stat").count(),4);
@@ -105,6 +146,18 @@ async function serve(route){
       await page.evaluate(()=>navigate("balance"));await page.waitForFunction(()=>!!document.querySelector(".adv-router-topology"));
       assert.equal(await page.locator(".adv-backend").count(),3);
       assert.equal(await page.locator(".adv-routing-lines .adv-route-wire").count(),4);
+      assert.equal(await page.locator(".adv-routing-lines .live-route-stream").count(),3);
+      assert.equal(await page.locator(".adv-backend.carrying").count(),2);
+      assert.equal(await page.locator(".adv-backend.warning.carrying").count(),0);
+      assert(await page.evaluate(()=>{const fabric=document.querySelector(".adv-routing-lines");const next={...balanceView,routes:balanceView.routes.map((r,i)=>i===0?{...r,total:r.total+1}:r)};renderBalanceStatus(next,true);return fabric===document.querySelector(".adv-routing-lines");}),"balance wire phase reset when only counters update");
+      await page.evaluate(()=>{state.live=true;state.status="live";state.snapshot.metrics.sample=Date.now()/1000;updateStatus();});
+      await page.emulateMedia({reducedMotion:"no-preference"});
+      if(width>800)assert.equal(await page.locator(".adv-routing-lines .live-route-stream").first().evaluate(n=>getComputedStyle(n).animationName),"kerov-route-travel");
+      else assert.equal(await page.locator(".adv-backend.carrying").first().evaluate(n=>getComputedStyle(n,"::after").animationName),"kerov-mobile-route");
+      await page.evaluate(()=>{$("balance-status").dataset.fresh="false";});
+      assert.equal(await page.locator(".adv-routing-lines .live-route-stream").first().evaluate(n=>getComputedStyle(n).opacity),"0");
+      await page.evaluate(()=>{state.live=false;updateStatus();$("balance-status").dataset.fresh="true";});
+      await page.emulateMedia({reducedMotion:"reduce"});
       if(width>=1200){const v=await page.evaluate(()=>({main:document.querySelector(".adv-balance-main").getBoundingClientRect().right,actions:document.querySelector(".adv-balance-actions").getBoundingClientRect().left}));assert(v.actions>=v.main);}
       assert.equal(await page.locator(".adv-backend.selected").count(),1);
       assert.equal(await page.locator(".adv-router-body img").evaluate(e=>e.naturalWidth>0),true);
@@ -112,6 +165,8 @@ async function serve(route){
       for(const name of ["speed","statistics","cores","settings"]){await page.evaluate(p=>navigate(p),name);await scan(name);}
       await page.evaluate(()=>{navigate("overview");showLogin();});assert.equal(await page.locator("#last-bench").evaluate(e=>e.children.length),0);
       assert.equal(await page.locator("#doctor-result").evaluate(e=>e.children.length),0);
+      assert.equal(await page.locator("#tunnel-map").evaluate(e=>e.children.length),0);
+      assert.equal(await page.locator("#roster-inspector").evaluate(e=>e.children.length),0);
       await page.close();
     }finally{await browser.close();}
   }

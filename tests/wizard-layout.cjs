@@ -41,7 +41,7 @@ async function serve(route){
   const f=p==="/"?path.join(web,"index.html"):path.join(web,p.slice(1));
   if(!f.startsWith(web)||!fs.existsSync(f))return route.fulfill({status:404});
   const mime=p.endsWith(".js")?"application/javascript":p.endsWith(".css")?"text/css":p.endsWith(".webp")?"image/webp":p.endsWith(".woff2")?"font/woff2":p.endsWith(".ttf")?"font/ttf":"text/html";
-  await route.fulfill({status:200,contentType:mime,body:fs.readFileSync(f)});
+  await route.fulfill({status:200,contentType:mime,headers:{"Content-Security-Policy":"default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"},body:fs.readFileSync(f)});
 }
 const options={executablePath:process.env.KEROV_CHROMIUM_PATH||undefined,headless:true,args:JSON.parse(process.env.KEROV_CHROMIUM_ARGS||'["--no-sandbox","--disable-dev-shm-usage"]')};
 const cases=(process.env.KEROV_WIZARD_CASES||"320x480:fa:dark,360x640:en:light,390x844:fa:dark,430x932:en:dark,390x360:fa:light,390x280:fa:dark,390x844:en:dark:largest,1440x900:en:dark").split(",");
@@ -53,6 +53,7 @@ const cases=(process.env.KEROV_WIZARD_CASES||"320x480:fa:dark,360x640:en:light,3
     try {
       const p=await browser.newPage({...width<600?devices["Pixel 7"]:{},viewport:{width,height},isMobile:width<600,hasTouch:width<600});
       p.on("pageerror",error=>failures.push([entry,"JS",error.message]));
+      p.on("console",m=>{if(m.type()==="error"&&/Content Security Policy/i.test(m.text()))failures.push([entry,"CSP",m.text()]);});
       await p.addInitScript(({lang,theme,textSize})=>{localStorage.setItem("kerov-language",lang);localStorage.setItem("kerov-display-theme",theme);localStorage.setItem("kerov-display-v2",JSON.stringify({size:textSize}));},{lang,theme,textSize});
       await p.route("http://kerov.test/**",serve);
       await p.goto("http://kerov.test/");await p.waitForFunction(()=>!$("panel").hidden && state.snapshot.metrics.sample);
