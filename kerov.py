@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Kerov Tunnel v6.4.0 — Multi-Core Tunnel Manager & Smart Benchmark CLI
+Kerov Tunnel v6.5.0 — Multi-Core Tunnel Manager & Smart Benchmark CLI
 Engines:
   [Reverse] BrokenNode (12 transports incl. ip-spoofing)
             DaggerConnect v4.3.1 (13 transports)
@@ -497,7 +497,7 @@ UI_MAX_W = 124
 def _compact():
     return console.width < 68 or os.environ.get("KEROV_COMPACT") == "1"
 
-KEROV_VERSION = "v6.4.0"
+KEROV_VERSION = "v6.5.0"
 CLI_PALETTES = ui.palettes(console)
 ACCENT, DIVIDER, CREAM, MUTED = CLI_PALETTES["teal"]
 OK_C, BAD_C, WARN_C, DOWN_C, UP_C = ui.semantic_colors(console)
