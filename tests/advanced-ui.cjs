@@ -6,12 +6,13 @@ const names=["Backhaul-01","Rakhsh-01","Overal-01","C-Tunnel-01"];
 const engines=["backhaul","rakhsh","overal","ctunnel"];
 const throughput=[1084.7,823.9,658.1,412.7];
 // Distinct, plausible measured-series fixtures only; production never generates points.
-const fixtureSeries=[
- [810,796,831,825,850,870,861,910,940,920,901,970,1010,1032,981,997,1040,1086,1044,1032,1120,1154,1096,1124,1160,1119,1084.7],
- [540,522,563,588,561,587,631,662,652,671,620,640,675,702,681,716,734,728,701,742,790,830,804,774,811,796,823.9],
- [370,398,390,415,409,434,472,494,476,488,462,495,526,524,542,519,563,582,574,556,610,631,644,620,650,637,658.1],
- [226,240,232,248,255,249,277,290,302,279,293,310,305,324,315,342,350,333,341,368,384,395,370,399,407,393,412.7]
-];
+const fixtureSeries=throughput.map((last,index)=>Array.from({length:96},(_,n)=>{
+  if(n===95)return last;
+  const x=n/95,base=last*(.72+.28*x);
+  const wave=Math.sin(x*22-index*.8)*.075+Math.sin(x*57+index)*.036;
+  const jitter=(((n*37+index*17)%19)-9)*.004;
+  return Math.round(base*(1+wave+jitter)*10)/10;
+}));
 const samples=engines.flatMap((engine,i)=>fixtureSeries[i].map(mbps=>({engine,transport:"tcp",direction:"reverse",mbps,rtt:38.7+i*10,loss:.12+i*.1})));
 const routes=names.slice(0,3).map((name,i)=>({name,engine:engines[i],transport:"tcp",direction:"reverse",healthy:i!==2,udpHealthy:i===0,
   reason:i===2?"timeout":"ready",udpReason:i===0?"ready":"pending",protocols:["tcp","udp"],speed:throughput[i],latency:38.7+i*8,
@@ -73,7 +74,7 @@ async function serve(route){
           return out;
         });
         if(error.length)failures.push([entry,name,...error]);
-        if(out){fs.mkdirSync(out,{recursive:true});if(selector){await page.locator(selector).screenshot({path:path.join(out,name+"-"+entry.replaceAll(":","-")+".png")});await page.screenshot({path:path.join(out,name+"-viewport-"+entry.replaceAll(":","-")+".png")});}
+        if(out){fs.mkdirSync(out,{recursive:true});if(selector){await page.evaluate(()=>{window.scrollTo(0,0);document.scrollingElement.scrollTop=0;});await page.waitForTimeout(100);await page.screenshot({path:path.join(out,name+"-viewport-"+entry.replaceAll(":","-")+".png")});await page.locator(selector).screenshot({path:path.join(out,name+"-"+entry.replaceAll(":","-")+".png")});}
           else await page.screenshot({path:path.join(out,name+"-"+entry.replaceAll(":","-")+".png"),fullPage:true});}
       };
       await page.evaluate(()=>navigate("bench"));await page.waitForFunction(()=>!!document.querySelector(".adv-race-empty"));
@@ -90,8 +91,8 @@ async function serve(route){
       assert.equal(await page.locator(".adv-lane-badge").count(),4);
       assert.equal(await page.locator(".adv-comparison .adv-stat").count(),4);
       const mdl=await page.evaluate(()=>advancedRaceModel(state.job,[]));
-      assert.equal(mdl.lanes.length,4);assert(mdl.lanes.every(lane=>lane.points.length===27));
-      assert.equal(mdl.recordCount,108);assert(mdl.live);
+      assert.equal(mdl.lanes.length,4);assert(mdl.lanes.every(lane=>lane.points.length>=92&&lane.points.length<=96));
+      assert.equal(mdl.recordCount,384);assert(mdl.live);
       await scan("benchmark",".adv-bench-race");
       await page.evaluate(()=>{state.job=null;});
       await page.evaluate(()=>navigate("tools"));
