@@ -241,3 +241,13 @@ def test_reference_roomy_menu_actual_geometry():
     assert "03  Smart benchmark" in "\n".join(lines)
     assert "12  Speed test" in "\n".join(lines)
     assert all(cell_len(line)<=56 for line in lines)
+
+@pytest.mark.parametrize("width", [32,40,56,80])
+@pytest.mark.parametrize("include_detail", [False,True])
+def test_benchmark_comparison_always_shows_measured_upload(width,include_detail):
+    out=io.StringIO();console=Console(file=out,width=width,height=45,color_system=None,force_terminal=True)
+    palette=dict(accent="cyan",cream="white",muted="white",ok="green",bad="red",warn="yellow",down="cyan",up="magenta")
+    console.print(ui.comparison_rows(console,[("Backhaul",dict(status="OK",mbps=958.4,ul_mbps=584.6,rtt=18.4,loss=0)),("Missing",dict(status="OK",mbps=42,ul_mbps=None)),("Zero",dict(status="OK",mbps=12,ul_mbps=0))],**palette,include_detail=include_detail))
+    rendered=out.getvalue()
+    assert "584.6 Mb/s" in rendered and "UL --" in rendered and "0.0 Mb/s" in rendered
+    assert all(cell_len(l)<=width for l in rendered.splitlines())

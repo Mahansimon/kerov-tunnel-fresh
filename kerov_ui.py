@@ -571,14 +571,19 @@ def comparison_rows(console, entries, *, accent, cream, muted, ok, bad, warn, do
         quality.append("RTT "+fmt(row.get("rtt") if measured else None)+" ms  |  Loss "+fmt(row.get("loss") if measured else None,2)+"%",style=muted)
         if status!="OK" and wide and _valid(dl):quality.append("  "+status,style=tone)
         output.append(quality)
-        if include_detail:
-            detail=Text("  UL "+fmt(ul)+" Mb/s",style=up)
-            if row.get("jitter") is not None:detail.append("  |  Jitter "+fmt(row["jitter"])+" ms",style=muted)
+        # Keep upload visible in the compact live board as well as final results.
+        upload=Text(" "*max(2,name_w-3)+"UL " if wide else "  UL ",style=up)
+        if _valid(ul):
+            upload.append_text(_comparison_bar(console,ul,peak,bar_w if wide else min(30,max(4,console.width-19)),up,muted))
+            upload.append(f"  {fmt(ul)} Mb/s",style=cream)
+        else:upload.append("--",style=muted)
+        output.append(upload)
+        if include_detail and (row.get("jitter") is not None or row.get("p95") is not None):
+            detail=Text("  ",style=muted)
+            if row.get("jitter") is not None:detail.append("Jitter "+fmt(row["jitter"])+" ms",style=muted)
             if row.get("p95") is not None:detail.append(f"  |  P95 {fmt(row['p95'])} ms  {row.get('replies',0)}/{row.get('attempts',0)} replies",style=muted)
             output.append(detail)
         if row.get("reason") and include_detail:output.append(Text("  "+str(row["reason"]),style=muted))
-        if not include_detail and wide and console.height>=44:output.append(Text(""))
-    if output and not include_detail and wide and console.height>=44:output.pop()
     return Group(*output) if output else Text("No completed tests yet",style=muted)
 
 
@@ -644,7 +649,7 @@ def benchmark_board(console, title, cases, rows, current, completed, terminal_st
     quality=Text("RTT:  ",style=cream);quality.append(fmt(row.get("rtt"))+" ms",style=down)
     quality.append("\nLoss: ",style=cream);quality.append(fmt(row.get("loss"),2)+"%",style=ok if row.get("loss")==0 else muted)
     quality.append("\nMode: ",style=cream);quality.append(mode,style=accent)
-    rates=Text.assemble(("DL "+fmt(dl),cream),("  UL "+fmt(ul),muted),(" Mb/s",cream))
+    rates=Text.assemble(("DL "+fmt(dl),down),("  UL "+fmt(ul),up),(" Mb/s",cream))
     test_status=Text(glyph(console,"●","*")+" testing",style=ok if status not in terminal_states else muted)
     test_status.append("  |  Benchmark",style=cream)
     top=status_banner(console,version,test_status,cream=cream,muted=muted,ok=ok)
@@ -675,9 +680,8 @@ def benchmark_board(console, title, cases, rows, current, completed, terminal_st
     detail=Text(f"{completed}/{total} complete ({round(100*completed/total)}%)  ",style=muted)
     detail.append_text(active)
     parts.append(detail)
-    if not row.get(key) or (_valid(dl) and _valid(ul)) or console.width<49:
-        parts.append(rates)
-    # Exactly two compact lines for successful routes at reference width.
+    parts.append(rates)
+    # Compact rows show both measured directions and quality.
     ordered=recent_indices if recent_indices is not None else [i for i,r in enumerate(rows) if r["status"] in terminal_states]
     last=[i for i in ordered if 0<=i<total and rows[i]["status"] in terminal_states]
     footer=Group(Text(glyph(console,"─","-")*min(console.width,68),style=accent),Text("Ctrl+C Cancel safely",style=muted))
