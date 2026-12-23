@@ -215,3 +215,29 @@ def test_reference_status_and_benchmark_ticks():
         board._collect_speed_sample("DOWNLOAD",55,.25)
         assert board.rows[0]["liveRate"]==55 and board.rows[0]["liveProgress"]==.25
         assert "mbps" not in board.rows[0]
+
+def test_reference_truecolor_surface_emits_ansi_background_and_accent():
+    from rich.text import Text
+    output=io.StringIO()
+    console=Console(file=output,width=56,height=45,color_system="truecolor",force_terminal=True,no_color=False)
+    with patch.dict("os.environ",{"TERM":"xterm-256color","KEROV_ASCII":"0"}):
+        console.print(ui.surface(Text("KEROV",style="#55d6ef")))
+    ansi=output.getvalue()
+    assert "\x1b[38;2;85;214;239" in ansi
+    assert "48;2;8;9;10" in ansi
+    assert "KEROV" in ansi
+
+def test_reference_roomy_menu_actual_geometry():
+    console=Console(file=io.StringIO(),width=56,height=45,color_system=None,force_terminal=True)
+    colors=dict(accent="cyan",divider="cyan",cream="white",muted="white",ok="green",bad="red",warn="yellow",down="cyan",up="magenta")
+    from rich.text import Text
+    with patch.object(k,"console",console),patch.dict("os.environ",{"TERM":"xterm-256color","KEROV_ASCII":"0"}):
+        console.print(ui.brand_banner(console,k.KEROV_VERSION,Text("● online  |  4 tunnels"),accent="cyan",cream="white",muted="white"))
+        k._render_main_menu(selected="03")
+        with patch.object(k,"_main_system_line",ui.system_line(console,cpu=4,memory=28,disk=21,uptime="4d",free_gb=2.1,cream="white",muted="white",accent="cyan",health="healthy")):
+            k.render_footer_bar()
+    lines=console.file.getvalue().splitlines()
+    assert len(lines)<=44
+    assert "03  Smart benchmark" in "\n".join(lines)
+    assert "12  Speed test" in "\n".join(lines)
+    assert all(cell_len(line)<=56 for line in lines)

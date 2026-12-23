@@ -613,10 +613,10 @@ def render_footer_bar(hints: str = None):
         console.print(Text(hints, style=MUTED))
         return
     if _main_system_line is not None:
-        console.print(_main_system_line() if callable(_main_system_line) else _main_system_line)
-    console.print(ui.glyph(console,"─","-") * min(console.width,68),style=ACCENT)
+        console.print(ui.surface(_main_system_line() if callable(_main_system_line) else _main_system_line))
+    console.print(ui.surface(Text(ui.glyph(console,"─","-") * min(console.width,68),style=ACCENT)))
     arrows=ui.glyph(console,"↑↓","^v")
-    console.print(Text.assemble((f"[{arrows}] ",ACCENT),("Select  ",CREAM),("[Enter] ",ACCENT),("Run  ",CREAM),("[q] ",ACCENT),("Quit",CREAM)))
+    console.print(ui.surface(Text.assemble((f"[{arrows}] ",ACCENT),("Select  ",CREAM),("[Enter] ",ACCENT),("Run  ",CREAM),("[q] ",ACCENT),("Quit",CREAM))))
 
 
 _main_header_cache = None
@@ -662,7 +662,7 @@ def render_header(*, main_menu=False):
                                          ok=OK_C,warn=WARN_C)
     else:
         view=Text.assemble((ui.glyph(console,"●","*")+" ",OK_C),(f"KEROV Linux {KEROV_VERSION}  |  ",CREAM),status)
-    console.print(view)
+    console.print(ui.surface(view))
     return tunnels
 
 
@@ -4692,11 +4692,11 @@ class BenchmarkBoard:
         with self._view_lock:
             rows=[{key:(value.copy() if isinstance(value,list) else value) for key,value in row.items()} for row in self.rows]
             current,completed,recent=self.current,self.completed,self.recent_indices.copy()
-        return ui.benchmark_board(console, self.title, self.cases, rows, current,
+        return ui.surface(ui.benchmark_board(console, self.title, self.cases, rows, current,
                                   completed, BENCH_TERMINAL_STATES, version=KEROV_VERSION,
                                   accent=ACCENT, divider=DIVIDER, cream=CREAM, muted=MUTED,
                                   ok=OK_C, bad=BAD_C, warn=WARN_C, down=DOWN_C, up=UP_C,
-                                  compact=_compact(), recent_indices=recent)
+                                  compact=_compact(), recent_indices=recent))
 
 
 def _render_bench_results(results, title="BENCHMARK RESULTS"):
@@ -7459,8 +7459,8 @@ def _small_tunnel(tunnel,index,detail=False):
 
 def _render_main_menu(selected="01"):
     items=sorted((*MAIN_MENU_LEFT,*MAIN_MENU_RIGHT))
-    console.print(ui.main_navigation(console,items,selected=selected,accent=ACCENT,divider=DIVIDER,
-                                     cream=CREAM,muted=MUTED,ok=OK_C,bad=BAD_C,warn=WARN_C,compact=console.width<44))
+    console.print(ui.surface(ui.main_navigation(console,items,selected=selected,accent=ACCENT,divider=DIVIDER,
+                                     cream=CREAM,muted=MUTED,ok=OK_C,bad=BAD_C,warn=WARN_C,compact=console.width<44)))
 
 
 def _render_tunnel_list(w: int, tunnels=None):
@@ -7678,7 +7678,7 @@ def main():
             if redraw:
                 _ui_width()
                 console.clear()
-                if _main_header_cache is not None:console.print(_main_header_cache())
+                if _main_header_cache is not None:console.print(ui.surface(_main_header_cache()))
             _render_main_menu(selected)
             # Tunnel details remain available in Manage Tunnels; avoid pushing the control menu off small screens.
             render_footer_bar()
