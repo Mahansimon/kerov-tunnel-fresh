@@ -3288,3 +3288,13 @@ body .jump-result .k-icon{color:var(--accent)}
 .fleet-segment-svg .failed{fill:var(--fleet-failed)}
 .fleet-segment-svg .stopped{fill:var(--fleet-stopped)}
 :root[dir=rtl] .fleet-segment-svg{transform:scaleX(-1)}
+
+/* The desktop side rail is narrow on landscape tablets: the old two fixed
+   minimum-width ring/legend columns exceeded the card and the viewport. */
+@media(min-width:851px) and (max-width:1180px){
+  #overview #tile-fleet .fleet-center{grid-template-columns:minmax(0,1fr);min-width:0;padding:10px;gap:8px;min-height:0}
+  #overview #tile-fleet .fleet-ring{width:min(100%,115px)}
+  #overview #tile-fleet .fleet-key{grid-template-columns:repeat(2,minmax(0,1fr));min-width:0;width:100%;gap:3px 6px}
+  #overview #tile-fleet .fleet-key span{min-width:0;font-size:.73rem;gap:3px;padding:4px 0}
+  #overview #tile-fleet .fleet-key span b{min-width:0;overflow-wrap:anywhere}
+}

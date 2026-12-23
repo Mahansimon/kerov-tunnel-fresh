@@ -93,6 +93,22 @@ async function serve(route){
       await page.evaluate(()=>{Object.defineProperty(document,"hidden",{configurable:true,value:true});document.dispatchEvent(new Event("visibilitychange"));});
       assert.equal((await getPhase()).opacity,"0","hidden tab still animating");
       await page.evaluate(()=>{state.live=false;delete document.hidden;updateStatus();clearTimeout(state.poll);clearTimeout(balanceTimer);});
+      // A focused inspector must not keep stale start/stop controls after a new snapshot.
+      const safety=await page.evaluate(()=>{
+        const original=state.snapshot.tunnels[0];topology.overview.closed=false;selectTopology(original.name,"overview");
+        const old=document.querySelector("#traffic-flow .topo-inspector-actions .button");
+        old.focus();state.snapshot.tunnels=[{...original,status:"inactive"},...state.snapshot.tunnels.slice(1)];
+        renderTrafficFlow(state.snapshot.tunnels);
+        const replacement=document.querySelector("#traffic-flow .topo-inspector-actions .button");
+        const disconnected=!old.isConnected,changed=old.getAttribute("aria-label")!==replacement.getAttribute("aria-label");
+        old.click(); // Detached callback must reject locally, never POST a stale control.
+        const rejected=$("toast").textContent===t("serviceChanged");
+        state.snapshot.tunnels=[original,...state.snapshot.tunnels.slice(1)];renderTrafficFlow(state.snapshot.tunnels,true);
+        const close=document.querySelector("#traffic-flow .topo-inspector-card header button");close.focus();close.click();
+        return {disconnected,changed,rejected,closed:!document.querySelector("#traffic-flow .topo-inspector")};
+      });
+      assert.deepEqual(safety,{disconnected:true,changed:true,rejected:true,closed:true});
+
       await page.evaluate(()=>navigate("tunnels"));
       if(width>850) assert.equal(await page.locator("#tunnel-map .live-route-stream").count(),6);
       await page.evaluate(()=>{openTunnel("Backhaul-01");});

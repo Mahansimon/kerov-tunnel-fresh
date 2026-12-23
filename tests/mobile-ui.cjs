@@ -48,7 +48,7 @@ async function serve(route){
   const launch=()=>chromium.launch({executablePath:process.env.KEROV_CHROMIUM_PATH||undefined,headless:true,args:JSON.parse(process.env.KEROV_CHROMIUM_ARGS||'["--no-sandbox","--disable-dev-shm-usage"]')});
   const findings=[],errors=[];
   const pages=(process.env.KEROV_TEST_PAGES||"overview,tunnels,statistics,speed,bench,balance,tools,cores,settings,create").split(",");
-  for (const [width,lang,theme] of (process.env.KEROV_WIDTHS||"320,360,390,430,1440").split(",").map(Number).flatMap(w=>(process.env.KEROV_LANGS||"en,fa").split(",").flatMap(l=>(process.env.KEROV_THEMES||"dark,light").split(",").map(t=>[w,l,t])))) {
+  for (const [width,lang,theme] of (process.env.KEROV_WIDTHS||"320,360,390,430,768,1024,1440").split(",").map(Number).flatMap(w=>(process.env.KEROV_LANGS||"en,fa").split(",").flatMap(l=>(process.env.KEROV_THEMES||"dark,light").split(",").map(t=>[w,l,t])))) {
     const browser=await launch();
     const p=await browser.newPage({viewport:{width,height:Number(process.env.KEROV_HEIGHT)||(width>500?1000:844)},isMobile:width<500,hasTouch:width<500});
     p.on("pageerror",e=>errors.push([width,lang,theme,e.stack]));

@@ -236,7 +236,8 @@ Object.assign(translations,{
   bandwidthFlow:["Bandwidth Flow","جریان پهنای باند"],serverCapacity:["Server Capacity","ظرفیت سرور"],
   topologySearch:["Search a tunnel or page…","جستجوی تونل یا صفحه…"],serviceRoster:["Service roster","فهرست سرویس‌ها"],
   topologyCore:["KEROV Core","هستهٔ KEROV"],routeOnline:["Route online","مسیر متصل"],remoteSite:["Remote site","مقصد"],
-  createFourSteps:["Set up a network tunnel in four steps","راه‌اندازی تونل در چهار مرحله"]
+  createFourSteps:["Set up a network tunnel in four steps","راه‌اندازی تونل در چهار مرحله"],
+  serviceChanged:["This tunnel changed. Review the current status before using service controls.","این تونل تغییر کرده است. قبل از کنترل سرویس وضعیت فعلی را بررسی کنید."]
 });
 const viewerPages=["overview","statistics","settings"];
 const chosen=new Set();
@@ -1432,7 +1433,12 @@ function startTunnelSpeed(name) {
   openFlow("managed", name);
 }
 
+function serviceControlKey(row){return row?JSON.stringify([row.name,row.engine,row.transport,row.endpoint,row.role,row.direction,row.status]):"";}
 async function changeCardService(row, action, control) {
+  const current=state.snapshot.tunnels.find(tunnel=>tunnel.name===row.name);
+  if(state.viewer||!current||serviceControlKey(current)!==serviceControlKey(row)){
+    toast(t("serviceChanged"),true);drawLivePage();return;
+  }
   if (action === "stop" && !window.confirm(t("confirmStop"))) return;
   control.disabled = true;
   try {
@@ -1585,9 +1591,9 @@ function topologyPanel(row,kind){
       detail([[t("engine"),joined(" / ",row.engine,row.transport)],[t("endpoint"),row.endpoint],[t("ports"),actualListenPort(row)],[t("lastProbe"),pingLabel(row)],[t("routeInterface"),row.device],[t("uptime"),Number.isFinite(row.uptime)?uptime(row.uptime):"—"]]));
   const content=kind==="roster"&&tab==="route"?detail([[t("direction"),t(row.direction)],[t("localEndpoint"),row.peer],[t("endpoint"),row.endpoint],[t("routeInterface"),row.device]]):
     kind==="roster"&&tab==="traffic"?detail([[t("rx"),rx],[t("tx"),tx],[t("trafficToday"),volume(sumTraffic(row.traffic?.today))],[t("trafficMonth"),volume(sumTraffic(row.traffic?.thisMonth))]]):details;
-  return make("div",{className:"topo-inspector-card"},
+  return make("div",{className:"topo-inspector-card","data-service-key":serviceControlKey(row)},
     make("header",{},art(sceneAsset("node",kind),"topo-inspect-art"),make("div",{},make("h3",{},make("i",{className:"topo-dot "+nodeTone(row)}),ltr(row.name)),make("small",{},joined(" · ",row.engine,row.transport))),
-      kind==="overview"?button(glyph("close"),{"aria-label":t("close"),onclick:()=>{m.closed=true;renderTrafficFlow(state.snapshot.tunnels);}}):serviceStatus(row.status)),
+      kind==="overview"?button(glyph("close"),{"aria-label":t("close"),onclick:()=>{m.closed=true;renderTrafficFlow(state.snapshot.tunnels,true);}}):serviceStatus(row.status)),
     kind==="roster"?make("div",{className:"roster-inspector-tabs"},...["details","traffic","route","logs"].map(k=>button(t(k==="traffic"?"rosterTraffic":k==="route"?"rosterRoute":k==="details"?"referenceDetails":k),{"aria-pressed":String(tab===k),onclick:()=>{if(k==="logs"){openTunnel(row.name);switchTunnelTab("logs");}else{m.tab=k;renderRosterTopology(true);}}}))):null,
     content,
     state.viewer?null:make("div",{className:"topo-inspector-actions"},
@@ -1634,11 +1640,12 @@ function renderTrafficFlow(rows,force=false) {
   if(!layout){layout=make("div",{className:"topo-layout"});root.replaceChildren(layout);}
   layout.classList.toggle("inspector-closed",m.closed);
   const oldInspector=layout.querySelector(":scope > .topo-inspector");
-  const keepInspector=!force&&oldInspector?.contains(focus);
+  const selected=items.find(r=>r.name===m.selected);
+  const keepInspector=!force&&!m.closed&&selected&&oldInspector?.contains(focus)&&oldInspector.querySelector(".topo-inspector-card")?.dataset.serviceKey===serviceControlKey(selected);
   refreshTopologyStage(layout,topologyScene(items,"overview"));
   if(!keepInspector){
     oldInspector?.remove();
-    if(!m.closed&&items.length)layout.append(make("aside",{className:"topo-inspector"},topologyPanel(items.find(r=>r.name===m.selected),"overview")));
+    if(!m.closed&&items.length)layout.append(make("aside",{className:"topo-inspector"},topologyPanel(selected,"overview")));
   }
   if(focusName)Array.from(root.querySelectorAll("[data-topo-node]")).find(n=>n.dataset.topoNode===focusName)?.focus({preventScroll:true});
 }
@@ -1652,7 +1659,8 @@ function renderRosterTopology(force=false){
   if(!items.some(r=>r.name===m.selected))m.selected=items[0]?.name||null;
   const focus=document.activeElement,focusName=focus?.dataset?.topoNode;
   refreshTopologyStage(root,topologyScene(items,"roster"));
-  if(force||!inspector.contains(focus))inspector.replaceChildren(topologyPanel(items.find(r=>r.name===m.selected),"roster"));
+  const selected=items.find(r=>r.name===m.selected);
+  if(force||!inspector.contains(focus)||!selected||inspector.querySelector(".topo-inspector-card")?.dataset.serviceKey!==serviceControlKey(selected))inspector.replaceChildren(topologyPanel(selected,"roster"));
   for(const card of $("tunnels-table").querySelectorAll("[data-tunnel-card],[data-roster-row]"))card.dataset.topoSelected=String((card.dataset.tunnelCard||card.dataset.rosterRow)===m.selected);
   if(focusName)Array.from(root.querySelectorAll("[data-topo-node]")).find(n=>n.dataset.topoNode===focusName)?.focus({preventScroll:true});
 }
