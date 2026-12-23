@@ -1,5 +1,10 @@
 # Kerov Tunnel changelog
 
+## v6.5.1
+
+- Restored the original classic terminal interface and normal line-input menu from release tag 6.0.0, including the copper theme, tunnel status list, benchmark and monitor styles.
+- Kept the current tunnel engines, management and backup/security features, measured upload/download and animated web panel unchanged.
+
 ## v6.5.0
 
 - Rebuilt the terminal UI around the approved single-column Control Center design, with separate measured download and upload benchmark results.
