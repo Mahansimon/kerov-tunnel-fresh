@@ -99,7 +99,23 @@ async function serve(route){
       await page.evaluate(()=>{const row=state.snapshot.tunnels[0];row.throughput=[0,null];renderTrafficFlow(state.snapshot.tunnels);});
       assert.equal(await page.locator('#traffic-flow [data-route-name="Backhaul-01"] .live-route-stream').count(),0,"zero/missing counters animate");
       assert.equal(await page.locator('#traffic-flow [data-topo-node="Backhaul-01"] .topo-dot').evaluate(n=>getComputedStyle(n).animationName),"ent-live-lamp","Active idle service lamp must breathe without claiming traffic");
-      assert.equal(await page.locator('#traffic-flow [data-route-name="Backhaul-01"] .ent-floor-projection').count(),0,"Unknown traffic must not light the projected floor");
+      assert.equal(await page.locator('#traffic-flow [data-route-name="Backhaul-01"] .ent-floor-projection[data-traffic=measured]').count(),0,"Unknown traffic must not claim measured projection");
+      assert.equal(await page.locator('#traffic-flow [data-route-name="Backhaul-01"] .ent-floor-projection[data-traffic=status]').count(),1,"Idle active service retains schematic lighting");
+      const idle=page.locator('#traffic-flow [data-route-name="Backhaul-01"] .ent-status-lighting');
+      assert.equal(await idle.getAttribute("data-light-mode"),"service");
+      const idleRay=idle.locator(".ent-optical-ray").first(),idleArrow=idle.locator(".ent-moving-chevron").first();
+      const visualPhase=()=>idleRay.evaluate(n=>getComputedStyle(n).strokeDashoffset);
+      const arrowPhase=()=>idleArrow.evaluate(n=>{const m=n.getCTM();return [m.e,m.f];});
+      const v1=await visualPhase(),c1=await arrowPhase();
+      await page.waitForTimeout(540);
+      assert.notEqual(await visualPhase(),v1,"Idle route light must physically travel, not just pulse");
+      assert.notDeepEqual(await arrowPhase(),c1,"Overview chevrons must move along the actual curve");
+      assert.equal(await idle.locator(".ent-optical-sweep").first().evaluate(n=>getComputedStyle(n).opacity),"1");
+      if(motionOut){
+        await page.locator("#traffic-flow .topo-stage").screenshot({path:path.join(motionOut,"idle-overview-a-"+entry.replaceAll(":","-")+".png")});
+        await page.waitForTimeout(650);
+        await page.locator("#traffic-flow .topo-stage").screenshot({path:path.join(motionOut,"idle-overview-b-"+entry.replaceAll(":","-")+".png")});
+      }
       await page.evaluate(()=>{state.snapshot.tunnels[0].throughput=[1084.7,42];renderTrafficFlow(state.snapshot.tunnels);state.status="stale";updateStatus();});
       assert.equal((await getPhase()).opacity,"0","stale visualization still moving");
       await page.evaluate(()=>{state.status="live";updateStatus();});
@@ -134,19 +150,35 @@ async function serve(route){
       });
       assert.deepEqual(safety,{disconnected:true,changed:true,rejected:true,noHistory:true,actualHistory:true,closed:true});
 
-      await page.evaluate(()=>navigate("tunnels"));
+      await page.evaluate(()=>{state.live=true;state.status="live";state.snapshot.metrics.sample=Date.now()/1000;updateStatus();navigate("tunnels");});
       if(width>850){
         const expected=await page.evaluate(()=>measuredDirections(state.snapshot.tunnels.find(r=>r.name===topology.roster.selected)).length);
         assert.equal(await page.locator("#tunnel-map .live-route-stream").count(),expected,"Selected tunnel cutaway must animate only measured traffic for the chosen tunnel");
         assert.equal(expected,2,"Fixture has positive RX and TX for selected running tunnel");
       }
-      await page.evaluate(()=>{openTunnel("Backhaul-01");});
+      // Cutaway effects must also move without a measured throughput sample.
+      if(width>850){
+        await page.evaluate(()=>{const row=state.snapshot.tunnels.find(r=>r.name===topology.roster.selected);row.throughput=[0,null];renderTunnels(true);});
+        const cut=page.locator("#tunnel-map .ent-cutaway-sweep .ent-optical-ray").first();
+        assert.equal(await page.locator("#tunnel-map .live-route-stream").count(),0);
+        const first=await cut.evaluate(n=>getComputedStyle(n).strokeDashoffset);
+        await page.waitForTimeout(460);assert.notEqual(await cut.evaluate(n=>getComputedStyle(n).strokeDashoffset),first);
+        if(motionOut){await page.locator("#tunnel-map .topo-stage").screenshot({path:path.join(motionOut,"roster-a-"+entry.replaceAll(":","-")+".png")});await page.waitForTimeout(620);await page.locator("#tunnel-map .topo-stage").screenshot({path:path.join(motionOut,"roster-b-"+entry.replaceAll(":","-")+".png")});}
+      }
+      await page.evaluate(()=>{state.snapshot.tunnels[0].throughput=[1084.7,42];openTunnel("Backhaul-01");});
       await page.waitForFunction(()=>!!document.querySelector(".detail-route-links"));
       assert.equal(await page.locator(".detail-route-links .live-route-stream").count(),2);
+      await page.evaluate(()=>{state.snapshot.tunnels[0].throughput=[null,0];refreshTunnelHeader();});
+      const cut=page.locator(".detail-route-links .ent-cutaway-sweep .ent-optical-ray").first();
+      assert.equal(await page.locator(".detail-route-links .live-route-stream").count(),0);
+      const f=await cut.evaluate(n=>getComputedStyle(n).strokeDashoffset);
+      await page.waitForTimeout(440);assert.notEqual(await cut.evaluate(n=>getComputedStyle(n).strokeDashoffset),f);
+      if(motionOut){await page.locator(".ent-detail-stage").screenshot({path:path.join(motionOut,"detail-a-"+entry.replaceAll(":","-")+".png")});await page.waitForTimeout(620);await page.locator(".ent-detail-stage").screenshot({path:path.join(motionOut,"detail-b-"+entry.replaceAll(":","-")+".png")});}
       await page.evaluate(()=>{const row=state.snapshot.tunnels[0];row.status="inactive";refreshTunnelHeader();});
+      assert.equal(await page.locator(".detail-route-links .ent-status-lighting").count(),0);
       assert.equal(await page.locator(".detail-route-links .live-route-stream").count(),0);
       assert.equal(await page.locator(".tunnel-expanded-head .topo-dot").evaluate(n=>n.classList.contains("stopped")),true);
-      await page.evaluate(()=>{state.snapshot.tunnels[0].status="active";refreshTunnelHeader();navigate("overview");});
+      await page.evaluate(()=>{state.snapshot.tunnels[0].status="active";state.snapshot.tunnels[0].throughput=[1084.7,42];state.live=false;updateStatus();clearTimeout(state.poll);refreshTunnelHeader();navigate("overview");});
       await page.emulateMedia({reducedMotion:"reduce"});
       const scan=async(name,selector=null)=>{
         const error=await page.evaluate(()=>{
@@ -241,4 +273,10 @@ async function serve(route){
     }finally{await browser.close();}
   }
   console.log(JSON.stringify({cases,failures},null,2));if(failures.length)process.exitCode=1;
+  else if(!process.env.KEROV_ADVANCED_CASES){
+    // Full regression (including the release workflow) exercises expandable
+    // Doctor evidence through the real read-only browser entry point.
+    const result=require("node:child_process").spawnSync(process.execPath,[path.join(__dirname,"doctor-reasons.cjs")],{stdio:"inherit"});
+    if(result.status!==0)process.exitCode=1;
+  }
 })().catch(error=>{console.error(error);process.exit(1)});

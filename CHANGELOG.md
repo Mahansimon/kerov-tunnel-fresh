@@ -1,5 +1,12 @@
 # Kerov Tunnel changelog
 
+## v6.6.3
+
+- Replaced fixed-looking route highlights with genuinely traveling, layered optical lights in Overview, active-service topology, tunnel details and the Create preview. Overview chevrons move along their actual vector curves. Active idle-service lighting represents service state; the separate directional traffic streams still require real positive measurements.
+- Retained warm cutaway artwork, exact layout, and traffic/state freshness, pause, hidden-tab and reduced-motion behavior. The mobile Create preview is now accessible as a collapsible section within the scrolling form, without overlapping the stepper or footer.
+- Doctor checklist warnings, glass modules and warning summaries now open specific evidence-based reasons, including usage thresholds, exact missing components, service names and reported systemd results, configuration states, platform and backup explanations in English and Persian. Diagnostic operation stays read-only.
+- Preserved tunnel engines, configuration, root access, classic CLI and the compressed, revalidated static assets from v6.6.2. Added browser tests for actual movement along routes, idle service status, planned routes, and expandable Doctor warnings.
+
 ## v6.6.2
 
 - Reduced initial web-page transfer size with gzip for public HTML, CSS and JavaScript; added content-based revalidation for static assets. Authenticated API responses remain uncompressed and no-store.

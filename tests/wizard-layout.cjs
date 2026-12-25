@@ -120,6 +120,29 @@ const cases=(process.env.KEROV_WIZARD_CASES||"320x480:fa:dark,360x640:en:light,3
       const routeImage=await p.evaluate(async()=>{const im=document.querySelector("#enterprise-wizard-preview .enterprise-route-art");if(!im)return 0;await im.decode().catch(()=>{});return im.naturalWidth;});
       assert.equal(routeImage,596,"bundled approved cutaway artwork must decode at its original width");
       assert.equal(await p.locator("#enterprise-wizard-preview .enterprise-route-art").getAttribute("src"),"/kerov-route-draft-exact.webp");
+      if(width<=1079){
+        await p.locator("#wizard-preview-mobile > summary").click();
+        await p.locator("#enterprise-wizard-preview").waitFor({state:"visible"});
+        await issues("preview");
+      }
+      await p.emulateMedia({reducedMotion:"no-preference"});
+      const draftRay=p.locator("#enterprise-wizard-preview .ent-draft-sweep .ent-optical-ray").first();
+      assert.equal(await draftRay.evaluate(n=>getComputedStyle(n).animationName),"ent-optical-travel");
+      const offset=await draftRay.evaluate(n=>getComputedStyle(n).strokeDashoffset);
+      await p.waitForTimeout(400);
+      assert.notEqual(await draftRay.evaluate(n=>getComputedStyle(n).strokeDashoffset),offset,"Draft route light must actually travel");
+      if(process.env.KEROV_MOTION_SCREENSHOT_DIR&&height>=480){
+        const folder=process.env.KEROV_MOTION_SCREENSHOT_DIR;
+        fs.mkdirSync(folder,{recursive:true});
+        const scene=p.locator("#enterprise-wizard-preview .enterprise-route-scene");
+        await scene.screenshot({path:path.join(folder,"draft-a-"+entry.replaceAll(":","-")+".png")});
+        await p.waitForTimeout(600);
+        await scene.screenshot({path:path.join(folder,"draft-b-"+entry.replaceAll(":","-")+".png")});
+      }
+      await p.emulateMedia({reducedMotion:"reduce"});
+      assert.equal(await draftRay.evaluate(n=>getComputedStyle(n).animationName),"none");
+      if(width<=1079)await p.locator("#wizard-preview-mobile > summary").click();
+
       assert.deepEqual(await p.locator("#enterprise-wizard-preview .enterprise-route-port bdi").allTextContents(),["—","—"],"draft must not show unconfigured endpoint ports");
       await p.locator('#wizard-form input[name=name]').fill("wizard-test");
       await p.locator('#wizard-engine-choice').selectOption("backhaul");

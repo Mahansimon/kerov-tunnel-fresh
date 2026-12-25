@@ -5120,3 +5120,116 @@ body #creation-dialog .enterprise-route-original-art{mask-image:linear-gradient(
     animation:ent-live-reflection 2.8s ease-in-out infinite;
   }
 }
+
+/* V6.6.3 optical motion: an explicit vector light layer over the approved
+   artwork, not a slight opacity change to a fixed raster image. Continuous
+   status sweeps never imply real packets; measured RX/TX retains its own
+   separate stream. Each path is normalized so narrow/mobile views are visible. */
+@keyframes ent-optical-travel{from{stroke-dashoffset:0}to{stroke-dashoffset:-100}}
+@keyframes ent-optical-dock{0%,100%{opacity:.25}45%{opacity:1}}
+.ent-optical-sweep{fill:none;pointer-events:none;opacity:0}
+.ent-optical-sweep path{fill:none;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke;stroke-dashoffset:0}
+.ent-optical-halo{stroke:#5fcdff;stroke-width:9;stroke-dasharray:17 33;opacity:.34}
+.ent-optical-ray{stroke:#a8ebff;stroke-width:4.3;stroke-dasharray:14 36;opacity:.85}
+.ent-optical-tip{stroke:#f5fdff;stroke-width:2.4;stroke-dasharray:7 43;opacity:1}
+.ent-selected-route .ent-optical-halo,.ent-floor-projection.warm .ent-optical-halo,.ent-cutaway-sweep .ent-optical-halo,.ent-cutaway-sweep-secondary .ent-optical-halo,.ent-draft-optical-layer .ent-optical-halo{stroke:#ff9a38}
+.ent-selected-route .ent-optical-ray,.ent-floor-projection.warm .ent-optical-ray,.ent-cutaway-sweep .ent-optical-ray,.ent-cutaway-sweep-secondary .ent-optical-ray,.ent-draft-optical-layer .ent-optical-ray{stroke:#ffdc81}
+.ent-selected-route .ent-optical-tip,.ent-floor-projection.warm .ent-optical-tip,.ent-cutaway-sweep .ent-optical-tip,.ent-cutaway-sweep-secondary .ent-optical-tip,.ent-draft-optical-layer .ent-optical-tip{stroke:#fff9de}
+#panel .ent-moving-chevron{opacity:0;pointer-events:none}
+#panel .ent-moving-chevron .ent-fiber-arrow{vector-effect:non-scaling-stroke;stroke-width:1.75px;stroke-linecap:round;stroke-linejoin:round}
+#panel .ent-status-lighting .ent-optical-1 path{animation-delay:-.8s}
+#panel .ent-cutaway-sweep-secondary{opacity:0}
+#panel .ent-cutaway-sweep-secondary .ent-optical-halo{display:none}
+#panel .ent-cutaway-sweep-secondary .ent-optical-ray{stroke-width:2.4;stroke-dasharray:9 41;animation-delay:-.65s}
+#panel .ent-cutaway-sweep-secondary .ent-optical-tip{stroke-width:1.3;stroke-dasharray:4 46;animation-delay:-.65s}
+#panel .ent-floor-sweep .ent-optical-halo{stroke-width:6}
+#panel .ent-floor-sweep .ent-optical-ray{stroke-width:2.6}
+#panel .ent-floor-sweep .ent-optical-tip{stroke-width:1.5}
+#panel .ent-floor-projection[data-traffic=status] .ent-floor-arc-halo{opacity:.33}
+#panel .ent-floor-projection[data-traffic=status] .ent-floor-arc-edge{opacity:.7}
+#panel #tunnels .ent-route-stage .ent-route-groups{transform:none}
+@media(max-width:850px){
+  /* The raster shifts on mobile; its vector light needs the same transform. */
+  #panel #tunnels .ent-route-stage .ent-route-groups{transform:translateY(9px) scaleY(1.05);transform-origin:center}
+  .ent-optical-halo{stroke-width:6}
+  .ent-optical-ray{stroke-width:3}
+  .ent-optical-tip{stroke-width:1.8}
+  #panel .ent-moving-chevron .ent-fiber-arrow{stroke-width:1.3px}
+}
+body #creation-dialog .enterprise-route-image-wrap{position:relative;display:block;width:100%;isolation:isolate}
+body #creation-dialog .ent-draft-optical-layer{position:absolute;inset:0;display:block;width:100%;height:100%;z-index:2;pointer-events:none;overflow:visible}
+body #creation-dialog .ent-draft-dock-light{stroke:#fff5cb;stroke-width:1.7;fill:none;opacity:0;vector-effect:non-scaling-stroke}
+body #creation-dialog .ent-draft-sweep-secondary .ent-optical-halo{display:none}
+body #creation-dialog .ent-draft-sweep-secondary path{animation-delay:-.9s}
+@media(prefers-reduced-motion:no-preference){
+  :root:not([data-motion=true]) #panel[data-live-motion=true] .live-topology-link.active .ent-optical-sweep,
+  :root:not([data-motion=true]) #panel[data-live-motion=true] #balance-status[data-fresh=true] .ent-floor-sweep{
+    opacity:1;
+  }
+  :root:not([data-motion=true]) #panel[data-live-motion=true] .live-topology-link.active .ent-optical-sweep path,
+  :root:not([data-motion=true]) #panel[data-live-motion=true] #balance-status[data-fresh=true] .ent-floor-sweep path{
+    animation:ent-optical-travel 4s linear infinite;
+  }
+  :root:not([data-motion=true]) #panel[data-live-motion=true] .live-topology-link.active .ent-moving-chevron{opacity:1}
+  :root:not([data-motion=true]) #panel[data-live-motion=true] .live-topology-link.active .ent-moving-chevron .ent-fiber-arrow{animation:none}
+  /* Create is an explicitly marked draft; it animates without any service
+     connection or actual traffic counter and never changes the values. */
+  :root:not([data-motion=true]) body #creation-dialog[open] .ent-draft-optical-layer .ent-optical-sweep{opacity:1}
+  :root:not([data-motion=true]) body #creation-dialog[open] .ent-draft-optical-layer .ent-optical-sweep path{animation:ent-optical-travel 4.6s linear infinite}
+  :root:not([data-motion=true]) body #creation-dialog[open] .ent-draft-dock-light{animation:ent-optical-dock 2s ease-in-out infinite}
+  :root:not([data-motion=true]) body #creation-dialog[open] .enterprise-route-direction-arrow{animation:ent-draft-glint 2.4s ease-in-out infinite}
+}
+#panel .ent-active-dock-light{stroke:#fff4c2;stroke-width:2.2;fill:none;opacity:0;vector-effect:non-scaling-stroke;pointer-events:none}
+@media(prefers-reduced-motion:no-preference){
+  :root:not([data-motion=true]) #panel[data-live-motion=true] .live-topology-link.active .ent-active-dock-light{animation:ent-optical-dock 2.2s ease-in-out infinite}
+  :root:not([data-motion=true]) #panel[data-live-motion=true] .live-topology-link.active .ent-optical-1 path{animation-delay:-.8s}
+  :root:not([data-motion=true]) #panel[data-live-motion=true] .live-topology-link.active .ent-cutaway-sweep-secondary path{animation-delay:-.65s}
+  :root:not([data-motion=true]) body #creation-dialog[open] .ent-draft-optical-layer .ent-draft-sweep-secondary path{animation-delay:-.9s}
+}
+/* Diagnostic reasons are shown only on expansion, preserving the existing
+   closed checklist and 3D module geometry. Modules are keyboard-operable. */
+#panel #doctor-card .adv-doctor-module[role=button]{cursor:pointer}
+#panel #doctor-card .adv-doctor-module[role=button]:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:6px}
+#panel #doctor-card .enterprise-doctor-reasons{padding:7px 8px 10px 29px;color:var(--fg);font-size:.77rem;line-height:1.55;min-width:0;overflow-wrap:anywhere;text-align:start}
+:root[dir=rtl] #panel #doctor-card .enterprise-doctor-reasons{padding:7px 29px 10px 8px}
+#panel #doctor-card .enterprise-doctor-reasons>strong{display:block;color:var(--fg);font-size:.78rem;margin-block-end:3px}
+#panel #doctor-card .enterprise-doctor-reasons>ul{display:grid;gap:4px;padding-inline-start:16px;margin:0;list-style:disc}
+#panel #doctor-card .enterprise-doctor-reasons>ul>li{display:list-item;padding:0!important;margin:0;border:0!important;background:none!important;box-shadow:none!important;color:var(--muted);font-size:inherit;line-height:1.5;font-weight:450;overflow-wrap:anywhere}
+#panel #doctor-card details:not([open])>.enterprise-doctor-reasons{display:none!important}
+#panel #doctor-card .enterprise-doctor-warning-detail{min-width:0;flex:1}
+#panel #doctor-card .enterprise-doctor-warning-detail>summary{cursor:pointer;line-height:1.45;overflow-wrap:anywhere;list-style-position:inside}
+#panel #doctor-card .enterprise-doctor-warning-detail>.enterprise-doctor-reasons{padding:7px 0 2px}
+#panel #doctor-card .enterprise-doctor-warning-link{display:block;color:var(--fg);font:inherit;text-align:start;padding:0;min-height:0;border:0;background:transparent;box-shadow:none;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+@media(max-width:850px){
+ #panel #doctor-card .enterprise-doctor-reasons{font-size:.74rem;line-height:1.55;max-width:100%;padding-inline-start:23px}
+ #panel #doctor-card .enterprise-doctor-reasons>ul{gap:4px}
+}
+/* The older detail SVG assigned currentColor to every path. Override only
+   the new optics so the approved central orange fiber stays warm. */
+#panel .detail-route-links .ent-optical-halo{stroke:#ff9a38}
+#panel .detail-route-links .ent-optical-ray{stroke:#ffdc81}
+#panel .detail-route-links .ent-optical-tip{stroke:#fff9de}
+body #creation-dialog .wizard-preview-mobile[hidden]{display:none!important}
+@media(max-width:1079px){
+  body #creation-dialog .wizard-preview-mobile{border:1px solid var(--wizard-border);border-radius:8px;min-width:0;background:var(--wizard-panel)}
+  body #creation-dialog .wizard-preview-mobile>summary{display:flex;align-items:center;gap:8px;padding:8px 10px;cursor:pointer;list-style:none;font-size:.85rem;font-weight:650;min-width:0}
+  body #creation-dialog .wizard-preview-mobile>summary::-webkit-details-marker{display:none}
+  body #creation-dialog .wizard-preview-mobile>summary .k-icon{width:17px;height:17px;flex:none;color:var(--wizard-orange)}
+  body #creation-dialog .wizard-preview-mobile>summary span{flex:1;min-width:0}
+  body #creation-dialog .wizard-preview-mobile[open]>summary>.k-icon:last-child{transform:rotate(180deg)}
+  body #creation-dialog #wizard-preview-mobile .enterprise-wizard-preview{display:block;position:static;min-width:0;max-height:none;overflow:visible;margin:0;padding:9px;border:0;border-top:1px solid var(--wizard-border);border-radius:0 0 8px 8px;background:transparent;box-shadow:none}
+  body #creation-dialog #wizard-preview-mobile .enterprise-preview-heading h3{font-size:.92rem}
+  body #creation-dialog #wizard-preview-mobile .enterprise-preview-note{font-size:.67rem}
+  body #creation-dialog #wizard-preview-mobile .enterprise-route-scene{margin-inline:0;padding-top:37px}
+  body #creation-dialog #wizard-preview-mobile .enterprise-route-end{left:1%;transform:none;width:max-content;max-width:44%;min-width:0;min-height:44px;padding:4px 6px}
+  body #creation-dialog #wizard-preview-mobile .enterprise-route-end:last-child{left:auto;right:1%;transform:none}
+  body #creation-dialog #wizard-preview-mobile .enterprise-route-end :is(strong,bdi,small){font-size:.65rem;overflow-wrap:anywhere}
+  body #creation-dialog #wizard-preview-mobile .enterprise-route-caption{margin-inline:0}
+  body #creation-dialog #wizard-preview-mobile .enterprise-route-caption-item :is(strong,small){font-size:.64rem;overflow-wrap:anywhere}
+}
+@media(max-width:850px){
+  #panel .ent-moving-chevron .ent-fiber-arrow{transform:scale(1.3);transform-origin:center}
+  /* The existing static visual already provides a glow; don't repaint a
+     second broad halo for every animated segment on smaller GPUs. */
+  #panel .ent-optical-halo{display:none}
+}

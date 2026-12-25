@@ -241,7 +241,7 @@ Object.assign(translations,{
   entFabric:["Network fabric","نمای شبکه"],entFabricHint:["Live tunnel topology, measured traffic and service status","نقشهٔ زندهٔ تونل‌ها، ترافیک اندازه‌گیری‌شده و وضعیت سرویس"],
   entActiveTunnels:["Active tunnels","تونل‌های فعال"],entMedianRTT:["Median RTT","میانهٔ تأخیر"],entRecentEvents:["Recent events","رویدادهای اخیر"],
   entLocal:["Local host","سرور محلی"],entEngines:["Tunnel engines","موتورهای تونل"],entEndpoints:["Endpoints","مقصدها"],entEndpoint:["Remote endpoint","آدرس مقصد"],entLinkLayer:["Transport","ترنسپورت"],
-  entRouteView:["Route visualization","نمای مسیر"],entSelected:["Selected","انتخاب‌شده"],entMeasured:["Measured traffic","ترافیک اندازه‌گیری‌شده"],
+  entRouteLightHint:["Moving route lights represent active services, not measured packets. Traffic rates use actual samples.","نور متحرک نشانگر فعال بودن سرویس است، نه عبور بستهٔ واقعی. نرخ ترافیک از نمونهٔ واقعی است."],entRouteView:["Route visualization","نمای مسیر"],entSelected:["Selected","انتخاب‌شده"],entMeasured:["Measured traffic","ترافیک اندازه‌گیری‌شده"],
   entOpenDetails:["Open details","نمایش جزئیات"],entLocalPort:["Listen port","پورت شنود"],entHealth:["Service health","سلامت سرویس"],
   topologyCore:["KEROV Core","هستهٔ KEROV"],routeOnline:["Route online","مسیر متصل"],remoteSite:["Remote site","مقصد"],
   createFourSteps:["Set up a secure network tunnel for traffic forwarding, access, or service exposure.","راه‌اندازی تونل امن شبکه برای فوروارد ترافیک، دسترسی یا ارائهٔ سرویس."],
@@ -592,11 +592,25 @@ function snapshotAge() {
     return snapshotClock.age+(performance.now()-snapshotClock.received)/1000;
   return Date.now()/1000-sample;
 }
+function syncRouteTimelines(){
+  const allowed=$("panel").dataset.liveMotion==="true"&&document.documentElement.dataset.motion!=="true"&&!(typeof matchMedia==="function"&&matchMedia("(prefers-reduced-motion: reduce)").matches);
+  for(const svg of $("panel").querySelectorAll(".topo-links")){
+    const play=allowed&&!!svg.getClientRects().length&&svg.closest(".page")?.hidden!==true;
+    if(typeof svg.animationsPaused==="function"&&svg.animationsPaused()===play){
+      if(play)svg.unpauseAnimations();else svg.pauseAnimations();
+    }
+  }
+}
 function syncLiveMotion() {
   const panel=$("panel");
-  const age=snapshotAge(),fresh=state.status==="live"&&Number.isFinite(age)&&age>=-20&&age<20;
+  const age=snapshotAge();
+  // Sampling may cross the freshness boundary between poll and render.
+  // Don't leave a "Live" badge while the same snapshot has already expired.
+  if(state.status==="live"&&Number.isFinite(age)&&(age>=20||age< -20))state.status="stale";
+  const fresh=state.status==="live"&&Number.isFinite(age)&&age>=-20&&age<20;
   panel.dataset.liveMotion=String(!panel.hidden&&state.live&&fresh&&!document.hidden);
   panel.dataset.routeFresh=String(fresh);
+  syncRouteTimelines();
   clearTimeout(freshnessTimer);
   if(!panel.hidden&&state.live&&fresh)freshnessTimer=setTimeout(()=>{
     if(snapshotAge()>=20&&state.status==="live"){state.status="stale";updateStatus();}
@@ -707,7 +721,7 @@ function showPanel(identity) {
   $("panel").classList.toggle("viewer",state.viewer);
   $("access-banner").hidden=!state.viewer;
   $("scope-panel").hidden=state.viewer;
-  document.querySelector(".brand small").textContent=identity.version||"v6.6.2";
+  document.querySelector(".brand small").textContent=identity.version||"v6.6.3";
   state.live=true;
   updateStatus();
   $("panel").hidden = false;
@@ -746,7 +760,7 @@ async function navigate(page) {
   setDesktopUtility(false);
   state.page = page;state.drawKey=null;
   if (page !== "create" && $("creation-dialog").open) $("creation-dialog").close();
-  renderPageHeader();
+  renderPageHeader();syncRouteTimelines();
   if (page === "create") openCreation();
   if (page === "tunnelDetail") {renderTunnels(true);renderTunnelModal();}
   if (page === "overview") renderOverview();
@@ -2130,22 +2144,33 @@ function entFabricSegments(i,offset=0){
 function entFabricPath(i,offset=0){
   return entFabricSegments(i,offset).map(([x,y,a,b,c,d,e,f])=>"M"+x+" "+y+" C"+a+" "+b+" "+c+" "+d+" "+e+" "+f).join(" ");
 }
+// A real moving chevron follows each cubic ribbon segment. These glyphs
+// are schematic status lights; only live-route-stream encodes measured RX/TX.
 function entFabricArrow(index,direction,segment){
   const [x,y,a,b,c,d,e,f]=entFabricSegments(index,direction==="tx"?-4:4)[segment];
-  const t=direction==="tx"?.56:.35,k=1-t;
-  const px=k*k*k*x+3*k*k*t*a+3*k*t*t*c+t*t*t*e,py=k*k*k*y+3*k*k*t*b+3*k*t*t*d+t*t*t*f;
-  const dx=3*k*k*(a-x)+6*k*t*(c-a)+3*t*t*(e-c),dy=3*k*k*(b-y)+6*k*t*(d-b)+3*t*t*(f-d);
-  const angle=Math.atan2(dy,dx)*180/Math.PI+(direction==="rx"?180:0);
-  return advancedSVG("path",{class:"ent-fiber-arrow",d:"M-5 -3 L3 0 L-5 3",transform:"translate("+px+" "+py+") rotate("+angle+")"});
+  const curve=direction==="tx"?"M"+x+" "+y+" C"+a+" "+b+" "+c+" "+d+" "+e+" "+f:
+    "M"+e+" "+f+" C"+c+" "+d+" "+a+" "+b+" "+x+" "+y;
+  const group=advancedSVG("g",{class:"ent-moving-chevron "+direction,"aria-hidden":"true"});
+  group.append(advancedSVG("path",{class:"ent-fiber-arrow",d:"M-7 -4.5 L0 0 L-7 4.5 M-1 -4.5 L6 0 L-1 4.5"}));
+  group.append(advancedSVG("animateMotion",{path:curve,dur:(2.1+index*.17)+"s",begin:-(segment*.65+index*.35)+"s",repeatCount:"indefinite",rotate:"auto",calcMode:"paced"}));
+  return group;
+}
+// Broad moving optical highlights are an active-service/draft indication,
+// never fabricated packets, direction, throughput or network verification.
+function entOpticalSweep(d,cls=""){
+  const group=advancedSVG("g",{class:"ent-optical-sweep "+cls,"aria-hidden":"true"});
+  for(const name of ["ent-optical-halo","ent-optical-ray","ent-optical-tip"])
+    group.append(advancedSVG("path",{class:name,d,pathLength:"100"}));
+  return group;
 }
 // Decorative projection of actual logical links onto the non-geographic stage.
 // Anchor coordinates are purely schematic; they are never derived from IP geography.
-function enterpriseFloorArc(index,selected){
+function enterpriseFloorArc(index,selected,measured=true){
   const anchors=[[204,458,439,418],[439,418,754,461],[174,397,439,418],[439,418,857,400]];
   const [x,y,z,w]=anchors[index%anchors.length],mid=(x+z)/2,lift=Math.min(y,w)-(selected?83:57);
   const d="M"+x+" "+y+" Q"+mid+" "+lift+" "+z+" "+w;
-  const g=advancedSVG("g",{class:"ent-floor-projection "+(selected?"warm":"cool")});
-  g.append(advancedSVG("path",{class:"ent-floor-arc-halo",d}),advancedSVG("path",{class:"ent-floor-arc-edge",d}),advancedSVG("path",{class:"ent-floor-arc-light",d}));
+  const g=advancedSVG("g",{class:"ent-floor-projection "+(selected?"warm":"cool"),"data-traffic":measured?"measured":"status"});
+  g.append(advancedSVG("path",{class:"ent-floor-arc-halo",d}),advancedSVG("path",{class:"ent-floor-arc-edge",d}),advancedSVG("path",{class:"ent-floor-arc-light",d}),entOpticalSweep(d,"ent-floor-sweep"));
   for(const [cx,cy] of [[x,y],[z,w]]){
     g.append(advancedSVG("ellipse",{class:"ent-floor-node-bloom",cx,cy,rx:23,ry:8}),
       advancedSVG("ellipse",{class:"ent-floor-node-rim",cx,cy,rx:12,ry:4}),
@@ -2168,10 +2193,28 @@ function entPaintRibbon(row,kind,index,selected){
     link.append(advancedSVG("path",{class:"ent-ribbon-filament "+(Math.abs(offset)>7?"outer":"inner"),d:path(offset)}));
   if(directions.length)for(const [i,offset] of (kind==="overview"?[-4,4]:[-14,-8,0,8,14]).entries())
     link.append(advancedSVG("path",{class:"ent-ribbon-sparks sparks-"+i,d:path(offset),pathLength:"100"}));
-  if(kind==="overview"&&tone==="active"&&directions.length)link.append(enterpriseFloorArc(index,selected));
-  // Exactly one measured stream per direction. The inherited live/paused/stale
-  // and prefers-reduced-motion gates still apply through live-route-stream.
-  for(const direction of directions){link.append(routeStream(path(direction==="tx"?-3:3),direction,index));if(kind==="overview")for(const segment of [0,1])link.append(entFabricArrow(index,direction,segment));}
+  if(tone==="active"){
+    const lighting=advancedSVG("g",{class:"ent-status-lighting","data-light-mode":directions.length?"measured":"service"});
+    if(kind==="overview"){
+      // Each visible strand receives its own sweep rather than a dash jump
+      // between disconnected subpaths. Arrows on an idle service are symbolic.
+      for(const [segment,points] of entFabricSegments(index).entries()){
+        const [x,y,a,b,c,d,e,f]=points;
+        lighting.append(entOpticalSweep("M"+x+" "+y+" C"+a+" "+b+" "+c+" "+d+" "+e+" "+f,"ent-optical-"+segment));
+        for(const direction of (directions.length?directions:["tx","rx"]))lighting.append(entFabricArrow(index,direction,segment));
+      }
+      link.append(enterpriseFloorArc(index,selected,!!directions.length));
+    }else{
+      lighting.append(entOpticalSweep(d,"ent-cutaway-sweep"));
+      // A second narrow warm glint follows the actual artwork beside the main ray.
+      lighting.append(entOpticalSweep(path(7),"ent-cutaway-sweep-secondary"));
+      const docks=kind==="roster"?[[142,338],[848,292]]:[[157,341],[879,256]];
+      for(const [cx,cy] of docks)lighting.append(advancedSVG("ellipse",{class:"ent-active-dock-light",cx,cy,rx:25,ry:8}));
+    }
+    link.append(lighting);
+  }
+  // Exactly one measured stream per direction; no stream for unknown/zero data.
+  for(const direction of directions)link.append(routeStream(path(direction==="tx"?-3:3),direction,index));
   return link;
 }
 function topologyLinks(items,kind,prior=null){
@@ -2211,10 +2254,10 @@ function patchTopologyLabel(old,next){
 }
 function refreshTopologyStage(host,next){
   const current=host.querySelector(":scope > .topo-stage");
-  if(!current){host.prepend(next);return;}
+  if(!current){host.prepend(next);syncRouteTimelines();return;}
   const oldSvg=current.querySelector(":scope > .topo-links");
   const newSvg=next.querySelector(":scope > .topo-links");
-  if(!oldSvg||!newSvg){current.replaceWith(next);return;}
+  if(!oldSvg||!newSvg){current.replaceWith(next);syncRouteTimelines();return;}
   const children=[...next.children];
   const unchanged=oldSvg.dataset.linkSignature===newSvg.dataset.linkSignature;
   if(!unchanged){
@@ -2329,7 +2372,7 @@ function topologyScene(items,kind,prior=null){
   if(kind==="roster"){
     return make("div",{className:"topo-stage topo-roster-stage ent-route-stage"},
       topologyLinks(selected?[selected]:[],kind,prior),
-      selected?make("div",{className:"ent-route-labels","data-status":nodeTone(selected)},
+      selected?make("div",{className:"ent-route-labels","data-status":nodeTone(selected),title:t("entRouteLightHint")},
         make("header",{className:"ent-route-header"},glyph(engineIcon(selected.engine)),make("div",{},make("strong",{},ltr(selected.name),serviceStatus(selected.status)),make("small",{},t("engine")+": "+enterpriseEngineName(selected.engine)+"  |  "+t("uptime")+": "+(Number.isFinite(selected.uptime)?uptime(selected.uptime):"—"))),button("⋯",{className:"button ghost ent-inspect-more","aria-label":t("entOpenDetails"),onclick:()=>openTunnel(selected.name)})),
         make("div",{className:"ent-route-endpoint ent-route-local"},make("strong",{},t("entLocal")),make("small",{},ltr(metrics.host)),make("small",{},t("entLocalPort")+" ",ltr(actualListenPort(selected)))),
         make("div",{className:"ent-route-endpoint ent-route-remote"},make("strong",{},t("entEndpoint")),make("small",{},ltr(entEndpointHost(selected.endpoint))),make("small",{},(state.lang==="fa"?"پورت ":"Port "),ltr(entEndpointPort(selected.endpoint)))),
@@ -2349,7 +2392,7 @@ function topologyScene(items,kind,prior=null){
       column("local","entLocal",[slots[1],slots[0],slots[2],slots[3]].map(row=>row?make("div",{className:"ent-fabric-endpoint",title:shown(metrics.host)+" · "+shown(row.device||row.direction)},glyph("cores"),make("span",{},make("strong",{},ltr(row.device||row.direction)),make("small",{},ltr(headlineRate(row.throughput?.[1])))),make("i",{className:"topo-dot "+nodeTone(row),"aria-hidden":"true"})):placeholder())),
       column("engine","entEngines",slots.map((row,i)=>row?node(row,i):placeholder())),
       column("remote","entEndpoints",[slots[0],slots[2],slots[3],slots[1]].map(row=>row?make("div",{className:"ent-fabric-endpoint",title:shown(row.endpoint)+" · "+shown(row.peer)},glyph("tunnels"),make("span",{},make("strong",{},ltr(entEndpointHost(row.endpoint))),make("small",{},ltr(headlineRate(row.throughput?.[0])))),make("i",{className:"topo-dot "+nodeTone(row)})):placeholder()))),
-    items.length?make("small",{className:"ent-map-schematic-label"},state.lang==="fa"?"مسیرهای منطقی؛ نه موقعیت جغرافیایی":"Logical routes · not geographic"):make("p",{className:"topo-empty"},t("noTunnels")));
+    items.length?make("small",{className:"ent-map-schematic-label",title:t("entRouteLightHint")},state.lang==="fa"?"نور مسیر: وضعیت سرویس · اعداد: ترافیک واقعی":"Route lights: service state · rates: measured"):make("p",{className:"topo-empty"},t("noTunnels")));
 }
 function renderTrafficFlow(rows,force=false) {
   const root=$("traffic-flow");if(!root||state.page!=="overview")return;
@@ -2453,7 +2496,7 @@ function renderTunnelModal() {
       make("p",{className:"muted"},ltr(joined(" / ",tunnel.engine,tunnel.transport,t(tunnel.direction),t(tunnel.role)))),make("div",{className:"inline-actions",id:"tunnel-hero-status"}),
       make("details",{className:"mobile-detail-menu"},make("summary",{"aria-label":t("options")},"⋯"),make("div",{},managedSpeedCompatible(tunnel)?button(t("speed"),{onclick:()=>startTunnelSpeed(tunnel.name)}):null,tunnel.peer&&tunnel.engine!=="manual-ip"?button(t("runPing"),{onclick:()=>tunnelRequest("ping")}):null,tunnel.engine!=="manual-ip"?button(t("restart"),{onclick:()=>tunnelRequest("restart")}):null,tunnel.engine!=="manual-ip"?button(t("edit"),{onclick:()=>switchTunnelTab("edit")}):null)),
       button(glyph("close"),{className:"button ghost icon-button","aria-label":t("close"),onclick:() => navigate("tunnels")})),
-    make("div",{className:"tunnel-route-scene ent-detail-stage"},
+    make("div",{className:"tunnel-route-scene ent-detail-stage",title:t("entRouteLightHint")},
       make("div",{className:"route-site"},make("strong",{},t("entLocal")),ltr(state.snapshot.metrics.host),make("small",{},t("entLocalPort")+" ",ltr(actualListenPort(tunnel)))),
       make("div",{className:"route-connection "+nodeTone(tunnel)},make("span",{id:"route-status"},serviceStatus(tunnel.status),make("small",{},pingLabel(tunnel))),routeDetailLinks(tunnel)),
       make("div",{className:"route-site route-remote"},make("strong",{},t("entEndpoint")),ltr(tunnel.endpoint))),
@@ -4098,7 +4141,13 @@ function renderWizardPreview(){
   const localLabel=foreign?t("endpointIr"):t("wizardLocalEndpoint"),peerLabel=foreign?t("endpointForeign"):t("wizardPeerEndpoint");
   const diagram=make("div",{className:"enterprise-route-scene","data-draft-ready":String(!foreign&&iranOK&&foreignOK&&transportOK)},
     make("div",{className:"enterprise-route-endpoints"},label(localLabel,foreign?null:d.iranIp,!foreign&&iranOK,"iran"),label(peerLabel,foreign?null:d.foreignIp,!foreign&&foreignOK,"foreign")),
-    make("img",{className:"enterprise-route-art enterprise-route-original-art",src:"/kerov-route-draft-exact.webp",width:"596",height:"193",alt:"",decoding:"async","aria-hidden":"true"}),
+    make("div",{className:"enterprise-route-image-wrap"},
+      make("img",{className:"enterprise-route-art enterprise-route-original-art",src:"/kerov-route-draft-exact.webp",width:"596",height:"193",alt:"",decoding:"async","aria-hidden":"true"}),
+      advancedSVG("svg",{class:"ent-draft-optical-layer",viewBox:"0 0 596 193",preserveAspectRatio:"none","aria-hidden":"true"},[
+        entOpticalSweep("M87 137 C104 112 124 120 153 123 S216 92 250 92 S309 119 342 110 S403 63 430 73 S480 102 518 102","ent-draft-sweep"),
+        entOpticalSweep("M87 139 C104 117 124 125 153 128 S216 97 250 97 S309 124 342 115 S403 68 430 78 S480 106 518 105","ent-draft-sweep-secondary"),
+        ...[[87,137],[518,102]].map(([cx,cy])=>advancedSVG("ellipse",{class:"ent-draft-dock-light",cx,cy,rx:14,ry:4.5}))
+      ])),
     make("div",{className:"enterprise-route-caption"},caption(foreign?t("iranRole"):t("wizardLocalCaption"),foreign?null:d.iranIp,!foreign&&iranOK),
       make("div",{className:"enterprise-route-caption-item enterprise-route-transport"},make("i",{className:!foreign&&transportOK?"provided":"","aria-hidden":"true"}),
         make("strong",{"aria-label":t("transport")+" · "+t("wizardRouteDirection")+": "+(foreign?t("wizardPending"):t(d.direction))},!foreign&&transportOK?arrow("before"):null,t("transport"),!foreign&&transportOK?arrow("after"):null),
@@ -4154,13 +4203,34 @@ function renderCreation() {
   else body.append(...present([make("div",{id:"dynamic-settings",className:"wizard-stack"}),
     c.step === 3 ? make("div",{id:"create-summary"}) : null]));
   body.append(make("div",{id:"deployment-result",className:"deployment-result"}));
-  form.append(body,make("aside",{id:"enterprise-wizard-preview",className:"enterprise-wizard-preview", "aria-label":t("wizardPreview")}),make("footer",{className:"wizard-footer"}));
+  const preview=make("aside",{id:"enterprise-wizard-preview",className:"enterprise-wizard-preview","aria-label":t("wizardPreview")});
+  // On narrow screens the old preview was entirely hidden. Keep the approved
+  // desktop side panel, but expose a collapsible preview INSIDE the scrollable
+  // form. Header/stepper/footer remain fixed even with the mobile keyboard.
+  const mobilePreview=make("details",{id:"wizard-preview-mobile",className:"wizard-preview-mobile",hidden:"",open:c.previewOpen?"":null},
+    make("summary",{},glyph("topology"),make("span",{},t("wizardPreview")),glyph("down")));
+  mobilePreview.addEventListener("toggle",()=>{if(state.create===c)c.previewOpen=mobilePreview.open;});
+  body.prepend(mobilePreview);
+  form.append(body,preview,make("footer",{className:"wizard-footer"}));
   root.replaceChildren(make("div",{className:"enterprise-wizard-rail"},steps,wizardGuideRail()),form);
+  syncWizardPreviewPlacement();
   renderSettings();
   renderCreationSummary();
   renderDeployment();
 }
 
+function syncWizardPreviewPlacement(){
+  const form=$("wizard-form"),slot=$("wizard-preview-mobile"),preview=$("enterprise-wizard-preview");
+  if(!form||!slot||!preview)return;
+  const compact=typeof matchMedia==="function"&&matchMedia("(max-width:1079px)").matches;
+  if(compact){
+    slot.hidden=false;if(preview.parentNode!==slot)slot.append(preview);
+  }else{
+    if(preview.parentNode!==form)form.insertBefore(preview,form.querySelector(".wizard-footer"));
+    slot.hidden=true;
+  }
+}
+if(typeof matchMedia==="function")matchMedia("(max-width:1079px)").addEventListener?.("change",syncWizardPreviewPlacement);
 function advanceCreation(event) {
   event.preventDefault();
   const c = state.create;
@@ -5375,6 +5445,7 @@ const chartObserver = new ResizeObserver(() => {
   if (state.page === "statistics") renderStatistics();
 });
 for (const id of ["traffic-chart","stats-network"]) chartObserver.observe($(id));
+if(typeof matchMedia==="function")matchMedia("(prefers-reduced-motion: reduce)").addEventListener?.("change",syncRouteTimelines);
 document.addEventListener("visibilitychange",() => {
   syncLiveMotion();
   if (document.hidden || $("panel").hidden) return;
@@ -5477,30 +5548,125 @@ function renderDoctor(report) {
   const serviceTone=services.length?serviceFailures?"bad":serviceUnknown?"warning":"good":"";
   const coreTone=cores.length?absent(cores)?"bad":cores.some(x=>x.present!==true)?"warning":"good":"";
   const depsTone=dependencies.length?absent(dependencies)?"bad":dependencies.some(x=>x.present!==true)?"warning":"good":"";
-  const hostTone=typeof platform.supported==="boolean"?platform.supported?"good":"warning":"";
+  const hostTone=platform.supported===false||[[resources.cpu_percent,85],[resources.memory_percent,85],[resources.disk_percent,90]].some(([value,threshold])=>Number.isFinite(value)&&value>=threshold)?"warning":platform.supported===true&&[resources.cpu_percent,resources.memory_percent,resources.disk_percent].every(Number.isFinite)?"good":"";
+  // Every status has a reason based on the same bounded, read-only snapshot.
+  // Optional absence, unavailable readings, and confirmed failure are distinct.
+  const say=(en,fa)=>state.lang==="fa"?fa:en;
+  const noReport=subject=>say("No "+subject+" entries were returned; this check could not be assessed.","داده‌ای برای این بررسی گزارش نشده؛ وضعیت قابل ارزیابی نیست.");
+  const pct=n=>Number.isFinite(n)?num(n,1)+"%":"—";
+  const usageReason=(key,reading,limit,extra=[])=>{
+    if(!Number.isFinite(reading))return [say("The server did not return a usable "+t(key)+" reading. The cause cannot be established from this report.","سرور مقدار معتبر «"+t(key)+"» گزارش نکرده است. علت از این گزارش قابل تعیین نیست."),...extra];
+    return [reading>=limit?say(t(key)+" is "+pct(reading)+", at or above the warning threshold of "+pct(limit)+".",t(key)+" برابر "+pct(reading)+" و در حد یا بالاتر از آستانه هشدار "+pct(limit)+" است."):say(t(key)+" is "+pct(reading)+", below the warning threshold of "+pct(limit)+".",t(key)+" برابر "+pct(reading)+" و پایین‌تر از آستانه هشدار "+pct(limit)+" است."),...extra];
+  };
+  const componentReasons=(items,label)=>{
+    if(!items.length)return [noReport(t(label))];
+    const missingRequired=items.filter(x=>x.present===false&&x.optional!==true);
+    const missingOptional=items.filter(x=>x.present===false&&x.optional===true);
+    const unknown=items.filter(x=>x.present!==true&&x.present!==false);
+    const lines=[];
+    if(missingRequired.length)lines.push(say("Required components missing: ","اجزای ضروری موجود نیستند: ")+missingRequired.map(x=>x.name).join("، ")+say(". Features that depend on them may not work.",". قابلیت‌های وابسته ممکن است کار نکنند."));
+    if(missingOptional.length)lines.push(say("Optional components missing: ","اجزای اختیاری موجود نیستند: ")+missingOptional.map(x=>x.name).join("، ")+say(". This warning does not by itself mean that existing tunnels have failed.",". این هشدار به‌تنهایی به معنای خرابی تونل‌های فعال نیست."));
+    if(unknown.length)lines.push(say("Availability could not be verified for: ","دسترسی به این اجزا قابل تأیید نیست: ")+unknown.map(x=>x.name).join("، ")+".");
+    if(!lines.length)lines.push(say("All reported required and optional components are available.","همه اجزای ضروری و اختیاری گزارش‌شده موجود هستند."));
+    return lines;
+  };
+  const reasonFa={
+    "Configuration missing":"فایل پیکربندی موجود نیست","Configuration empty":"فایل پیکربندی خالی است","Configuration invalid":"پیکربندی نامعتبر است","Configuration unverified":"پیکربندی قابل تأیید نیست",
+    "Service unit not found":"فایل واحد سرویس پیدا نشد","Invalid service unit settings":"تنظیمات واحد سرویس نامعتبر است","Unable to load service unit":"بارگذاری واحد سرویس ممکن نشد","Service is masked":"سرویس غیرفعال (masked) شده است",
+    "Service ran out of resources":"منابع سرویس تمام شده است","Service startup protocol failed":"پروتکل راه‌اندازی سرویس ناموفق بود",
+    "Service timed out":"مهلت اجرای سرویس تمام شد","Process timed out":"مهلت اجرای فرایند تمام شد","Process exited unsuccessfully":"فرایند با خطا پایان یافت","Process terminated by signal":"فرایند با سیگنال خاتمه یافت","Process crashed":"فرایند دچار توقف غیرمنتظره شد",
+    "Service watchdog expired":"مهلت نگهبان سرویس تمام شد","Restart rate limit reached":"سقف دفعات راه‌اندازی مجدد پر شد","Process killed due to memory pressure":"فرایند به دلیل فشار حافظه متوقف شد",
+    "Start condition not met":"شرط شروع سرویس برقرار نیست","Start condition command failed":"دستور بررسی شرط شروع شکست خورد","Start assertion failed":"شرط الزامی شروع برقرار نیست","Required service or dependency failed":"سرویس یا وابستگی ضروری ناموفق بود","Service was skipped":"اجرای سرویس رد شد",
+    "Running or active":"سرویس فعال است","Stopped or not started":"سرویس متوقف است یا هنوز اجرا نشده","Failure reason unavailable":"علت دقیق شکست در گزارش موجود نیست","Service status unavailable":"وضعیت سرویس از systemd دریافت نشد","Starting":"در حال شروع","Stopping":"در حال توقف","Reloading":"در حال بارگذاری مجدد"
+  };
+  const serviceReason=row=>{
+    const reason=typeof row.reason==="string"&&row.reason.trim()?row.reason:say("No specific reason was reported.","علت مشخصی گزارش نشده است.");
+    if(state.lang!=="fa")return reason;
+    const match=reason.match(/^(.+?)( \(\d+\))?$/);
+    return match&&reasonFa[match[1]]?reasonFa[match[1]]+(match[2]||""):reason;
+  };
+  const configReason=config=>({
+    missing:say("Configuration file missing.","فایل پیکربندی پیدا نشده است."),
+    empty:say("Configuration file exists but is empty.","فایل پیکربندی وجود دارد اما خالی است."),
+    invalid:say("Recorded configuration is invalid.","پیکربندی ثبت‌شده نامعتبر است."),
+    unverified:say("The recorded configuration could not be verified safely.","پیکربندی ثبت‌شده به‌صورت ایمن قابل تأیید نبود."),
+    "not recorded":say("No configuration was recorded for this unit; some management services do not use a per-tunnel file.","پیکربندی برای این واحد ثبت نشده است؛ بعضی سرویس‌های مدیریتی فایل مخصوص تونل ندارند."),
+    present:say("Configuration file is present.","فایل پیکربندی موجود است.")
+  })[config]||say("Configuration status was not returned.","وضعیت پیکربندی گزارش نشده است.");
+  const serviceReasons=services.length?services.filter(row=>row.status==="failed"||!row.status||row.status==="unknown").map(row=>
+    (row.name||"—")+": "+serviceReason(row)+(row.result&&row.result!=="unknown"?" · "+say("systemd result: ","نتیجه systemd: ")+row.result:"")
+  ):[noReport(t("doctorServices"))];
+  if(services.length&&!serviceReasons.length)serviceReasons.push(say("No reported services are failed or of unknown status. Stopped services may be intentional.","سرویس ناموفق یا با وضعیت نامشخص گزارش نشده است. توقف بعضی سرویس‌ها ممکن است عمدی باشد."));
+  const configReasons=services.length?services.filter(row=>["missing","empty","invalid","unverified"].includes(row.config)).map(row=>(row.name||"—")+": "+configReason(row.config)):[noReport(t("doctorConfig"))];
+  if(services.length&&!configReasons.length)configReasons.push(say("No missing, empty, invalid or unverified configuration was reported.","پیکربندی مفقود، خالی، نامعتبر یا تأییدنشده گزارش نشده است."));
+  const configUnknown=services.filter(row=>!["present","not recorded","missing","empty","invalid","unverified"].includes(row.config));
+  if(configUnknown.length)configReasons.push(say("Configuration status unavailable for: ","وضعیت پیکربندی این واحدها در دسترس نیست: ")+configUnknown.map(row=>row.name||"—").join("، ")+".");
+  const notRecorded=services.filter(row=>row.config==="not recorded"||!row.config);
+  if(notRecorded.length)configReasons.push(say("No per-unit configuration recorded for: ","پیکربندی جداگانه برای این واحدها ثبت نشده: ")+notRecorded.map(row=>row.name||"—").join("، ")+say(". This is expected for some management units.",". در بعضی واحدهای مدیریتی طبیعی است."));
+  const backupReasons=!backupKnown?[say("The encrypted/legacy archive counts were not available, so backup presence cannot be verified.","تعداد آرشیوهای رمزگذاری‌شده یا قدیمی در دسترس نبود؛ وجود پشتیبان قابل تأیید نیست.")]:
+    backups.encrypted_count? [say("Encrypted archives found: ","آرشیوهای رمزگذاری‌شده موجود: ")+num(backups.encrypted_count)+say(". Legacy archives: ",". آرشیوهای قدیمی: ")+num(backups.legacy_count)+"."]:
+    [backups.legacy_count?say("No encrypted archive was found in the default local backup directories; legacy archives found: ","در مسیرهای پیش‌فرض پشتیبان محلی آرشیو رمزگذاری‌شده پیدا نشد؛ آرشیوهای قدیمی موجود: ")+num(backups.legacy_count)+".":say("No encrypted or legacy backup archive was found in the default local backup directories.","در مسیرهای پیش‌فرض پشتیبان محلی هیچ آرشیو رمزگذاری‌شده یا قدیمی پیدا نشد.")];
+  if(backupKnown)backupReasons.push(say("This checks local file presence only, not whether an archive can be restored or exists elsewhere.","این بررسی فقط وجود فایل محلی را می‌سنجد؛ امکان بازیابی یا وجود پشتیبان در مسیرهای دیگر را تأیید نمی‌کند."));
+  const platformText=[platform.os,platform.version,platform.architecture].filter(Boolean).join(" / ")||"—";
+  const hostReasons=[say("Reported platform: ","پلتفرم گزارش‌شده: ")+platformText+".",
+    platform.supported===false?say("Outside Kerov’s tested platform matrix: Ubuntu 22.04, 24.04 or 26.04 on AMD64/x86_64.","خارج از پلتفرم‌های آزمایش‌شده Kerov: اوبونتو ۲۲.۰۴، ۲۴.۰۴ یا ۲۶.۰۴ روی AMD64/x86_64."):
+    platform.supported===true?say("Platform is in the tested Ubuntu AMD64 matrix.","پلتفرم در فهرست اوبونتو AMD64 آزمایش‌شده است."):
+      say("The report did not determine whether this platform is supported.","گزارش مشخص نکرد که این پلتفرم پشتیبانی می‌شود یا خیر.")];
+  const memoryFacts=Number.isFinite(resources.memory_available_mib)?[say("Available memory: ","حافظه آزاد: ")+val(resources.memory_available_mib,"MiB")+(Number.isFinite(resources.memory_total_mib)?" / "+val(resources.memory_total_mib,"MiB"):"")]:[];
+  const diskFacts=Number.isFinite(resources.disk_free_gib)?[say("Free root filesystem space: ","فضای آزاد فایل‌سیستم ریشه: ")+val(resources.disk_free_gib,"GiB")+(Number.isFinite(resources.disk_total_gib)?" / "+val(resources.disk_total_gib,"GiB"):"")]:[];
+  const configTone=services.length?configBad?"warning":services.every(row=>["present","not recorded"].includes(row.config))?"good":"":"";
+  const rows=[
+    ["cpu",val(resources.cpu_percent,"%"),toneFor(resources.cpu_percent,85),usageReason("cpu",resources.cpu_percent,85)],
+    ["ram",val(resources.memory_percent,"%"),toneFor(resources.memory_percent,85),usageReason("ram",resources.memory_percent,85,memoryFacts)],
+    ["disk",val(resources.disk_percent,"%"),toneFor(resources.disk_percent,90),usageReason("disk",resources.disk_percent,90,diskFacts)],
+    ["doctorDeps",dependencies.length?num(absent(dependencies))+" / "+num(dependencies.filter(d=>!d.optional).length)+" "+t("doctorMissing"):"—",depsTone,componentReasons(dependencies,"doctorDeps")],
+    ["cores",cores.length?num(absent(cores))+" / "+num(cores.filter(d=>!d.optional).length)+" "+t("doctorMissing"):"—",coreTone,componentReasons(cores,"cores")],
+    ["doctorServices",services.length?num(serviceFailures)+" / "+num(services.length)+" "+t("failed"):"—",serviceTone,serviceReasons],
+    ["doctorConfig",services.length?num(configBad)+" / "+num(services.length)+" "+t("advNeedsReview"):"—",configTone,configReasons],
+    ["advBackups",backupKnown?num(backups.encrypted_count)+" "+t("advArchives"):"—",backupKnown?backups.encrypted_count?"good":"warning":"",backupReasons]
+  ];
+  hostReasons.push(...rows.slice(0,3).flatMap(row=>row[3]));
+  const detailsBody=reasons=>make("div",{className:"enterprise-doctor-reasons",dir:"auto"},make("strong",{},t("doctorReason")),make("ul",{},reasons.map(reason=>make("li",{dir:"auto"},reason))));
+  function expandReason(key){
+    const detail=root.querySelector('[data-doctor-reason="'+key+'"]');
+    if(!detail)return;
+    detail.open=true;detail.querySelector("summary")?.focus({preventScroll:true});detail.scrollIntoView({block:"nearest"});
+  }
+  const warningEntry=value=>{
+    const raw=String(value),lower=raw.toLowerCase();
+    let related=[],label=raw;
+    if(/cpu/.test(lower)&&/usage/.test(lower))related=rows.filter(r=>r[0]==="cpu");
+    else if(/(ram|memory)/.test(lower)&&/usage/.test(lower))related=rows.filter(r=>r[0]==="ram");
+    else if(/disk/.test(lower)&&/usage/.test(lower))related=rows.filter(r=>r[0]==="disk");
+    else if(/runtime component/.test(lower))related=rows.filter(r=>["doctorDeps","cores"].includes(r[0])&&r[2]!=="good");
+    else if(/service configurations?/.test(lower))related=rows.filter(r=>r[0]==="doctorConfig");
+    else if(/service(s)? (have )?failed|service status unavailable/.test(lower))related=rows.filter(r=>r[0]==="doctorServices");
+    else if(/backup archive/.test(lower))related=rows.filter(r=>r[0]==="advBackups");
+    const platformWarning=/platform is not in the tested/.test(lower);
+    if(state.lang==="fa"){
+      if(related.length)label=related.map(r=>t(r[0])+" · "+labelFor(r[2])).join(" / ");
+      else if(platformWarning)label=say(raw,"پلتفرم خارج از فهرست پشتیبانی آزمایش‌شده است.");
+      else if(raw==="Tunnel metadata scan reached its local safety limit.")label="بررسی فراداده تونل‌ها به سقف ایمنی محلی رسید.";
+      else if(raw==="Service directory scan reached its local safety limit.")label="بررسی فهرست سرویس‌ها به سقف ایمنی محلی رسید.";
+      else if(raw==="Service report limited to the first 256 discovered units.")label="گزارش سرویس به ۲۵۶ واحد نخست محدود شده است.";
+      else if(/^\d+ invalid or unrecognized tunnel metadata record/.test(raw))label=raw.match(/^\d+/)[0]+" رکورد فراداده تونل نامعتبر یا ناشناخته است.";
+    }
+    const reasons=platformWarning?hostReasons:related.flatMap(r=>r[3]);
+    return make("li",{},glyph("tools"),reasons.length?make("details",{className:"enterprise-doctor-warning-detail"},make("summary",{},label),detailsBody(reasons)):make("span",{dir:"auto"},label));
+  };
   const facts=(k,n)=>[k,n];
-  const module=(label,icon,tone,metrics)=>enterpriseLayer(make("div",{className:"adv-doctor-module "+(tone||"unknown")},
+  const module=(label,icon,tone,metrics,key=label)=>enterpriseLayer(make("div",{className:"adv-doctor-module "+(tone||"unknown"),role:"button",tabindex:"0","aria-label":t(label)+" "+labelFor(tone)+" · "+t("doctorReason"),"aria-controls":"doctor-reason-"+key,
+    onclick:()=>expandReason(key),onkeydown:event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();expandReason(key);}}},
     make("header",{className:"enterprise-module-heading"},glyph(icon),make("strong",{},t(label)),tag(labelFor(tone),tone)),
     make("div",{className:"enterprise-module-facts"},metrics.map(([key,value])=>make("div",{},make("small",{},t(key)),make("strong",{dir:"auto"},value)))),
     ),tone||"unknown","enterprise-doctor-layer","doctor");
   const list=(items,label)=>make("details",{className:"adv-diagnostic-detail"},make("summary",{},t(label)+" · "+num(items.length)),
     items.length?make("ul",{className:"diagnostic-list"},items.map(item=>
-      make("li",{},tag(t(item.present?"doctorPresent":"doctorMissing"),item.present?"good":item.optional?"warning":"bad"),
+      make("li",{},tag(t(item.present===true?"doctorPresent":item.present===false?"doctorMissing":"unknown"),item.present===true?"good":item.present===false?(item.optional?"warning":"bad"):""),
         ltr(item.name)," · ",t(item.optional?"doctorOptional":"doctorRequired")))):message("—"));
-  const rows=[
-    ["cpu",val(resources.cpu_percent,"%"),toneFor(resources.cpu_percent,85)],
-    ["ram",val(resources.memory_percent,"%"),toneFor(resources.memory_percent,85)],
-    ["disk",val(resources.disk_percent,"%"),toneFor(resources.disk_percent,90)],
-    ["doctorDeps",num(absent(dependencies))+" / "+num(dependencies.filter(d=>!d.optional).length)+" "+t("doctorMissing"),depsTone],
-    ["cores",num(absent(cores))+" / "+num(cores.filter(d=>!d.optional).length)+" "+t("doctorMissing"),coreTone],
-    ["doctorServices",num(serviceFailures)+" / "+num(services.length)+" "+t("failed"),serviceTone],
-    ["doctorConfig",num(configBad)+" / "+num(services.length)+" "+t("advNeedsReview"),services.length?configBad?"warning":"good":""],
-    ["advBackups",backupKnown?num(backups.encrypted_count)+" "+t("advArchives"):"—",backupKnown?backups.encrypted_count?"good":"warning":""]
-  ];
-  const checklist=([label,summary,tone])=>make("details",{className:"adv-diag-row "+(tone||"unknown")},
+  const checklist=([label,summary,tone,reasons])=>make("details",{className:"adv-diag-row "+(tone||"unknown"),"data-doctor-reason":label,id:"doctor-reason-"+label},
     make("summary",{},make("span",{className:"adv-diag-dot","aria-hidden":"true"},tone==="good"?"✓":tone==="warning"||tone==="bad"?"!":"?"),
-      make("strong",{},t(label)),make("span",{className:"enterprise-check-value",dir:"auto"},summary),tag(labelFor(tone),tone),glyph("down")),
-    make("small",{dir:"auto"},summary));
+      make("strong",{},t(label)),make("span",{className:"enterprise-check-value",dir:"auto"},summary),tag(labelFor(tone),tone),glyph("down")),detailsBody(reasons));
   const checkedAt=state.doctorCheckedAt;
   const last=$("enterprise-doctor-time");
   if(last){last.textContent=checkedAt?t("advLastRun")+": "+new Date(checkedAt).toLocaleTimeString(state.lang==="fa"?"fa-IR":"en-GB",{hour:"2-digit",minute:"2-digit"}):t("advRecordedCheck");}
@@ -5509,23 +5675,23 @@ function renderDoctor(report) {
       make("div",{className:"enterprise-layer-title"},make("h3",{},t("entStack")),make("p",{},t("entLayerSubtitle"))),
       make("div",{className:"enterprise-glass-stack adv-machine"},
         module("doctorServices","tools",serviceTone,[facts("entCheckedServices",services.length?num(services.length):"—"),facts("active",countIf(services,x=>x.status==="active")),facts("failed",services.length?num(serviceFailures):"—")]),
-        module("entEngineBinaries","cores",coreTone,[facts("entInstalled",countIf(cores,x=>x.present===true)),facts("entRequiredMissing",cores.length?num(absent(cores)):"—"),facts("entOptionalMissing",countIf(cores,x=>x.present===false&&x.optional))]),
+        module("entEngineBinaries","cores",coreTone,[facts("entInstalled",countIf(cores,x=>x.present===true)),facts("entRequiredMissing",cores.length?num(absent(cores)):"—"),facts("entOptionalMissing",countIf(cores,x=>x.present===false&&x.optional))],"cores"),
         module("doctorDeps","tunnels",depsTone,[facts("entInstalled",countIf(dependencies,x=>x.present===true)),facts("entRequiredMissing",dependencies.length?num(absent(dependencies)):"—"),facts("entOptionalMissing",countIf(dependencies,x=>x.present===false&&x.optional))]),
-        module("entHost","cpu",hostTone,[facts("advPlatform",[platform.os,platform.version].filter(Boolean).join(" ")||"—"),facts("cpu",val(resources.cpu_percent,"%")),facts("ram",val(resources.memory_percent,"%"))]),
+        module("entHost","cpu",hostTone,[facts("advPlatform",[platform.os,platform.version].filter(Boolean).join(" ")||"—"),facts("cpu",val(resources.cpu_percent,"%")),facts("ram",val(resources.memory_percent,"%"))],"host"),
         enterprisePlatform("doctor"))),
     make("section",{className:"adv-doctor-checks"},
       make("div",{className:"enterprise-doctor-checklist"},
         make("div",{className:"card-heading"},make("h3",{},t("advChecklist")),make("div",{className:"enterprise-check-totals"},make("small",{},t("total")+" "+num(rows.length)),make("small",{className:"healthy"},t("entHealthyCount")+" "+num(rows.filter(r=>r[2]==="good").length)),make("small",{className:"issues"},t("entIssuesCount")+" "+num(rows.filter(r=>["bad","warning"].includes(r[2])).length)))),
         rows.map(checklist)),
       make("section",{className:"enterprise-doctor-warnings"},make("div",{className:"card-heading"},make("h3",{},t("entDiagnosticWarnings")),make("small",{},num(warnings.length))),
-        warnings.length?make("ul",{},warnings.map(w=>make("li",{},glyph("tools"),String(w)))):message(t("doctorNoIssues"))))),
+        warnings.length?make("ul",{},warnings.map(w=>warningEntry(w))):rows.some(r=>r[2]==="bad"||r[2]==="warning")?make("ul",{},rows.filter(r=>r[2]==="bad"||r[2]==="warning").map(r=>make("li",{},glyph("tools"),make("button",{type:"button",className:"enterprise-doctor-warning-link",onclick:()=>expandReason(r[0])},t(r[0])+" · "+labelFor(r[2]))))):message(t("doctorNoIssues"))))),
     make("section",{className:"enterprise-diagnostic-snapshot"},make("div",{className:"card-heading"},make("h3",{},t("entReportSnapshot")),make("small",{},checkedAt?new Date(checkedAt).toLocaleString(state.lang==="fa"?"fa-IR":"en-GB"):"—")),
       make("div",{className:"enterprise-report-lines"},rows.map(([label,summary,tone])=>make("div",{},make("time",{},checkedAt?new Date(checkedAt).toLocaleTimeString(state.lang==="fa"?"fa-IR":"en-GB"):"—"),make("span",{className:"enterprise-report-level "+(tone||"unknown")},labelFor(tone)),make("strong",{},t(label)),make("span", {dir:"auto"},summary))))),
     make("section",{className:"adv-doctor-service-list"},make("h3",{},t("entReportDetail")),services.length?
       enterpriseResponsiveTable(["name","status","auditOutcome","doctorReason","ram","doctorCpuTime","doctorRestarts","doctorConfig"].map(t),
-        services.map(row=>[ltr(row.name),serviceStatus(row.status),ltr(row.result||"—"),ltr(row.reason||"—"),
+        services.map(row=>[ltr(row.name),serviceStatus(row.status),ltr(row.result||"—"),make("span",{dir:"auto"},serviceReason(row)),
           val(row.memory_mib,"MiB"),val(row.cpu_seconds,"s"),num(row.restarts),ltr(row.config||"—")])):message("—")),
-    make("div",{className:"adv-doctor-detail-grid"},list(dependencies,"doctorDeps"),list(cores,"cores"),
+    make("div",{className:"adv-doctor-detail-grid"},make("details",{className:"adv-diagnostic-detail","data-doctor-reason":"host",id:"doctor-reason-host"},make("summary",{},t("entHost")+" · "+labelFor(hostTone)),detailsBody(hostReasons)),list(dependencies,"doctorDeps"),list(cores,"cores"),
       make("details",{className:"adv-diagnostic-detail"},make("summary",{},t("advBackups")),make("div",{className:"pulse"},pulse([
         ["doctorEncBackups",num(backups.encrypted_count)],["doctorLegacyBackups",num(backups.legacy_count)]]))))
   );
