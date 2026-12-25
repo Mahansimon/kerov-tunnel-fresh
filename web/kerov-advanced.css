@@ -4442,3 +4442,13 @@ body #creation-dialog .wizard-stack.enterprise-basics .form-field :is(input:not(
 }
 #panel :is(#speed-start,#enterprise-bench-run) :is(.ent-solid-play,.ent-run-icon .k-icon){width:16px;height:16px;fill:currentColor;stroke:none;flex:none;vertical-align:middle}
 #panel #enterprise-bench-run .ent-run-icon{display:inline-flex;align-items:center}
+@media(min-width:851px){
+ #panel #overview .topology-headline.enterprise-overview-head{pointer-events:none}
+ #panel #overview .enterprise-kpis,#panel #overview .ent-overview-controls{pointer-events:auto}
+ #panel[data-page=overview] #overview:not(.custom-grid) .topo-inspector{position:relative;z-index:2}
+ #panel[data-page=overview] #overview:not(.custom-grid) .topo-inspector-card header button{scroll-margin-top:72px}
+}
+@media(min-width:851px) and (max-width:1199px){
+ #panel[data-page=overview] #overview:not(.custom-grid) .topo-inspector{margin-top:0}
+ #panel #overview .enterprise-fabric-title{padding-inline-end:0!important}
+}

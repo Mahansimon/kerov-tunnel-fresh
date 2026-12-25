@@ -148,6 +148,7 @@ async function serve(route){
           const r=e=>e.getBoundingClientRect(),s=r(stage),i=r(inspector),b=r($("tile-traffic")),k=r(document.querySelector(".enterprise-kpis")),f=r(document.querySelector("#traffic-flow .topo-layout"));
           return {stage:[s.left,s.top,s.right,s.bottom,s.width,s.height],inspector:[i.left,i.top,i.right,i.bottom,i.width,i.height],band:[b.top,b.bottom],kpis:[k.top,k.bottom],fabric:[f.left,f.top,f.right,f.bottom],height:innerHeight,
             columns:stage.querySelectorAll(".ent-fabric-column").length,
+            heading:[...document.querySelectorAll("#overview .enterprise-fabric-title>div:first-child,#overview .ent-overview-controls")].filter(e=>e.getClientRects().length).map(e=>{const b=r(e);return [b.left,b.top,b.right,b.bottom];}),
             assets:[...document.querySelectorAll("#traffic-flow img")].map(im=>[im.getAttribute("src"),im.naturalWidth])};
         });
         if(width>=1400){
@@ -160,7 +161,10 @@ async function serve(route){
         const {stage:st,inspector:ins,band,kpis,fabric,columns}=geometry;
         if(columns!==3||kpis[1]>st[1]+2||st[5]<(width>850?200:150)||ins[4]<100||ins[5]<40||st[0]<fabric[0]-2||st[2]>fabric[2]+2||ins[0]<fabric[0]-2||ins[2]>fabric[2]+2||band[0]<Math.max(st[3],ins[3])-2)findings.push([width,lang,theme,"enterprise-overview-order",geometry]);
         if(width>850){
-          if(!(ins[0]>=st[2]-2||ins[2]<=st[0]+2)||Math.abs(st[1]-ins[1])>35)findings.push([width,lang,theme,"desktop-fabric-inspector",geometry]);
+          const headingOverlap=geometry.heading.some(h=>ins[0]<h[2]-2&&h[0]<ins[2]-2&&ins[1]<h[3]-2&&h[1]<ins[3]-2);
+          // Wide approved layout aligns the inspector with the title. It may start
+          // above the fabric stage but must sit outside actual title/controls and KPIs.
+          if(!(ins[0]>=st[2]-2||ins[2]<=st[0]+2)||Math.abs(st[1]-ins[1])>(width>=1200?76:35)||ins[1]<kpis[1]-2||headingOverlap)findings.push([width,lang,theme,"desktop-fabric-inspector",geometry]);
         }else if(ins[1]<st[3]-2)findings.push([width,lang,theme,"mobile-fabric-inspector",geometry]);
         await p.locator("#traffic-flow .topo-inspector-card header button").click();
         if(await p.locator("#topology-query").isVisible()){await p.locator("#topology-query").fill("Iran");await p.locator("#topology-command button").click();}else{await p.locator("#desktop-utility-toggle").click();await p.locator(".shell-header [data-act=search]").click();}await p.waitForFunction(()=>$("jump-dialog").open);await scan("topology-search");await p.locator("#jump-dialog .close").click();await p.waitForFunction(()=>!$("jump-dialog").open);await p.evaluate(()=>window.scrollTo(0,0));

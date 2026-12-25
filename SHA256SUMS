@@ -77,7 +77,7 @@ b16ceedb09fb58ac39eed766d9482de66d19e8e07d5b9005f3ff72013b0978b8  ./make-release
 168cbc3c813362b31377056b4dce7ab1b11cb322aa61a08a4630f4533ad65bac  ./setup-kerov.sh
 153019ffb92493d5228b6901f1defa2807c99a4f35219d2f8277f085739631e4  ./tests/advanced-ui.cjs
 e26078401c9ced69135a7d50c6e4e66e7a20deae3cf00c0730b7aea9f74e3ecc  ./tests/check_rakhsh.py
-f0c18188f4351ca6fa2457db9b20e5030cbca350c080eaa51b719b03ee6cf7f1  ./tests/mobile-ui.cjs
+0e6ec88741955e6c7bb60e4056062182774da0c744a3273d310d44f7bd83c483  ./tests/mobile-ui.cjs
 84289a9fad71f73998029b26a8eb2021afa0d7872968e19457580a4b183b862d  ./tests/rakhsh_loopback.py
 be4fb8f53ab3bd4f2705bd192e1057dbdf5f6241adc7a40edd0bb4355a9e2486  ./tests/test_250.py
 d7cabc98dcc53ff9371ecb3a22d3f3d5d85505d514eb7b527304b917ae29ddba  ./tests/test_300.py
@@ -112,7 +112,7 @@ afec0152d58f45c064ebffaf0584bc33af60afda117f9f9d6e0864b658709598  ./web/app.js
 d80df8ff5aecd299a61549f9e29ab1ed0b9b05f4ea71d50fe978e07d5240b235  ./web/cormorant-garamond-latin-wght-normal.woff2
 4827b3f56ee2b263c223e943ebcf0fc397c7ad1acabd7fe1211cbc00a685d6be  ./web/index.html
 3100e775e8616cd2611beecfa23a4263d7037586789b43f035236a2e6fbd4c62  ./web/inter-latin-wght-normal.woff2
-889de43ac481836a8d86d4926c175053ca500cb63ecfec606f1b782122bef107  ./web/kerov-advanced.css
+c2b19cadb64aa8766019a5ca178382cd271b4496ffc7bf0c6ceabd24697bc76b  ./web/kerov-advanced.css
 df171c2c38ab1c94e1c9b79d6c209633d2b1b7b033e80ed00f6726fc3f48207a  ./web/kerov-backend-stack.webp
 6109d3fbfc7038425dc1055febc017e2765033a9a575968a610aa7a51c8da3cc  ./web/kerov-exploded.webp
 50e83d9c317532fe9cbf87e5285e8058de87932027938c27b935b6a84d9d3fc2  ./web/kerov-hero.webp
