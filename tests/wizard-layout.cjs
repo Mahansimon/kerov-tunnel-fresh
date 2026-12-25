@@ -61,7 +61,14 @@ const cases=(process.env.KEROV_WIZARD_CASES||"320x480:fa:dark,360x640:en:light,3
       else await p.locator('#panel-nav [data-page="create"]').click();
       await p.waitForFunction(()=>!!state.catalog);
       const shield=await p.evaluate(async()=>{const im=document.querySelector("#creation-dialog .wizard-shield");if(!im)return 0;await im.decode().catch(()=>{});return im.naturalWidth;});assert(shield>0,"bundled shield asset failed to load");
-      const route=await p.locator("#enterprise-wizard-preview .enterprise-route-scene svg").count();assert.equal(route,1,"approved live route preview must be generated from the draft");
+      const arrows=p.locator("#enterprise-wizard-preview .enterprise-route-direction-arrow path");
+      assert.equal(await arrows.count(),2,"approved draft route must show both direction indicators");
+      const reversePath=await arrows.first().getAttribute("d");
+      await p.locator('.enterprise-basics-direction [data-wizard-choice="direct"]').click();
+      assert.equal(await p.evaluate(()=>state.create.draft.direction),"direct");
+      assert.notEqual(await arrows.first().getAttribute("d"),reversePath,"route arrows must track actual draft direction");
+      await p.locator('.enterprise-basics-direction [data-wizard-choice="reverse"]').click();
+      assert.equal(await arrows.first().getAttribute("d"),reversePath);
       assert.equal(await p.locator(width<600?'.bottom-nav [data-page="create"]':'#panel-nav [data-page="create"]').getAttribute("aria-current"),"page");
       const issues=async(stage,scrollName)=>{
         const issues=await p.evaluate(({stage,scrollName})=>{

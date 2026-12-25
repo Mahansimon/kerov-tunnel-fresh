@@ -538,7 +538,9 @@ function setMobileMenu(open,mode="all") {
 
 function renderPageHeader() {
   const page = state.page === "create" ? state.createFrom : state.page === "tunnelDetail" ? "tunnels" : state.page;
-  setText("page-title",t(state.page==="tunnelDetail"?"tunnelDetailsTitle":page==="tunnels"?"rosterTitle":page));
+  const displayTitle=state.lang==="en"?({speed:"Speed Test",balance:"Load-Balancing",cores:"Core Status"})[page]:null;
+  setText("page-title",displayTitle||t(state.page==="tunnelDetail"?"tunnelDetailsTitle":page==="tunnels"?"rosterTitle":page));
+  if(page==="settings")$("page-title").replaceChildren(make("span",{className:"ent-title-parent"},t("settings")),make("span",{className:"ent-title-divider","aria-hidden":"true"}," / "),make("span",{},t("entSecurity")));
   const mobileToggle=$("mobile-nav-toggle");mobileToggle.dataset.act=state.page==="tunnelDetail"?"back-tunnels":"mobile-navigation";mobileToggle.setAttribute("aria-label",t(state.page==="tunnelDetail"?"wizardPrevious":"panelNav"));
   mobileToggle.querySelector("span:last-child")?.replaceChildren(glyph(state.page==="tunnelDetail"?"back":"menu"));
   setText("mobile-nav-label",t(page));
@@ -593,7 +595,7 @@ function showLogin() {
   state.authRevision++;
   state.auditData=state.doctorData=state.otpData=null;state.doctorCheckedAt=null;
   for(const id of ["doctor-result","audit-result","otp-account-status"])$(id).replaceChildren();
-  for(const id of ["enterprise-settings-accounts","enterprise-settings-roles","enterprise-settings-otp","enterprise-settings-audit","enterprise-settings-version","enterprise-users-summary","enterprise-audit-summary","enterprise-totp-summary","enterprise-doctor-time"]){const n=$(id);if(n)n.textContent="—";}
+  for(const id of ["enterprise-settings-accounts","enterprise-settings-roles","enterprise-settings-otp","enterprise-settings-audit","enterprise-users-count","enterprise-roles-count","enterprise-protected-count","enterprise-audit-count","enterprise-audit-last","enterprise-settings-version","enterprise-users-summary","enterprise-audit-summary","enterprise-totp-summary","enterprise-doctor-time"]){const n=$(id);if(n)n.textContent="—";}
 
   $("scope-body").replaceChildren();state.inventory={};groupLog.raw="";groupLog.filter="";groupLog.level="any";
   for(const id of ["notice-count","ent-mobile-notice-count","core-grid","core-info","balance-logs","group-filters","watch-report","route-counts","last-bench","print-sheet","modal-body"])$(id).replaceChildren();
@@ -645,6 +647,7 @@ function showLogin() {
   state.samples = [];
   state.tunnelSeries.clear();
   state.tunnelPings = new Map();
+  enterpriseProbeHistory.clear();
   state.snapshot = {metrics:{},tunnels:[]};
   $("panel").hidden = true;
   syncLiveMotion();
@@ -837,12 +840,13 @@ function drawChart(canvas = $("traffic-chart"), samples = overviewSamples(), spa
   const interval = 10 ** Math.floor(Math.log10(maxSeen)) / 2;
   const max = ceiling ?? Math.ceil(maxSeen / interval) * interval;
   ctx.lineWidth = 1;
-  ctx.font = "12px Vazirmatn, sans-serif";
+  ctx.font = (canvas.id==="traffic-chart"?"11px ":"12px ")+getComputedStyle(document.documentElement).fontFamily;
   ctx.fillStyle = shade("--muted");
   ctx.strokeStyle = shade("--chart-grid");
   const precision=max>=10?0:max>=1?1:3;
   const ticks=Math.min(5,Math.max(2,Math.floor((bottom-top)/14)));
-  const tickLabels=Array.from({length:ticks+1},(_,i)=>num(max*(1-i/ticks),precision)+(canvas.id==="traffic-chart"?" Mbps":""));
+  const statsChart=canvas.id==="stats-network",chartGb=(canvas.id==="traffic-chart"||statsChart)&&max>=1000;
+  const tickLabels=Array.from({length:ticks+1},(_,i)=>num(max*(1-i/ticks)/(chartGb?1000:1),chartGb?1:precision)+((canvas.id==="traffic-chart"||statsChart)?(chartGb?" Gb/s":" Mb/s"):""));
   const widest=Math.max(...tickLabels.map(label=>ctx.measureText(label).width));
   const left=Math.max(38,Math.min(widest+13,Math.max(38,rect.width*.3)));
   if(plot)Object.assign(plot,{left,right});
@@ -859,7 +863,7 @@ function drawChart(canvas = $("traffic-chart"), samples = overviewSamples(), spa
     const seconds = Math.round(span * (4 - index) / 4);
     ctx.textAlign = index === 0 ? "left" : index === 4 ? "right" : "center";
     const x = left + (right - left) * index / 4;
-    const tick=span>86400 && Number.isFinite(last)?new Date((last-seconds)*1000).toLocaleDateString(state.lang,{timeZone:"UTC",month:"short",day:"numeric"}):(canvas.id==="traffic-chart"||span>=3600) && Number.isFinite(last) ? new Date((last-seconds)*1000).toLocaleTimeString(state.lang,{hour:"2-digit",minute:"2-digit"}) : "−"+num(seconds)+t("secondsUnit");
+    const tick=span>86400 && Number.isFinite(last)?new Date((last-seconds)*1000).toLocaleDateString(state.lang,{timeZone:"UTC",month:"short",day:"numeric"}):(canvas.id==="traffic-chart"||statsChart||span>=3600) && Number.isFinite(last) ? new Date((last-seconds)*1000).toLocaleTimeString(state.lang,{hour:"2-digit",minute:"2-digit"}) : "−"+num(seconds)+t("secondsUnit");
     if(rect.width>360 || index%2===0)ctx.fillText(index===4 && span<=120 && last===base?t("now"):tick,x,rect.height-5);
     ctx.beginPath();
     ctx.moveTo(x,top);
@@ -870,7 +874,7 @@ function drawChart(canvas = $("traffic-chart"), samples = overviewSamples(), spa
   for (const key of keys) {
     const color = shade(key === "tx" ? "--chart-tx" : "--chart-rx");
     const detailChart=canvas.id==="tunnel-chart"||canvas.id==="tunnel-upload-chart";
-    const fill = color + (canvas.id==="traffic-chart"?"5e":detailChart?"90":"28");
+    const fill = color + (canvas.id==="traffic-chart"?"5e":statsChart?"9c":detailChart?"90":"28");
     const points = visible.filter(sample => Number.isFinite(sample[key])).map(sample => [
       right - (right - left) * (last - sample.sample) / span,
       bottom - (bottom - top) * sample[key] / max
@@ -878,11 +882,11 @@ function drawChart(canvas = $("traffic-chart"), samples = overviewSamples(), spa
     if (!points.length) continue;
     ctx.beginPath();
     const gap=(right-left)*(full>86400?125000:full>120?95:15)/span;
-    points.forEach(([x,y],i)=>{if(!i||x-points[i-1][0]>gap){ctx.moveTo(x,y);return;}const [px,py]=points[i-1],mid=(x-px)*.44;if(canvas.id==="traffic-chart"||detailChart)ctx.bezierCurveTo(px+mid,py,x-mid,y,x,y);else ctx.lineTo(x,y);});
+    points.forEach(([x,y],i)=>{if(!i||x-points[i-1][0]>gap){ctx.moveTo(x,y);return;}const [px,py]=points[i-1],mid=(x-px)*.44;if(detailChart||statsChart)ctx.bezierCurveTo(px+mid,py,x-mid,y,x,y);else ctx.lineTo(x,y);});
     ctx.strokeStyle = color;
-    ctx.lineWidth = 2;
+    ctx.lineWidth = statsChart?2.45:2;
     ctx.shadowColor = color;
-    ctx.shadowBlur = canvas.id==="traffic-chart" ? 4 : detailChart ? 8 : 0;
+    ctx.shadowBlur = statsChart?5:canvas.id==="traffic-chart" ? 1.8 : detailChart ? 8 : 0;
     ctx.stroke();
     ctx.shadowBlur = 0;
     if((full>120&&canvas.id!=="traffic-chart")||points.some(([x],i)=>i&&x-points[i-1][0]>gap)){
@@ -1147,6 +1151,13 @@ function entLastChange(name){
   const event=(timeline.events||[]).filter(e=>e.name===name&&Number.isFinite(e.at)).sort((a,b)=>b.at-a.at)[0];
   return event?eventClock(event.at):"—";
 }
+function entLastChangeAgo(name){
+ const event=(timeline.events||[]).filter(e=>e.name===name&&Number.isFinite(e.at)).sort((a,b)=>b.at-a.at)[0];
+ if(!event)return "—";
+ const elapsed=Math.max(0,Math.floor(Date.now()/1000-event.at));
+ const [value,unit]=elapsed>=86400?[Math.floor(elapsed/86400),"day"]:elapsed>=3600?[Math.floor(elapsed/3600),"hour"]:elapsed>=60?[Math.floor(elapsed/60),"minute"]:[elapsed,"second"];
+ return new Intl.RelativeTimeFormat(state.lang,{style:"short",numeric:"auto"}).format(-value,unit);
+}
 function rosterTable(rows){
   const headers=["",t("name"),t("engine"),t("status"),t("endpoint"),t("entLiveBandwidth"),t("entLastChange"),""];
   return make("div",{className:"table-scroll v7-roster-wrap"},make("table",{className:"v7-roster"},
@@ -1154,9 +1165,9 @@ function rosterTable(rows){
     make("tbody",{},rows.map(row=>make("tr",{"data-roster-row":row.name},
       make("td",{},row.engine==="manual-ip"?null:make("input",{type:"checkbox","data-pick":row.name,"aria-label":row.name,onchange:event=>{if(event.target.checked)chosen.add(row.name);else chosen.delete(row.name);updateBatch();}})),
       make("td",{},button([glyph(engineIcon(row.engine)),ltr(row.name)],{className:"button roster-name","aria-label":t("inspect")+" "+row.name,onclick:()=>selectTopology(row.name,"roster")})),
-      make("td",{},ltr(enterpriseEngineName(row.engine))),make("td",{},serviceStatus(row.status)),make("td",{className:"ent-roster-endpoint"},ltr(row.endpoint)),
+      make("td",{},ltr(enterpriseEngineName(row.engine))),make("td",{},serviceStatus(row.status)),make("td",{className:"ent-roster-endpoint",title:shown(row.endpoint)},ltr(row.endpoint)),
       make("td",{className:"ent-roster-bandwidth"},make("div",{},glyph("download"),make("span",{"data-roster-rx":""},headlineRate(row.throughput?.[0]))),make("div",{},glyph("upload"),make("span",{"data-roster-tx":""},headlineRate(row.throughput?.[1])))),
-      make("td",{"data-roster-change":""},entLastChange(row.name)),
+      make("td",{"data-roster-change":"",title:entLastChange(row.name)},entLastChangeAgo(row.name)),
       make("td",{},button("⋯",{className:"button roster-ellipsis","aria-label":t("inspect")+" "+row.name,onclick:()=>openTunnel(row.name)}))
     )))));
 }
@@ -1229,23 +1240,33 @@ function renderTunnels(always = false) {
     card.querySelector('[data-live="today"]').textContent = volume(sumTraffic(row.traffic?.today));
     card.querySelector('[data-live="ping"]').textContent = pingLabel(row);
   });
-  for(const tr of $("tunnels-table").querySelectorAll("[data-roster-row]")){const row=rows.find(r=>r.name===tr.dataset.rosterRow);if(!row)continue;tr.querySelector("[data-roster-rx]").textContent=headlineRate(row.throughput?.[0]);tr.querySelector("[data-roster-tx]").textContent=headlineRate(row.throughput?.[1]);tr.querySelector("[data-roster-change]").textContent=entLastChange(row.name);}
+  for(const tr of $("tunnels-table").querySelectorAll("[data-roster-row]")){const row=rows.find(r=>r.name===tr.dataset.rosterRow);if(!row)continue;tr.querySelector("[data-roster-rx]").textContent=headlineRate(row.throughput?.[0]);tr.querySelector("[data-roster-tx]").textContent=headlineRate(row.throughput?.[1]);const eventCell=tr.querySelector("[data-roster-change]");eventCell.textContent=entLastChangeAgo(row.name);eventCell.title=entLastChange(row.name);}
   renderRosterTopology();
 }
 
+function renderEnterpriseBenchActions(){
+  const modes=["coordinator","peer","overal-smart","speed"];
+  const mode=make("select",{id:"enterprise-bench-mode","aria-label":t("enterpriseTestType")},modes.map(key=>make("option",{value:key},t(key))));
+  mode.value=modes.includes(state.enterpriseBenchMode)?state.enterpriseBenchMode:"coordinator";
+  const runText=make("span",{},mode.value==="coordinator"?t("enterpriseRunBenchmark"):t("toolOpen"));
+  const summaryText=make("small",{id:"enterprise-bench-mode-summary"},t(mode.value)+" · "+t(enterpriseBenchMetric));
+  const run=button([make("span",{className:"ent-run-icon","aria-hidden":"true"},glyph("runningTunnel")),runText],{id:"enterprise-bench-run",onclick:()=>{const key=mode.value;if(!modes.includes(key))return;if(key==="speed")navigate("speed");else openFlow(key);}},"primary");
+  mode.addEventListener("change",()=>{state.enterpriseBenchMode=mode.value;runText.textContent=mode.value==="coordinator"?t("enterpriseRunBenchmark"):t("toolOpen");summaryText.textContent=t(mode.value)+" · "+t(enterpriseBenchMetric);});
+  const direction=make("div",{className:"enterprise-config-direction",role:"group","aria-label":t("enterprisePlotMetric")},["rx","tx"].map(key=>button((key==="rx"?"↓ ":"↑ ")+t(key),{"data-plot-direction":key,"aria-pressed":String(enterpriseBenchMetric===key),onclick:()=>{enterpriseBenchMetric=key;recentBench();}})));
+  const fields=make("div",{className:"enterprise-bench-mode-fields"},
+    make("label",{className:"form-field"},make("span",{},t("enterpriseTestType")),mode),
+    make("div",{className:"form-field"},make("span",{},t("engine")),make("output",{id:"enterprise-bench-active-engine",className:"enterprise-bench-readonly"},"—")),
+    make("div",{className:"form-field"},make("span",{},t("enterprisePlotMetric")),direction),
+    make("div",{className:"form-field"},make("span",{},t("advTransport")),make("output",{id:"enterprise-bench-active-transport",className:"enterprise-bench-readonly"},"—")));
+  $("benchmark-actions").replaceChildren(make("details",{className:"enterprise-bench-config-details",open:mobileTopology()?null:""},
+    make("summary",{},glyph("layers"),make("span",{},make("strong",{},t("enterpriseRunConfig")),summaryText),glyph("down")),fields,run));
+}
 function renderActions() {
-  const specs = [
-    ["benchmark-actions",[["coordinator","◴"],["peer","⇥"],["overal-smart","✓"],["speed","◉"]]],
-    ["tool-actions",[["direct-multi","⇄"],["tailscale","⇄"],["watchdog","⌁"],["mtu","↔"],["tune","⌘"],["backup","↓"],["restore","↑"]]]
-  ];
-  for (const [target, cards] of specs) {
-    $(target).replaceChildren(...cards.map(([key,icon]) => make("article",{className:"card tool-card"},
-      make("span",{className:"node-icon","aria-hidden":"true"},glyph(key)), make("h2",{},t(key)),make("p",{},t(key + "Desc")),
-      button(t(key==="coordinator"?"enterpriseRunBenchmark":"toolOpen"),{onclick:() => key === "speed" ? navigate("speed") : key === "tailscale" ? openTailscale() : key === "direct-multi" ? openDirect() : openFlow(key)},key==="coordinator"?"primary":"ghost"))));
-  }
-  const actionRoot=$("benchmark-actions"),secondary=[...actionRoot.querySelectorAll(".tool-card")].slice(1);
-  if(secondary.length)actionRoot.append(make("details",{className:"enterprise-bench-extra"},
-    make("summary",{},t("enterpriseExtraBenchModes")),make("div",{},secondary)));
+  renderEnterpriseBenchActions();
+  const cards=[["direct-multi","⇄"],["tailscale","⇄"],["watchdog","⌁"],["mtu","↔"],["tune","⌘"],["backup","↓"],["restore","↑"]];
+  $("tool-actions").replaceChildren(...cards.map(([key,icon])=>make("article",{className:"card tool-card"},
+    make("span",{className:"node-icon","aria-hidden":"true"},glyph(key)),make("h2",{},t(key)),make("p",{},t(key+"Desc")),
+    button(t("toolOpen"),{onclick:()=>key==="tailscale"?openTailscale():key==="direct-multi"?openDirect():openFlow(key)}))));
 }
 
 async function openDirect() {
@@ -1422,7 +1443,7 @@ $("ts-form").addEventListener("submit",event => {
 addTailscaleForward();
 
 Object.assign(translations,{
-  entStack:["Software layers","لایه‌های نرم‌افزاری"],
+  entStack:["Software layers (exploded view)","نمای انفجاری لایه‌های نرم‌افزاری"],
   entStackHint:["Application stack & reported health","لایه‌های نرم‌افزار و سلامت گزارش‌شده"],
   entCoreInventory:["Installed engines","موتورهای نصب‌شده"],
   entCoreDetails:["Engine details","جزئیات موتور"],
@@ -1430,7 +1451,7 @@ Object.assign(translations,{
   entVerified:["Verified builds","نسخه‌های تأییدشده"],
   entIdentity:["Identity","هویت"],entPermissions:["Permissions","مجوزها"],
   entSecurity:["Security","امنیت"],entSecuritySubtitle:["TOTP · audit · backup","ورود دومرحله‌ای، گزارش و پشتیبان"],
-  entSecurityPosture:["Security & access","امنیت و دسترسی"],
+  entSecurityPosture:["Security posture","وضعیت امنیت"],
   entSecurityHint:["Review account permissions and sign-in protection without changing server privileges.","مجوز حساب‌ها و امنیت ورود را بدون تغییر سطح دسترسی سرور بررسی کنید."],
   entRoot:["Root access","دسترسی روت"],entRootPreserved:["Unchanged","بدون تغییر"],
   entPerAccount:["Per-account TOTP","ورود دومرحله‌ای هر حساب"],entLocal:["Local","محلی"],
@@ -1438,7 +1459,7 @@ Object.assign(translations,{
   entUpdates:["Updates","به‌روزرسانی"],entUpdateHint:["Use Update Kerov in the CLI for release updates. Existing access and tunnel configuration are preserved by the installer.","برای دریافت نسخهٔ جدید از Update Kerov در CLI استفاده کنید. نصب‌کننده سطح دسترسی و پیکربندی تونل‌ها را حفظ می‌کند."],
   entRouteEditor:["Route editor","ویرایشگر مسیر"],
   entBackends:["Backends","مسیرهای خروجی"],
-  entDiagnosticWarnings:["Reported warnings","هشدارهای گزارش‌شده"],
+  entDiagnosticWarnings:["Reported remediation issues","موارد گزارش‌شده برای رفع مشکل"],
   entFilePath:["Binary path","مسیر فایل اجرایی"],
   entVersion:["Version","نسخه"],
   entEngineBinaries:["Engine binaries","فایل‌های اجرایی موتورها"],entHost:["Host","میزبان"],entRequiredMissing:["Required missing","ضروریِ مفقود"],entOptionalMissing:["Optional missing","اختیاریِ مفقود"],
@@ -1448,9 +1469,9 @@ Object.assign(translations,{
   entGeneral:["Account security","امنیت حساب"],entUsers:["Users & permissions","کاربران و مجوزها"],entTOTP:["Two-factor authentication (2FA)","احراز هویت دومرحله‌ای (۲FA)"],
   entGeneralHint:["Root access preserved · change password","دسترسی روت محفوظ · تغییر رمز"],entUsersHint:["Review scoped panel accounts","بررسی حساب‌های پنل و سطح دسترسی"],entTOTPDesc:["Per-account TOTP","رمز یکبارمصرف هر حساب"],entAuditDesc:["Review administrative activity","بررسی فعالیت مدیریتی"],entBackupHint:["Signed backups & recovery","پشتیبان امضاشده و بازیابی"],entUpdateShort:["Installed version & CLI updates","نسخهٔ نصب‌شده و به‌روزرسانی CLI"],
   entDoctorSubtitle:["Deep diagnostic for system health, software layers and services.","بررسی جامع سلامت سیستم، لایه‌های نرم‌افزار و سرویس‌ها."],
-  entLayerSubtitle:["Application stack and runtime health","لایه‌های برنامه و سلامت اجرایی"],
+  entLayerSubtitle:["Application stack and runtime relationship","لایه‌های برنامه و ارتباط اجرایی"],
   entDistribution:["Current distribution","توزیع کنونی"],entCurrentVersion:["Current version","نسخهٔ فعلی"],entNotAvailable:["Not available","دردسترس نیست"],entBalanceLabel:["Load Balancer","توزیع‌کنندهٔ بار"],
-  entCheckCount:["Checks","بررسی"],entHealthyCount:["Healthy","سالم"],entIssuesCount:["Issues","ایرادات"]
+  entReportSnapshot:["Latest diagnostic results","نتایج آخرین بررسی"],entReportCheck:["Check","بررسی"],entReportResult:["Result","نتیجه"],entReportTime:["Checked at","زمان بررسی"],entReportDetail:["Service details","جزئیات سرویس‌ها"],entAccountsProtected:["TOTP-enabled accounts","حساب‌های دارای رمز یکبارمصرف"],entLastAudit:["Latest event","آخرین رویداد"],entAuditRecorded:["Recent recorded events","رویدادهای ثبت‌شده اخیر"],entRootStatus:["Root access","دسترسی روت"],entAccountPassword:["Administrator password","رمز عبور مدیر"],entPasswordChange:["Change password","تغییر رمز"],entAllAccounts:["Total accounts","کل حساب‌ها"],entServerRole:["Account roles","نقش‌های حساب"],entAuditCurrent:["Audit events","رویدادهای گزارش"],entScopeReview:["Manage users","مدیریت کاربران"],entAuthMethod:["Authentication method","روش احراز هویت"],entCheckCount:["Checks","بررسی"],entHealthyCount:["Healthy","سالم"],entIssuesCount:["Issues","ایرادات"]
 });
 let enterpriseGlassSerial=0,enterpriseCoreSelection=null;
 if(typeof matchMedia==="function"){
@@ -1475,23 +1496,24 @@ function enterpriseGlassArt(tone="unknown",variant="stack") {
   linear("-side","0%","0%","100%","100%",[["0%","ent-crystal-dark"],["42%","ent-crystal-mid"],["87%","ent-crystal-clear"],["100%","ent-crystal-bright"]]);
   linear("-edge","0%","0%","100%","0%",[["0%","ent-crystal-white"],["26%","ent-crystal-bright"],["48%","ent-crystal-white"],["72%","ent-crystal-mid"],["100%","ent-crystal-white"]]);
   const top=wide
-    ?"M 23 51 Q 8 54 16 62 L 195 104 Q 213 108 243 106 L 613 77 Q 629 75 625 68 L 458 12 Q 447 8 429 10 Z"
-    :"M 24 48 Q 9 51 18 59 L 296 111 Q 320 115 344 111 L 616 62 Q 632 58 620 49 L 345 8 Q 320 4 296 8 Z";
+    ?"M 21 43 Q 10 46 12 53 Q 13 59 23 62 L 172 92 Q 194 97 218 96 L 611 74 Q 631 73 628 64 Q 627 59 612 55 L 476 8 Q 462 3 445 5 Z"
+    :"M 24 40 Q 9 44 14 53 Q 17 58 31 62 L 282 106 Q 320 115 358 106 L 609 62 Q 625 59 627 51 Q 629 44 615 40 L 351 6 Q 320 1 289 6 Z";
   const front=wide
-    ?"M 16 61 L 195 103 Q 213 108 243 106 L 616 77 Q 627 75 627 70 L 627 110 Q 627 117 615 119 L 243 139 Q 212 142 193 137 L 18 101 Q 10 99 10 93 L 10 59 Z"
-    :"M 17 58 L 296 111 Q 320 116 344 111 L 620 60 L 622 93 Q 622 102 611 105 L 347 136 Q 320 142 293 136 L 26 104 Q 13 102 13 95 L 13 55 Z";
+    ?"M 12 52 Q 12 58 23 62 L 172 92 Q 194 97 218 96 L 611 74 Q 627 73 628 64 L 628 110 Q 628 119 610 121 L 220 141 Q 195 144 172 139 L 25 110 Q 12 108 12 100 Z"
+    :"M 14 52 Q 17 58 31 62 L 282 106 Q 320 115 358 106 L 609 62 Q 624 59 627 51 L 627 96 Q 627 106 614 110 L 359 139 Q 320 145 281 139 L 28 111 Q 14 108 14 98 Z";
   const side=wide
-    ?"M 16 61 L 195 103 Q 213 108 243 106 L 243 139 Q 212 142 193 137 L 18 101 Q 10 99 10 93 L 10 59 Z"
-    :"M 17 58 L 296 111 Q 320 116 321 114 L 321 140 Q 305 140 293 136 L 26 104 Q 13 102 13 95 L 13 55 Z";
+    ?"M 12 52 Q 12 58 23 62 L 172 92 Q 194 97 218 96 L 220 141 Q 195 144 172 139 L 25 110 Q 12 108 12 100 Z"
+    :"M 14 52 Q 17 58 31 62 L 282 106 Q 320 115 321 111 L 321 143 Q 303 143 281 139 L 28 111 Q 14 108 14 98 Z";
   const edge=wide
-    ?"M 16 61 L 195 103 Q 213 108 243 106 L 616 77"
-    :"M 17 58 L 296 111 Q 320 116 344 111 L 620 60";
+    ?"M 12 52 Q 12 58 23 62 L 172 92 Q 194 97 218 96 L 611 74 Q 627 73 628 64"
+    :"M 14 52 Q 17 58 31 62 L 282 106 Q 320 115 358 106 L 609 62 Q 624 59 627 51";
   const bottom=wide
-    ?"M 18 101 L 193 137 Q 212 142 243 139 L 615 119"
-    :"M 26 104 L 293 136 Q 320 142 347 136 L 611 105";
+    ?"M 25 110 L 172 139 Q 195 144 220 141 L 610 121 Q 628 119 628 110"
+    :"M 28 111 L 281 139 Q 320 145 359 139 L 614 110 Q 627 106 627 96";
   const clip=advancedSVG("clipPath",{id:id+"-clip"},[advancedSVG("path",{d:top})]);defs.append(clip);
   const streaks=advancedSVG("g",{class:"ent-crystal-reflection","clip-path":"url(#"+id+"-clip)"});
-  for(let i=0;i<8;i++)streaks.append(advancedSVG("path",{d:`M ${12+i*48} 5 L ${125+i*52} 145`}));
+  for(let i=0;i<(base?18:4);i++)streaks.append(advancedSVG("path",{d:`M ${-160+i*(base?42:145)} 0 L ${180+i*(base?42:145)} 144`}));
+  if(base)for(let i=0;i<30;i++)streaks.append(advancedSVG("path",{d:`M ${-190+i*41} 140 L ${130+i*41} 0`}));
   svg.append(defs,
     advancedSVG("path",{class:"ent-crystal-halo",d:front}),
     advancedSVG("path",{class:"ent-crystal-body",d:front,fill:"url(#"+id+"-front)"}),
@@ -1499,7 +1521,7 @@ function enterpriseGlassArt(tone="unknown",variant="stack") {
     advancedSVG("path",{class:"ent-crystal-face",d:top,fill:"url(#"+id+"-top)"}),streaks,
     advancedSVG("path",{class:"ent-crystal-edge",d:edge,stroke:"url(#"+id+"-edge)"}),
     advancedSVG("path",{class:"ent-crystal-bottom",d:bottom}),
-    advancedSVG("path",{class:"ent-crystal-spec",d:wide?"M 22 51 L 429 10 Q 447 8 458 12 L 613 68":"M 24 48 L 296 8 Q 320 4 345 8 L 620 49"}));
+    advancedSVG("path",{class:"ent-crystal-spec",d:wide?"M 21 43 L 445 5 Q 462 3 476 8 L 612 55":"M 24 40 L 289 6 Q 320 1 351 6 L 615 40"}));
   if(base)svg.classList.add("ent-crystal-base");
   return svg;
 }
@@ -1544,6 +1566,7 @@ function renderCores() {
   const verified=entries.filter(([core])=>inventory[core]?.match===true).length;
   if(!entries.length){summary.replaceChildren();root.replaceChildren(message(t("loading")));enterpriseCoreSelection=null;return;}
   const titleFor=name=>({backhaul:"Backhaul",rakhsh:"Rakhsh",overal:"Overal",ctunnel:"C-Tunnel",dagger:"DaggerConnect",brokennode:"BrokenNode",paqet:"paqet-plus",tailscale:"Tailscale"})[name]||name;
+  const coreGlyph=name=>({backhaul:"tunnels",rakhsh:"horse",overal:"layers",ctunnel:"topology",tailscale:"balance"})[name]||"cores";
   summary.replaceChildren(make("div",{className:"enterprise-core-kpis"},
     [["cores",num(entries.length),"cores"],["installed",num(readyCount),"runningTunnel"],["missing",num(absentCount),"failedTunnel"],["entVerified",num(verified),"watchdog"],["entPanelVersion",document.querySelector(".brand small")?.textContent||"—","layers"],["uptime",uptime(state.snapshot?.metrics?.uptime),"uptime"]].map(([label,n,icon])=>make("div",{},glyph(icon),make("div",{},make("small",{},t(label)),make("strong",{dir:"auto"},n))))));
   const select=make("select",{"aria-label":t("entSelectCore")},entries.map(([key])=>make("option",{value:key},titleFor(key))));
@@ -1558,14 +1581,14 @@ function renderCores() {
     stack.replaceChildren(...entries.slice(start,start+5).map(([name,value])=>{
       const selected=name===core,tone=isReady(value),entry=inventory[name]||{};
       return enterpriseLayer(make("button",{type:"button",className:"enterprise-core-select","data-enterprise-core":name,"aria-pressed":String(selected),onclick:()=>inspect(name,true)},
-        glyph("cores"),make("div",{},make("strong",{dir:"auto"},titleFor(name)),make("span",{className:"enterprise-core-meta"},make("small",{},version(entry)),tag(label(value),tone)))),
+        glyph(coreGlyph(name)),make("div",{},make("strong",{dir:"auto"},titleFor(name)),make("span",{className:"enterprise-core-meta"},make("small",{},version(entry)),tag(label(value),tone)))),
         selected?"selected":tone);
     }),enterprisePlatform("core"));
     const readoutOpen=inspector.querySelector(".enterprise-core-readout")?.open??!mobileTopology();
     replace(inspector,
       make("h2",{},glyph("cores"),t("entCoreDetails")),
       make("details",{className:"enterprise-core-readout",open:readoutOpen?"":null},
-        make("summary",{className:"enterprise-core-title"},glyph("cores"),make("div",{},make("strong",{dir:"auto"},titleFor(core)),make("small",{},t("entEngineBinaries"))),tag(label(ready),isReady(ready))),
+        make("summary",{className:"enterprise-core-title"},glyph(coreGlyph(core)),make("div",{},make("strong",{dir:"auto"},titleFor(core)),make("small",{},t("entEngineBinaries"))),tag(label(ready),isReady(ready))),
       make("dl",{className:"enterprise-core-details"},[
         ["entVersion",version(item),"layers"],["status",label(ready),"watchdog"],["entFilePath",item.path||"—","cores"],
         ["entVerified",item.match==null?t("unknown"):t(item.match?"matched":"different"),"watchdog"],
@@ -1583,9 +1606,9 @@ function renderCores() {
   const list=make("section",{className:"card enterprise-core-table"},make("h2",{},t("entCoreInventory")),
     enterpriseResponsiveTable(["name","entVersion","status","entVerified","inspect"].map(t),entries.map(([core,ready])=>{
       const item=inventory[core]||{};
-      return [make("strong",{dir:"auto"},glyph("cores"),titleFor(core)),ltr(version(item)),tag(label(ready),isReady(ready)),
+      return [make("strong",{dir:"auto"},glyph(coreGlyph(core)),titleFor(core)),ltr(version(item)),tag(label(ready),isReady(ready)),
         item.match==null?"—":tag(t(item.match?"matched":"different"),item.match?"good":"warning"),
-        button(t("referenceDetails"),{onclick:()=>{inspect(core);inspector.scrollIntoView({block:"nearest"});}})];
+        button(t("referenceDetails"),{onclick:()=>{inspect(core);inspector.querySelector(".enterprise-core-readout").open=true;inspector.scrollIntoView({block:"nearest"});}})];
     })));
   root.replaceChildren(overview,list);
 }
@@ -1703,9 +1726,9 @@ function tunnelCard(row) {
 }
 
 Object.assign(translations,{
-  enterpriseEngineDistribution:["Throughput by engine","توزیع سرعت بر اساس هسته"],
-  enterpriseEngineHint:["Latest measured tunnel traffic · Mbps","آخرین ترافیک اندازه‌گیری‌شدهٔ تونل‌ها · Mbps"],
-  enterprisePerEngine:["Per-engine traffic","ترافیک هر هسته"],
+  enterpriseEngineDistribution:["Traffic Distribution","توزیع ترافیک"],
+  enterpriseEngineHint:["Measured RX / TX by tunnel engine · Mbps","دریافت و ارسال اندازه‌گیری‌شده بر اساس هسته · Mbps"],
+  enterprisePerEngine:["Per-Engine Traffic","ترافیک هر هسته"],
   enterpriseSpeedHistory:["Recent speed tests","تست‌های سرعت اخیر"],
   enterpriseRunConfig:["Run configuration","تنظیمات اجرای تست"],
   enterpriseRunBenchmark:["Run benchmark","اجرای بنچمارک"],
@@ -1719,13 +1742,23 @@ Object.assign(translations,{
   enterpriseAverageTX:["Average TX (out)","میانگین ارسال"],enterprisePeakRX:["Peak RX","بیشترین دریافت"],enterprisePeakTX:["Peak TX","بیشترین ارسال"],
   enterpriseSpeedConfig:["Test configuration","تنظیمات تست"],enterpriseMeasurementNotes:["Measurement notes","یادداشت اندازه‌گیری"],
   enterpriseTestComplete:["Test complete","تست کامل شد"],enterpriseRunAgain:["Run again","اجرای مجدد"],enterpriseLiveProgress:["Live progress","پیشرفت زنده"],
-  enterpriseRunReport:["Run report","گزارش اجرا"],enterprisePriorRuns:["Prior runs","اجراهای قبلی"],enterpriseRunHistory:["View all runs","نمایش همهٔ اجراها"],enterpriseExtraBenchModes:["More test modes","حالت‌های تست بیشتر"],enterpriseExportPDF:["Export PDF","خروجی PDF"]
+  enterpriseRunReport:["Run report","گزارش اجرا"],enterprisePriorRuns:["Prior runs","اجراهای قبلی"],enterpriseRunHistory:["View all runs","نمایش همهٔ اجراها"],enterpriseExtraBenchModes:["More test modes","حالت‌های تست بیشتر"],enterpriseExportPDF:["Export PDF","خروجی PDF"],
+  enterpriseCurrentSample:["Latest sample","آخرین نمونه"],enterpriseChange:["Change","تغییر"],enterpriseSampleChange:["Change from previous measured sample","تغییر نسبت به نمونهٔ اندازه‌گیری‌شده قبلی"],
+  enterpriseTarget:["Test target","مقصد تست"],enterpriseRunTest:["Run Test","اجرای تست"],enterpriseTestType:["Benchmark mode","نوع بنچمارک"],enterprisePlotMetric:["Plot direction","جهت نمودار"],
+  enterpriseActiveDetails:["Active test details","جزئیات تست فعال"],enterpriseRunSetup:["Configure benchmark","تنظیم بنچمارک"],enterpriseSampleCount:["Recorded samples","نمونه‌های ثبت‌شده"],
+  enterpriseMeanJitter:["Mean jitter","میانگین جیتر"],enterpriseMeasured:["Measured result","نتیجهٔ اندازه‌گیری‌شده"],enterprisePreviousTest:["Compared with previous saved test on the same target","مقایسه با تست ذخیره‌شده قبلی همان مقصد"],enterpriseDuration:["Duration","مدت"]
 });
+function enterprisePercentChange(current,previous){return Number.isFinite(current)&&Number.isFinite(previous)&&previous>0?(current-previous)/previous*100:null;}
+function enterpriseChangeBadge(change){
+  if(!Number.isFinite(change))return null;
+  const label=(change>0?"+":"")+num(change,1)+"%";
+  return make("span",{className:"enterprise-change-badge"+(change>0?" rise":change<0?" fall":""),title:t("enterpriseSampleChange"),"aria-label":t("enterpriseSampleChange")+": "+label,dir:"ltr"},label);
+}
 function enterpriseEngineMetrics(rows) {
   const groups=new Map();
   for(const row of rows){
     const engine=typeof row.engine==="string"&&row.engine?row.engine:"—";
-    const group=groups.get(engine)||{engine,rx:null,tx:null,bytes:null,partial:false,volumePartial:false,active:0,total:0};
+    const group=groups.get(engine)||{engine,rx:null,tx:null,bytes:null,partial:false,volumePartial:false,active:0,total:0,previousRate:0,compared:0};
     for(const [index,key] of ["rx","tx"].entries()){
       const value=row.throughput?.[index];
       if(Number.isFinite(value)&&value>=0)group[key]=(group[key]??0)+value;
@@ -1735,6 +1768,10 @@ function enterpriseEngineMetrics(rows) {
     if(Number.isFinite(bytes)&&bytes>=0)group.bytes=(group.bytes??0)+bytes;
     else group.volumePartial=true;
     group.total++;if(row.status==="active")group.active++;
+    const previous=state.tunnelSeries.get(row.name)?.at(-2),now=state.tunnelSeries.get(row.name)?.at(-1);
+    if(previous&&now&&Number.isFinite(previous.sample)&&Number.isFinite(now.sample)&&now.sample>previous.sample&&now.sample-previous.sample<=30&&[previous.rx,previous.tx,now.rx,now.tx,row.throughput?.[0],row.throughput?.[1]].every(Number.isFinite)&&now.sample===state.snapshot.metrics.sample){
+      group.previousRate+=previous.rx+previous.tx;group.compared++;
+    }
     groups.set(engine,group);
   }
   return [...groups.values()].sort((a,b)=>(b.rx??0)+(b.tx??0)-(a.rx??0)-(a.tx??0));
@@ -1743,21 +1780,21 @@ function enterpriseStatisticsBars(rows,globalMax,groupIndex) {
   // 3-D glass columns represent actual latest tunnel counters with one scale.
   // Empty/unknown readings never become invented zero counters.
   const svg=advancedSVG("svg",{viewBox:"0 0 760 324",class:"enterprise-stats-bars",role:"img","aria-label":t("enterpriseEngineDistribution")});
-  const defs=advancedSVG("defs"),id="ent-stat-"+groupIndex+"-",col=[{bright:"#92e7ff",main:"#43baff",dark:"#063968"},{bright:"#ffe1aa",main:"#ff8d4a",dark:"#883917"}];
+  const defs=advancedSVG("defs"),id="ent-stat-"+groupIndex+"-",col=[{bright:"#b5f2ff",main:"#239cff",dark:"#063058"},{bright:"#ffe6ad",main:"#ff7b37",dark:"#6c2813"}];
   const grad=(v,stops,xy={x1:"0",y1:"0",x2:"0",y2:"1"})=>advancedSVG("linearGradient",{id:id+v,...xy},stops.map(([offset,color,opacity])=>advancedSVG("stop",{offset,"stop-color":color,"stop-opacity":opacity??1})));
   col.forEach((c,i)=>{
-    defs.append(grad("front-"+i,[[0,c.main,.60],[.10,c.bright,.22],[.20,c.main,.10],[.68,c.dark,.45],[.93,c.main,.40],[1,c.bright,.70]],{x1:"0",y1:"0",x2:"1",y2:".12"}),
-      grad("side-"+i,[[0,c.main,.50],[.28,c.dark,.55],[.75,c.dark,.18],[1,c.bright,.56]]),
+    defs.append(grad("front-"+i,[[0,c.main,.66],[.10,c.bright,.33],[.22,c.main,.12],[.62,c.dark,.28],[.86,c.main,.33],[.96,c.bright,.50],[1,c.main,.80]],{x1:"0",y1:"0",x2:"1",y2:".12"}),
+      grad("side-"+i,[[0,c.main,.65],[.28,c.dark,.35],[.75,c.dark,.12],[1,c.bright,.58]]),
       grad("top-"+i,[[0,c.bright,.92],[.33,c.main,.75],[.78,c.main,.4],[1,c.bright,.7]],{x1:"0",y1:"0",x2:"1",y2:"1"}));
   });
-  defs.append(grad("platform",[[0,"#2976a6",.28],[.15,"#123d5e",.65],[.55,"#0c2944",.9],[1,"#164f7b",.73]]),
+  defs.append(grad("platform",[[0,"#42bdff",.45],[.09,"#216893",.45],[.34,"#10394e",.56],[.75,"#0b2031",.9],[1,"#15587f",.95]]),
     grad("platform-edge",[[0,"#60c7ff",.85],[.50,"#0d365a",.8],[1,"#179cde",.7]]));
   const glow=(name,color)=>advancedSVG("filter",{id:id+name,x:"-40%",y:"-40%",width:"180%",height:"180%"},[
-    advancedSVG("feGaussianBlur",{stdDeviation:3,in:"SourceGraphic",result:"blur"}),
+    advancedSVG("feGaussianBlur",{stdDeviation:2.1,in:"SourceGraphic",result:"blur"}),
     advancedSVG("feColorMatrix",{in:"blur",type:"matrix",values:color==="orange"?"1 0 0 0 0  0 .55 0 0 0  0 0 .20 0 0  0 0 0 .8 0":"0 0 .3 0 0  0 .9 0 0 0  0 0 1 0 0  0 0 0 .8 0",result:"colored"}),
     advancedSVG("feMerge",{},[advancedSVG("feMergeNode",{in:"colored"}),advancedSVG("feMergeNode",{in:"SourceGraphic"})])]);
   defs.append(glow("blue","blue"),glow("orange","orange"));svg.append(defs);
-  const W=724,start=16,base=238,slot=W/Math.max(1,rows.length),ceiling=Math.max(.1,globalMax*1.13),maxHeight=203;
+  const mobile=mobileTopology(),W=724,start=16,base=238,slot=W/Math.max(1,rows.length),ceiling=Math.max(.1,globalMax*1.10),maxHeight=205;
   const label=(x,y,text,attrs={})=>{const el=advancedSVG("text",{x,y,class:"enterprise-bar-label",...attrs});el.textContent=text;return el;};
   const line=(x1,y1,x2,y2,attrs={})=>advancedSVG("line",{x1,y1,x2,y2,class:"enterprise-bar-grid",...attrs});
   const path=(d,attrs={})=>advancedSVG("path",{d,...attrs});
@@ -1765,30 +1802,45 @@ function enterpriseStatisticsBars(rows,globalMax,groupIndex) {
   const floorBottom="M8 273 L36 313 Q42 321 52 321 H709 Q719 321 725 313 L753 280 L753 287 L729 318 Q723 324 713 324 H47 Q38 324 32 317 L8 286Z";
   svg.append(path(floorBottom,{fill:"url(#"+id+"platform-edge)",stroke:"#2092cf","stroke-opacity":".65","stroke-width":"1"}),path(floorTop,{fill:"url(#"+id+"platform)",stroke:"#55c6ff","stroke-width":"1.3",filter:"url(#"+id+"blue)",class:"enterprise-platform"}));
   svg.append(path("M9 273 L39 310 Q44 315 53 315 H708 Q716 315 723 308 L751 276",{fill:"none",stroke:"#b6f3ff","stroke-opacity":".88","stroke-width":"1.5"}));
-  for(let i=0;i<rows.length;i++){const x=start+i*slot+slot*.5;svg.append(line(x,213,x,308,{stroke:"#6fbbdf","stroke-opacity":".14"}));}
+  for(let i=0;i<rows.length;i++){
+    const x=start+i*slot+slot*.5;
+    svg.append(line(x,215,x,305,{stroke:"#75caff","stroke-opacity":".14"}));
+    for(let n=0;n<12;n++){
+      const xx=x-slot/2+n*slot/12;
+      svg.append(line(xx,233,xx,280,{stroke:"#75caff","stroke-opacity":".07","stroke-width":".7"}));
+    }
+  }
+  for(const yy of [224,233,244,257,273,290])svg.append(line(42,yy,718,yy,{stroke:"#78caff","stroke-opacity":".09","stroke-width":".8"}));
   rows.forEach((row,i)=>{
-    const cx=start+slot*(i+.5),bw=Math.min(60,slot*.31),depth=Math.min(18,slot*.10);
+    const cx=start+slot*(i+.5),bw=Math.min(61,slot*.31),depth=Math.min(18,slot*.10);
     ["rx","tx"].forEach((key,index)=>{
       const value=row[key],x=cx+(index?7:-bw-9),color=col[index];
-      if(!Number.isFinite(value)){svg.append(label(x+bw/2,base-6,"—",{"text-anchor":"middle"}));return;}
-      const h=maxHeight*value/ceiling,top=base-h,rx=3.4;
+      if(!Number.isFinite(value)||value===0){
+        svg.append(label(x+bw/2,base-6,value===0?"0":"—",{"text-anchor":"middle",class:"enterprise-bar-value"}));return;
+      }
+      const h=maxHeight*value/ceiling,top=base-h,rx=1.6;
       const front=advancedSVG("rect",{x,y:top,width:bw,height:h,rx,fill:"url(#"+id+"front-"+index+")",stroke:color.bright,"stroke-opacity":".87",class:"enterprise-bar-front"});
       const side=path(`M${x+bw-rx} ${top} Q${x+bw} ${top} ${x+bw} ${top+rx} L${x+bw+depth-rx} ${top-depth+rx} Q${x+bw+depth} ${top-depth} ${x+bw+depth} ${top-depth+rx*2} L${x+bw+depth} ${base-depth} Q${x+bw+depth} ${base-depth+rx} ${x+bw+depth-rx} ${base-depth+rx*2} L${x+bw} ${base} L${x+bw} ${top+rx} Z`,{fill:"url(#"+id+"side-"+index+")",stroke:color.bright,"stroke-opacity":".65",class:"enterprise-bar-side"});
       const cap=path(`M${x} ${top+rx} Q${x} ${top} ${x+rx} ${top-rx} L${x+depth} ${top-depth} Q${x+depth+rx} ${top-depth-rx} ${x+depth+2*rx} ${top-depth-rx} H${x+bw+depth-rx} Q${x+bw+depth+rx} ${top-depth-rx} ${x+bw+depth-rx} ${top-depth+rx} L${x+bw-rx} ${top+rx} Q${x+bw-2*rx} ${top+rx*2} ${x+bw-3*rx} ${top+rx*2} H${x+rx}Q${x} ${top+rx*2} ${x} ${top+rx}Z`,{fill:"url(#"+id+"top-"+index+")",stroke:color.bright,"stroke-width":"1.3",class:"enterprise-bar-cap"});
-      const footprint=advancedSVG("ellipse",{cx:x+bw*.6,cy:base-1,rx:bw*.72,ry:7,fill:color.main,"fill-opacity":".2",filter:"url(#"+id+(index?"orange":"blue")+")"});
+      const footprint=advancedSVG("ellipse",{cx:x+bw*.6,cy:base-1,rx:bw*.76,ry:8,fill:color.main,"fill-opacity":".30",filter:"url(#"+id+(index?"orange":"blue")+")"});
+      const reflection=path(`M${x} ${base-1}h${bw}l${depth*.55} 17h-${bw}Z`,{fill:color.main,"fill-opacity":".12",stroke:color.bright,"stroke-opacity":".18"});
       const group=advancedSVG("g",{filter:"url(#"+id+(index?"orange":"blue")+")"});
       group.append(side,front);
       if(h>0)group.append(cap,path(`M${x+3} ${top+5}V${base-4}M${x+bw-3} ${top+6}V${base-4}`,{stroke:color.bright,"stroke-opacity":".55","stroke-width":".8",fill:"none"}),path(`M${x+3} ${base-2}H${x+bw-3}`,{fill:"none",stroke:color.bright,"stroke-width":"1.6","stroke-opacity":".9"}));
-      svg.append(footprint,group);
-      const text=rate(value),tx=x+bw/2+depth/3,ty=Math.max(16,top-depth-12),tagWidth=Math.min(slot/2+5,Math.max(53,text.length*9+12));
-      const badge=advancedSVG("rect",{x:tx-tagWidth/2,y:ty-17,width:tagWidth,height:24,rx:8,fill:color.dark,"fill-opacity":".84",stroke:color.main,"stroke-opacity":".9","stroke-width":"1"});
-      svg.append(badge,label(tx,ty,text,{"text-anchor":"middle",fill:"#fff",class:"enterprise-bar-value"}));
+      svg.append(reflection,footprint,group);
+      const text=mobile?displayNumber(value,1):rate(value),tx=x+bw/2+depth/3,ty=Math.max(16,top-depth-12),tagWidth=Math.min(slot/2+5,Math.max(53,text.length*9+12));
+      const badge=advancedSVG("rect",{x:tx-tagWidth/2,y:ty-17,width:tagWidth,height:24,rx:7,fill:color.dark,"fill-opacity":".84",stroke:color.main,"stroke-opacity":".9","stroke-width":"1",class:"enterprise-bar-badge"});
+      const valueLabel=label(tx,ty,text,{"text-anchor":"middle",fill:mobile?color.bright:"#fff",class:"enterprise-bar-value"});
+      if(mobile&&text.length>5){valueLabel.setAttribute("textLength",String(Math.max(28,slot*.42)));valueLabel.setAttribute("lengthAdjust","spacingAndGlyphs");}
+      svg.append(badge,valueLabel);
     });
-    const text=label(cx,275,enterpriseEngineName(row.engine),{"text-anchor":"middle"});
+    const icon=glyph(engineIcon(row.engine)),iconX=mobile?cx-12:cx-58,iconY=mobile?247:260;
+    for(const [key,value] of Object.entries({x:iconX,y:iconY,width:mobile?24:21,height:mobile?24:21,color:"#effaff",class:"enterprise-platform-icon"}))icon.setAttribute(key,value);
+    const text=label(mobile?cx:cx+10,mobile?295:275,enterpriseEngineName(row.engine),{"text-anchor":"middle"});
     if(row.engine.length>15){text.setAttribute("textLength",String(Math.max(38,slot-7)));text.setAttribute("lengthAdjust","spacingAndGlyphs");}
-    svg.append(text);
+    svg.append(icon,text);
     const status=row.active>0?row.active+"/"+row.total+" "+t("active"):num(row.total)+" "+t("tunnels"),statusColor=row.active>0?"#51ed83":"#b9c9d4";
-    svg.append(label(cx,299,status+(row.partial?" *":""),{"text-anchor":"middle",class:"enterprise-bar-state",fill:statusColor}));
+    if(!mobile)svg.append(advancedSVG("circle",{cx:cx-39,cy:294,r:4.2,fill:statusColor}),label(cx+3,299,status+(row.partial?" *":""),{"text-anchor":"middle",class:"enterprise-bar-state",fill:statusColor}));
   });
   return svg;
 }
@@ -1797,9 +1849,11 @@ function renderEnterpriseStats(){
   const volumes=rows.map(row=>sumTraffic(row.traffic?.total)).filter(Number.isFinite),totalVolume=volumes.length?volume(volumes.reduce((a,b)=>a+b,0))+(volumes.length===rows.length?"":" *"):"—";
   const delays=rows.filter(row=>row.status==="active"&&row.peer).map(row=>state.tunnelPings.get(row.name)?.latency).filter(Number.isFinite).sort((a,b)=>a-b);
   const median=delays.length?(delays[Math.floor((delays.length-1)/2)]+delays[Math.ceil((delays.length-1)/2)])/2:null;
-  const kpi=(title,value,icon)=>make("div",{},glyph(icon),make("div",{},make("small",{},t(title)),make("strong",{dir:"ltr"},value)));
+  const previous=state.samples.findLast?state.samples.findLast(item=>item.sample<metrics.sample):[...state.samples].reverse().find(item=>item.sample<metrics.sample);
+  const recentPrevious=previous&&metrics.sample-previous.sample<=30?previous:null;
+  const kpi=(title,value,icon,change)=>make("div",{},glyph(icon),make("div",{},make("small",{},t(title)),make("div",{className:"enterprise-stat-kpi-value"},make("strong",{dir:"ltr"},value),enterpriseChangeBadge(change))));
   $("enterprise-stat-kpis").replaceChildren(
-    kpi("enterpriseTotalRX",metricRate(metrics.rx),"download"),kpi("enterpriseTotalTX",metricRate(metrics.tx),"upload"),
+    kpi("enterpriseTotalRX",headlineRate(metrics.rx),"download",enterprisePercentChange(metrics.rx,recentPrevious?.rx)),kpi("enterpriseTotalTX",headlineRate(metrics.tx),"upload",enterprisePercentChange(metrics.tx,recentPrevious?.tx)),
     kpi("enterpriseTotalVolume",totalVolume,"layers"),
     kpi("enterpriseMedianRTT",Number.isFinite(median)?num(median,1)+" ms":"—","watchdog"),
     kpi("failed",num(rows.filter(r=>r.status==="failed").length),"watchdog"));
@@ -1810,15 +1864,15 @@ function renderEnterpriseStats(){
     ...(groups.length?groups.map((group,index)=>enterpriseStatisticsBars(group,globalMax,index)):[message(t("noTunnels"))]),
     engines.some(row=>row.partial||row.volumePartial)?make("small",{className:"muted enterprise-stat-note"},"* "+t("enterpriseMeasuredSubset")):null);
   $("enterprise-engine-rows").replaceChildren(engines.length?make("div",{className:"enterprise-engine-list"},
-    make("div",{className:"enterprise-engine-row enterprise-engine-head"},make("span",{},t("engine")),make("span",{},"RX (Mbps)"),make("span",{},"TX (Mbps)"),make("span",{},t("trafficTotal"))),
-    engines.map(row=>make("div",{className:"enterprise-engine-row"},make("strong",{dir:"auto"},glyph(engineIcon(row.engine)),make("i",{className:"enterprise-engine-state"+(row.active>0?" good":""),"aria-label":num(row.active)+"/"+num(row.total)+" "+t("active")}),enterpriseEngineName(row.engine)),ltr(rate(row.rx)),ltr(rate(row.tx)),ltr(volume(row.bytes)+(row.volumePartial&&Number.isFinite(row.bytes)?" *":""))))):message(t("noTunnels")));
+    make("div",{className:"enterprise-engine-row enterprise-engine-head"},make("span",{},t("engine")),make("span",{},"RX"),make("span",{},"TX"),make("span",{},t("trafficTotal")),make("span",{className:"enterprise-engine-change"},t("enterpriseChange"))),
+    engines.map(row=>make("div",{className:"enterprise-engine-row"},make("strong",{dir:"auto"},glyph(engineIcon(row.engine)),make("i",{className:"enterprise-engine-state"+(row.active>0?" good":""),"aria-label":num(row.active)+"/"+num(row.total)+" "+t("active")}),enterpriseEngineName(row.engine)),make("bdi",{dir:"ltr",className:"enterprise-engine-rx","aria-label":t("rx")},headlineRate(row.rx)),make("bdi",{dir:"ltr",className:"enterprise-engine-tx","aria-label":t("tx")},headlineRate(row.tx)),make("bdi",{dir:"ltr",className:"enterprise-engine-volume"+(Number.isFinite(row.bytes)?"":" empty-value"),"aria-label":t("trafficTotal")},volume(row.bytes)+(row.volumePartial&&Number.isFinite(row.bytes)?" *":"")),make("span",{className:"enterprise-engine-change"},enterpriseChangeBadge(row.compared===row.total&&Number.isFinite(row.rx)&&Number.isFinite(row.tx)?enterprisePercentChange(row.rx+row.tx,row.previousRate):null)||"—")))):message(t("noTunnels")));
   const span=Number($("stats-period").value)||120,data=span===120?state.samples:timeline.samples,end=data.at(-1)?.sample;
   const recent=data.filter(item=>item.sample>=end-span),rx=recent.map(item=>item.rx).filter(Number.isFinite),tx=recent.map(item=>item.tx).filter(Number.isFinite);
   const avg=arr=>arr.length?arr.reduce((a,b)=>a+b,0)/arr.length:null,peak=arr=>arr.length?Math.max(...arr):null;
   const summary=(key,value,icon)=>make("div",{className:"enterprise-traffic-summary-row"},glyph(icon),make("span",{},t(key)),make("strong",{dir:"ltr"},value));
   $("enterprise-traffic-summary").replaceChildren(
-    summary("enterpriseAverageRX",metricRate(avg(rx)),"download"),summary("enterpriseAverageTX",metricRate(avg(tx)),"upload"),
-    summary("enterprisePeakRX",metricRate(peak(rx)),"statistics"),summary("enterprisePeakTX",metricRate(peak(tx)),"statistics"),
+    summary("enterpriseAverageRX",headlineRate(avg(rx)),"download"),summary("enterpriseAverageTX",headlineRate(avg(tx)),"upload"),
+    summary("enterprisePeakRX",headlineRate(peak(rx)),"statistics"),summary("enterprisePeakTX",headlineRate(peak(tx)),"statistics"),
     summary("enterpriseTotalVolume",totalVolume,"layers"));
 }
 
@@ -1838,6 +1892,7 @@ function renderStatistics() {
 }
 
 const mobileTopology=()=>typeof matchMedia==="function"&&matchMedia("(max-width:850px)").matches;
+const enterpriseProbeHistory=new Map();
 const topology={overview:{selected:null,offset:0,closed:mobileTopology()},roster:{selected:null,offset:0,closed:false}};
 function nodeTone(row){return row.status==="active"?"active":row.status==="failed"?"failed":row.status==="inactive"?"stopped":"other";}
 function art(file,cls){return make("img",{src:"/kerov-"+file+".webp",className:cls,alt:"",draggable:"false","aria-hidden":"true"});}
@@ -1870,6 +1925,7 @@ function enterpriseWorldFloor(svg){
   for(let i=0;i<17;i++){const x=i*68-44;grid.append(advancedSVG("path",{d:"M"+x+" 500 L"+(x*.58+210)+" 349"}));}
   for(const y of [349,360,374,390,409,434,465,499])grid.append(advancedSVG("path",{d:"M0 "+y+" H1000"}));
   floor.append(grid);
+  floor.append(advancedSVG("ellipse",{class:"ent-floor-ambient",cx:500,cy:414,rx:365,ry:58}));
   const map=advancedSVG("g",{class:"ent-world-map"});
   enterpriseLandDots.forEach((d,i)=>map.append(advancedSVG("path",{class:"ent-world-dots ent-world-depth-"+i,d})));
   floor.append(map);svg.append(floor);
@@ -1963,7 +2019,22 @@ function entFabricPath(i,offset=0){
   // are real associations, not fake inferred multi-hop routing.
   const left=[1,0,2,3],right=[0,2,3,1],y=j=>131+j*72+offset;
   const a=y(left.indexOf(i)),m=y(i),z=y(right.indexOf(i));
-  return "M249 "+a+" C303 "+a+" 313 "+m+" 360 "+m+" M641 "+m+" C687 "+m+" 700 "+z+" 751 "+z;
+  return "M214 "+a+" C288 "+(a+offset*.22)+" 305 "+(m-offset*.18)+" 401 "+m+" M606 "+m+" C691 "+(m+offset*.15)+" 712 "+(z-offset*.2)+" 786 "+z;
+}
+// Decorative projection of actual logical links onto the non-geographic stage.
+// Anchor coordinates are purely schematic; they are never derived from IP geography.
+function enterpriseFloorArc(index,selected){
+  const anchors=[[204,458,439,418],[439,418,754,461],[174,397,439,418],[439,418,857,400]];
+  const [x,y,z,w]=anchors[index%anchors.length],mid=(x+z)/2,lift=Math.min(y,w)-(selected?83:57);
+  const d="M"+x+" "+y+" Q"+mid+" "+lift+" "+z+" "+w;
+  const g=advancedSVG("g",{class:"ent-floor-projection "+(selected?"warm":"cool")});
+  g.append(advancedSVG("path",{class:"ent-floor-arc-halo",d}),advancedSVG("path",{class:"ent-floor-arc-edge",d}),advancedSVG("path",{class:"ent-floor-arc-light",d}));
+  for(const [cx,cy] of [[x,y],[z,w]]){
+    g.append(advancedSVG("ellipse",{class:"ent-floor-node-bloom",cx,cy,rx:23,ry:8}),
+      advancedSVG("ellipse",{class:"ent-floor-node-rim",cx,cy,rx:12,ry:4}),
+      advancedSVG("ellipse",{class:"ent-floor-node-center",cx,cy,rx:3.2,ry:2.1}));
+  }
+  return g;
 }
 function entPaintRibbon(row,kind,index,selected){
   const path=offset=>kind==="overview"?entFabricPath(index,offset):entRouteCurve(offset);
@@ -1976,6 +2047,7 @@ function entPaintRibbon(row,kind,index,selected){
     link.append(advancedSVG("path",{class:"ent-ribbon-filament "+(Math.abs(offset)>7?"outer":"inner"),d:path(offset)}));
   if(directions.length)for(const [i,offset] of (kind==="overview"?[-4,4]:[-14,-8,0,8,14]).entries())
     link.append(advancedSVG("path",{class:"ent-ribbon-sparks sparks-"+i,d:path(offset),pathLength:"100"}));
+  if(kind==="overview"&&tone==="active"&&directions.length)link.append(enterpriseFloorArc(index,selected));
   // Exactly one measured stream per direction. The inherited live/paused/stale
   // and prefers-reduced-motion gates still apply through live-route-stream.
   for(const direction of directions)link.append(routeStream(path(direction==="tx"?-3:3),direction,index));
@@ -2045,6 +2117,20 @@ function drawEnterpriseDualSpark(canvas,samples){
     }drawGroup();
   }
 }
+function enterpriseProbePlot(row){
+  const samples=enterpriseProbeHistory.get(row.name)||[];
+  const label=state.lang==="fa"?"برای نمودار تأخیر، حداقل دو پینگ واقعی بگیرید.":"Run at least two real probes to chart latency.";
+  const svg=advancedSVG("svg",{class:"ent-latency-plot",viewBox:"0 0 280 42",preserveAspectRatio:"none",role:"img","aria-label":samples.length>=2?t("referenceLatency"):label});
+  const grid=advancedSVG("g",{class:"ent-latency-grid"});for(const y of [6,21,36])grid.append(advancedSVG("path",{d:"M1 "+y+" H279"}));svg.append(grid);
+  if(samples.length>=2&&row.status==="active"){
+    const lo=Math.min(...samples.map(x=>x.latency)),hi=Math.max(...samples.map(x=>x.latency)),first=samples[0].sample,last=samples.at(-1).sample;
+    const points=samples.map((p,i)=>[2+(last===first?i/(samples.length-1):(p.sample-first)/(last-first))*276,36-(p.latency-lo)/Math.max(1,hi-lo)*30]);
+    const d=points.map(([x,y],i)=>(i?"L":"M")+x+" "+y).join(" ");
+    svg.append(advancedSVG("path",{class:"ent-latency-fill",d:d+" L"+points.at(-1)[0]+" 42 L"+points[0][0]+" 42 Z"}));
+    svg.append(advancedSVG("path",{class:"ent-latency-line",d}));
+  }
+  return make("div",{className:"ent-latency-history"},svg,samples.length<2?make("small",{},label):null);
+}
 function enterpriseOverviewInspector(row,detail,rx,tx,ping){
   const chart=make("canvas",{className:"ent-overview-route-chart","aria-hidden":"true"});
   drawEnterpriseDualSpark(chart,state.tunnelSeries.get(row.name)||[]);
@@ -2054,7 +2140,7 @@ function enterpriseOverviewInspector(row,detail,rx,tx,ping){
   return make("div",{className:"ent-inspector-body"},metrics,
     make("section",{className:"ent-overview-route-traffic"},make("header",{},make("strong",{},t("referenceThroughput")),make("span",{className:"ent-mini-legend"},make("i",{className:"tx"}),"TX",make("i",{className:"rx"}),"RX")),chart,
       make("div",{className:"ent-mini-values"},make("span",{},ltr("↑ "+tx)),make("span",{},ltr("↓ "+rx)))),
-    make("div",{className:"ent-inspector-ping"},make("small",{},glyph("watchdog"),t("lastProbe")),make("strong",{},ltr(pingLabel(row)))),
+    make("div",{className:"ent-inspector-ping"},make("small",{},glyph("watchdog"),t("lastProbe")),make("strong",{},ltr(pingLabel(row)))),enterpriseProbePlot(row),
     detail([[t("endpoint"),row.endpoint],[t("direction"),t(row.direction)],[t("transport"),row.transport],[t("routeInterface"),row.device],[t("referenceTunnel"),serviceStatus(row.status)],[t("uptime"),Number.isFinite(row.uptime)?uptime(row.uptime):"—"],[t("loss"),Number.isFinite(ping?.loss)?displayNumber(ping.loss)+"%":"—"]]));
 }
 function topologyPanel(row,kind){
@@ -2091,30 +2177,33 @@ function selectTopology(name,kind){
   const m=topology[kind];m.selected=name;m.closed=false;m.tab="details";
   if(kind==="overview")renderTrafficFlow(state.snapshot.tunnels,true);else renderRosterTopology(true);
 }
+function entEndpointHost(value){return typeof value==="string"?value.replace(/^\[([^\]]+)\]:\d+$/, "$1").replace(/^(\d+\.\d+\.\d+\.\d+):\d+$/, "$1"):value;}
 function topologyScene(items,kind){
   const m=topology[kind],metrics=state.snapshot.metrics,selected=items.find(r=>r.name===m.selected);
   if(kind==="roster"){
     return make("div",{className:"topo-stage topo-roster-stage ent-route-stage"},
       topologyLinks(selected?[selected]:[],kind),
-      selected?make("div",{className:"ent-route-labels"},
+      selected?make("div",{className:"ent-route-labels","data-status":nodeTone(selected)},
         make("header",{className:"ent-route-header"},glyph(engineIcon(selected.engine)),make("div",{},make("strong",{},ltr(selected.name)),make("small",{},t("engine")+": "+enterpriseEngineName(selected.engine)+"  |  "+t("uptime")+": "+(Number.isFinite(selected.uptime)?uptime(selected.uptime):"—"))),serviceStatus(selected.status),button("⋯",{className:"button ghost ent-inspect-more","aria-label":t("entOpenDetails"),onclick:()=>openTunnel(selected.name)})),
         make("div",{className:"ent-route-endpoint ent-route-local"},make("strong",{},t("entLocal")),make("small",{},ltr(metrics.host)),make("small",{},t("entLocalPort")+" ",ltr(actualListenPort(selected)))),
         make("div",{className:"ent-route-endpoint ent-route-remote"},make("strong",{},t("entEndpoint")),make("small",{},ltr(selected.endpoint))),
-        make("div",{className:"ent-route-transport"},make("strong",{},t("entLinkLayer")),make("small",{},ltr(selected.transport))),
+        make("div",{className:"ent-route-caption ent-route-caption-local"},make("i",{"aria-hidden":"true"}),make("strong",{},t("entLocal")),make("small",{},ltr(metrics.host),":",ltr(actualListenPort(selected)))),
+        make("div",{className:"ent-route-transport"},make("i",{"aria-hidden":"true"}),make("strong",{},t("entLinkLayer")),make("small",{},ltr(selected.transport))),
+        make("div",{className:"ent-route-caption ent-route-caption-remote"},make("i",{"aria-hidden":"true"}),make("strong",{},t("entEndpoint")),make("small",{},ltr(selected.endpoint))),
         make("div",{className:"ent-route-footer"},make("small",{},t("entMeasured")),make("span",{},ltr("↓ "+headlineRate(selected.throughput?.[0])+" · ↑ "+headlineRate(selected.throughput?.[1]))))):message(t("noTunnels")));
   }
   const slots=[0,1,2,3].map(i=>items[i]);
   const placeholder=()=>make("span",{className:"ent-fabric-placeholder","aria-hidden":"true"});
-  const node=(row,i)=>button([glyph(engineIcon(row.engine)),make("span",{className:"topo-node-label"},make("strong",{},ltr(row.name)),make("small",{},ltr(enterpriseEngineName(row.engine))),make("small",{className:"topo-node-rate"},ltr(headlineRate(flowRate(row)))),make("small",{className:"ent-node-rtt"},ltr(pingLabel(row)))),make("i",{className:"topo-dot "+nodeTone(row),"aria-hidden":"true"})],
+  const node=(row,i)=>button([glyph(engineIcon(row.engine)),make("span",{className:"topo-node-label"},make("strong",{},make("span",{className:"ent-engine-desktop"},ltr(row.name)),make("span",{className:"ent-engine-mobile","aria-hidden":"true"},ltr(enterpriseEngineName(row.engine)))),make("small",{className:"ent-node-state"},serviceStatus(row.status)),make("small",{className:"topo-node-rate"},ltr(headlineRate(flowRate(row)))),make("small",{className:"ent-node-rtt"},ltr(pingLabel(row)))),make("i",{className:"topo-dot "+nodeTone(row),"aria-hidden":"true"})],
     {className:"button topo-node node-"+i+" "+nodeTone(row)+(selected?.name===row.name?" selected":""),title:shown(row.name),"aria-label":shown(row.name),"aria-pressed":String(selected?.name===row.name&&!m.closed),"data-topo-node":row.name,onclick:()=>selectTopology(row.name,kind)});
   const column=(type,label,children)=>make("div",{className:"ent-fabric-column ent-fabric-"+type},make("h3",{},t(label)),...children);
   return make("div",{className:"topo-stage ent-fabric-stage"},
     topologyLinks(items,kind),
     make("div",{className:"ent-fabric-columns"},
-      column("local","entLocal",[slots[1],slots[0],slots[2],slots[3]].map(row=>row?make("div",{className:"ent-fabric-endpoint",title:shown(metrics.host)+" · "+shown(row.device||row.direction)},glyph("cores"),make("span",{},make("strong",{},ltr(metrics.host)),make("small",{},ltr(row.device||row.direction))),make("small",{className:"ent-edge-traffic"},ltr(headlineRate(row.throughput?.[1])))):placeholder())),
+      column("local","entLocal",[slots[1],slots[0],slots[2],slots[3]].map(row=>row?make("div",{className:"ent-fabric-endpoint",title:shown(metrics.host)+" · "+shown(row.device||row.direction)},glyph("cores"),make("span",{},make("strong",{},ltr(row.device||row.direction)),make("small",{},ltr(headlineRate(row.throughput?.[1])))),make("i",{className:"topo-dot "+nodeTone(row),"aria-hidden":"true"})):placeholder())),
       column("engine","entEngines",slots.map((row,i)=>row?node(row,i):placeholder())),
-      column("remote","entEndpoints",[slots[0],slots[2],slots[3],slots[1]].map(row=>row?make("div",{className:"ent-fabric-endpoint",title:shown(row.endpoint)+" · "+shown(row.peer)},glyph("tunnels"),make("span",{},make("strong",{},ltr(row.endpoint)),make("small",{},ltr(row.peer))),make("i",{className:"topo-dot "+nodeTone(row)})):placeholder()))),
-    items.length?null:make("p",{className:"topo-empty"},t("noTunnels")));
+      column("remote","entEndpoints",[slots[0],slots[2],slots[3],slots[1]].map(row=>row?make("div",{className:"ent-fabric-endpoint",title:shown(row.endpoint)+" · "+shown(row.peer)},glyph("tunnels"),make("span",{},make("strong",{},ltr(entEndpointHost(row.endpoint))),make("small",{},ltr(headlineRate(row.throughput?.[0])))),make("i",{className:"topo-dot "+nodeTone(row)})):placeholder()))),
+    items.length?make("small",{className:"ent-map-schematic-label"},state.lang==="fa"?"مسیرهای منطقی؛ نه موقعیت جغرافیایی":"Logical routes · not geographic"):make("p",{className:"topo-empty"},t("noTunnels")));
 }
 function renderTrafficFlow(rows,force=false) {
   const root=$("traffic-flow");if(!root||state.page!=="overview")return;
@@ -2571,6 +2660,11 @@ async function tunnelRequest(action, data = {}, follow = false) {
       }
       if (action === "ping") {
         state.tunnelPings.set(view.name,result);
+        if(Number.isFinite(result.latency)&&result.latency>=0){
+          const samples=enterpriseProbeHistory.get(view.name)||[];
+          samples.push({sample:Date.now()/1000,latency:result.latency});
+          enterpriseProbeHistory.set(view.name,samples.slice(-60));
+        }
         renderTunnels();
       }
       if (follow && view.tab === "logs") updateLogText();
@@ -3111,16 +3205,16 @@ function advancedRaceCanvas(model) {
   const label=(x,y,text,attrs={})=>{const el=advancedSVG("text",{x,y,...attrs});el.textContent=text;return el;};
   const line=(x1,y1,x2,y2,attrs={})=>advancedSVG("line",{x1,y1,x2,y2,...attrs});
   const path=(d,attrs={})=>advancedSVG("path",{d,...attrs});
-  const colors=["#ff7946","#56bdff","#7189ed","#9adcf9"];
+  const colors=["#ff7029","#39a8ff","#6380e8","#79cef9"];
   const max=Math.max(1,...model.lanes.flatMap(l=>l.points.map(p=>p.mbps))),nominal=max/6,scale=10**Math.floor(Math.log10(nominal));
   const top=([1,2,2.5,5,10].find(v=>v*scale>=nominal)||10)*scale*6;
   const defs=advancedSVG("defs");
   colors.forEach((color,index)=>{
-    const stops=[[0,color,.75],[.19,color,.52],[.55,color,.22],[1,color,.035]];
+    const stops=[[0,color,.95],[.10,color,.76],[.33,color,.49],[.68,color,.22],[1,color,.035]];
     defs.append(advancedSVG("linearGradient",{id:"adv-race-fill-"+index,x1:"0",y1:"0",x2:"0",y2:"1"},stops.map(([offset,c,opacity])=>advancedSVG("stop",{offset,"stop-color":c,"stop-opacity":opacity}))));
     defs.append(advancedSVG("linearGradient",{id:"adv-race-edge-"+index,x1:"0",y1:"0",x2:"1",y2:"1"},[
-      advancedSVG("stop",{offset:"0%","stop-color":"#fff","stop-opacity":".70"}),
-      advancedSVG("stop",{offset:"30%","stop-color":color,"stop-opacity":".45"}),
+      advancedSVG("stop",{offset:"0%","stop-color":"#fff","stop-opacity":".47"}),
+      advancedSVG("stop",{offset:"30%","stop-color":color,"stop-opacity":".60"}),
       advancedSVG("stop",{offset:"100%","stop-color":color,"stop-opacity":".12"})]));
   });
   const floorGrad=advancedSVG("linearGradient",{id:"adv-race-floor",x1:"0",y1:"0",x2:"0",y2:"1"},[
@@ -3128,7 +3222,7 @@ function advancedRaceCanvas(model) {
   const backGrad=advancedSVG("linearGradient",{id:"adv-race-back",x1:"0",y1:"0",x2:"0",y2:"1"},[
     advancedSVG("stop",{offset:"0%","stop-color":"#183044","stop-opacity":".06"}),advancedSVG("stop",{offset:"100%","stop-color":"#17374b","stop-opacity":".45"})]);
   defs.append(floorGrad,backGrad);svg.append(defs);
-  const amplitude=176,base=259,w=592,left=55,steps=4,dx=24,dy=12,shear=8;
+  const amplitude=185,base=261,w=578,left=55,steps=4,dx=29,dy=12,shear=8;
   const floor=(d)=>({x:left+d*dx,y:base-d*dy});
   const plane=(d,h=0)=>{const p=floor(d);return [[p.x,p.y-h],[p.x+w,p.y+shear-h]];};
   const [FL,FR]=plane(0),[BL,BR]=plane(steps),[TL,TR]=plane(steps,amplitude),[FTL,FTR]=plane(0,amplitude);
@@ -3146,7 +3240,7 @@ function advancedRaceCanvas(model) {
     svg.append(line(...front,...back,{class:"adv-gridline"}),line(...back,back[0],back[1]-amplitude,{class:"adv-gridline"}));
   }
   for(let d=0;d<=steps;d++){const [a,b]=plane(d);svg.append(line(...a,...b,{class:"adv-gridline"}));}
-  svg.append(path(`M${FTL.join(",")}L${FL.join(",")}L${FR.join(",")}L${BR.join(",")}L${TR.join(",")}`,{class:"enterprise-race-frame",fill:"none"}),label(8,19,"Mbps",{class:"adv-axis-label"}));
+  svg.append(path(`M${FTL.join(",")}L${FL.join(",")}L${FR.join(",")}L${BR.join(",")}L${TR.join(",")}`,{class:"enterprise-race-frame",fill:"none"}),label(8,19,t("referenceThroughput")+" (Mbps)",{class:"adv-axis-label adv-axis-title"}));
   const longest=Math.max(1,...model.lanes.map(l=>l.points.length)),tickCount=Math.min(8,longest-1);
   for(let i=0;i<=tickCount;i++){
     const f=tickCount?i/tickCount:0,x=FL[0]+w*f,y=FL[1]+shear*f;
@@ -3168,7 +3262,7 @@ function advancedRaceCanvas(model) {
     const coords=points.map((p,n)=>{const x=bx+(points.length===1?.5:n/(points.length-1))*w;return [x,baseAt(x)-amplitude*p.mbps/top];});
     const d=smooth(coords);
     if(coords.length>1){
-      const offset=coords.map(([x,y])=>[x+5,y-3]),reversed=[...offset].reverse(),surface=smooth(reversed).replace(/^M/,"L");
+      const offset=coords.map(([x,y])=>[x+6,y-3.2]),reversed=[...offset].reverse(),surface=smooth(reversed).replace(/^M/,"L");
       const a=coords[0],b=coords.at(-1),e=offset.at(-1);
       const volumePath=d+` L${b[0]},${baseAt(b[0])} L${a[0]},${baseAt(a[0])} Z`;
       svg.append(path(volumePath,{fill:"url(#adv-race-fill-"+index+")",stroke:color,class:"adv-waterfall"+colorClass}),
@@ -3177,7 +3271,7 @@ function advancedRaceCanvas(model) {
       const stride=Math.max(1,Math.floor(coords.length/30));
       for(let j=0;j<coords.length;j+=stride){const [x,y]=coords[j];svg.append(line(x,y,x,baseAt(x),{class:"adv-waterfall-line"+colorClass}));}
       for(const ratio of [.25,.5,.75])svg.append(path(smooth(coords.map(([x,y])=>[x,baseAt(x)+(y-baseAt(x))*ratio])),{fill:"none",class:"adv-waterfall-grid"+colorClass}));
-      svg.append(path(d,{fill:"none",class:"adv-waterline"+colorClass}),path(d,{stroke:"#fff","stroke-opacity":".74","stroke-width":".7",fill:"none",class:"enterprise-race-specular"}));
+      svg.append(path(d,{fill:"none",class:"adv-waterline"+colorClass}),path(d,{stroke:"#fff","stroke-opacity":".78","stroke-width":".65",fill:"none",class:"enterprise-race-specular"}));
     }else{
       const [xx,yy]=coords[0];
       svg.append(line(xx,yy,xx,baseAt(xx),{class:"adv-waterfall-line"+colorClass}),advancedSVG("circle",{cx:xx,cy:yy,r:4,class:"adv-water-dot"+colorClass}));
@@ -3193,7 +3287,7 @@ function enterpriseRaceLegend(model){
 }
 
 function advancedRace(job) {
-  const model=advancedRaceModel(job,state.history,enterpriseBenchMetric),live=model.live;
+  const model=advancedRaceModel(job,state.history.filter(entry=>entry.mode!=="managed"),enterpriseBenchMetric),live=model.live;
   const latest=model.latest?.data||{},primary=model.primary;
   const latestRows=model.ranked;
   const max=latestRows[0]?.points.at(-1).mbps||1;
@@ -3207,8 +3301,8 @@ function advancedRace(job) {
     return make("div",{className:"adv-rank-row"},make("span",{className:"adv-rank-num enterprise-race-lane-"+Math.min(3,index)},make("i"),make("span",{className:"enterprise-rank-position"},num(index+1))),
       make("div",{className:"adv-rank-name"},make("strong",{dir:"auto",title:lane.label},latestRows.some(other=>other!==lane&&other.engine===lane.engine)?lane.label:enterpriseEngineName(lane.engine)),
         make("progress",{max:Math.max(1,max),value:row.mbps,"aria-label":lane.label+" Mbps"})),
-      make("bdi",{dir:"ltr"},num(lane.latest?.mbps??lane.latestDownload,1)),
-      make("bdi",{dir:"ltr"},num(lane.latest?.ul_mbps??lane.latestUpload,1)),make("small",{dir:"ltr"},value(lane.latest?.rtt??row.rtt,"ms")),make("small",{dir:"ltr",className:Number.isFinite(lane.latest?.loss??row.loss)&&(lane.latest?.loss??row.loss)<1?"enterprise-good-value":""},Number.isFinite(lane.latest?.loss??row.loss)?num(lane.latest?.loss??row.loss,2)+"%":"—"),make("small",{dir:"ltr",className:"enterprise-rank-jitter"},value(lane.latest?.jitter??row.jitter,"ms")));
+      make("bdi",{dir:"ltr"},num(lane.latest?.mbps??lane.latestDownload,2)),
+      make("bdi",{dir:"ltr"},num(lane.latest?.ul_mbps??lane.latestUpload,2)),make("small",{dir:"ltr"},value(lane.latest?.rtt??row.rtt,"ms")),make("small",{dir:"ltr",className:Number.isFinite(lane.latest?.loss??row.loss)&&(lane.latest?.loss??row.loss)<1?"enterprise-good-value":""},Number.isFinite(lane.latest?.loss??row.loss)?num(lane.latest?.loss??row.loss,2)+"%":"—"),make("small",{dir:"ltr",className:"enterprise-rank-jitter"},value(lane.latest?.jitter??row.jitter,"ms")));
   })):message(t("advNoSamples"));
   return make("article",{className:"card adv-bench-race"+(live?" bench-live":"")},
     make("header",{className:"adv-race-heading"},make("div",{},make("h2",{},t("enterpriseMeasuredThroughput")),make("p",{},t(live?"advSessionMeasured":model.hasJob?"advSessionResults":"advHistoricHint"))),
@@ -3224,7 +3318,7 @@ function advancedRace(job) {
           make("progress",{max:Math.max(1,job.board.cases.length),value:job.board.completed,"aria-label":t("complete")})):null,
         live?button(t("cancel"),{onclick:()=>cancelWorkflow(job)},"danger"):null),
       make("section",{className:"adv-rank"},make("h3",{},t(live||model.hasJob?"advLatestRanking":"advHistoricRanking")+" · Mbps"),
-        make("div",{className:"adv-rank-header"},make("span",{},"#"),make("span",{},t("engine")),make("span",{},t("rx")+" ↓"),make("span",{},t("tx")+" ↑"),make("span",{},t("rtt")),make("span",{},t("loss")),make("span",{className:"enterprise-rank-jitter"},t("jitter"))),rankings,
+        make("div",{className:"adv-rank-header"},make("span",{},"#"),make("span",{},t("tunnels")),make("span",{className:"enterprise-rank-unit"},make("span",{className:"enterprise-rank-unit-long"},"↓ "+t("rx")+" (Mbps)"),make("span",{className:"enterprise-rank-unit-short"},"↓ DL")),make("span",{className:"enterprise-rank-unit"},make("span",{className:"enterprise-rank-unit-long"},"↑ "+t("tx")+" (Mbps)"),make("span",{className:"enterprise-rank-unit-short"},"↑ UL")),make("span",{},t("rtt")+" (ms)"),make("span",{},t("loss")+" (%)"),make("span",{className:"enterprise-rank-jitter"},t("jitter")+" (ms)")),rankings,
         make("h3",{className:"adv-comparison-title"},t("advComparison")),
         make("div",{className:"adv-comparison"},stat("advBestSample",measured[0]?.mbps,"Mbps","speed"),stat("advRatio",measured.length?measured[0].mbps/measured.at(-1).mbps:null,"×","layers"),
           stat("advAverageRTT",average(validRTT.map(x=>x.rtt)),"ms","tunnels"),stat("advAverageLoss",average(validLoss.map(x=>x.loss)),"%","watchdog")))),
@@ -3305,16 +3399,30 @@ function comparisonRows(rows, comparison = false, deploy = false, ranked = false
           bar(row.udp && !row.ul_mbps ? null : row.ul_mbps,"up")))));
 }
 
+function enterpriseDateLabel(raw){
+  if(typeof raw!=="string")return "—";
+  const parts=raw.match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?/);
+  if(!parts)return raw;
+  const [,y,m,d,h,minute,seconds]=parts;
+  const date=new Date(Date.UTC(+y,+m-1,+d,+h,+minute,+(seconds||0)));
+  if(!Number.isFinite(date.getTime()))return raw;
+  return new Intl.DateTimeFormat(state.lang==="fa"?"fa-IR":"en-US",{timeZone:"UTC",month:"short",day:"numeric",year:"numeric",hour:"2-digit",minute:"2-digit",hour12:false}).format(date);
+}
+function enterpriseMeasuredIcon(data){
+  const reported=data?.display_status||data?.status;
+  const measured=Boolean(!data?.reason&&(reported==="OK"||[data?.mbps,data?.ul_mbps].some(x=>Number.isFinite(x)&&x>0)));
+  return make("span",{className:"enterprise-history-state"+(measured?" good":""),title:t(measured?"enterpriseMeasured":"advNoSamples"),"aria-label":t(measured?"enterpriseMeasured":"advNoSamples")},glyph(measured?"check":"ring"));
+}
 function renderSpeedHistory() {
   const root=$("enterprise-speed-history");
   const history=state.history.filter(entry=>entry.mode==="managed").slice(0,12);
-  root.replaceChildren(history.length?table([t("when"),t("engine"),t("rx")+" (Mbps)",t("tx")+" (Mbps)",t("rtt"),t("loss"),t("jitter")],
-    history.map(entry=>{const m=entry.measurement||entry.winner||{};return [ltr(entry.ts),make("div",{className:"enterprise-history-target"},glyph("tunnels"),ltr(entry.foreign_ip||joined(" / ",m.engine,m.transport))),make("strong",{},ltr("↓ "+rate(m.mbps))),make("strong",{},ltr("↑ "+rate(m.ul_mbps))),ltr(Number.isFinite(m.rtt)?num(m.rtt,1)+" ms":"—"),make("span",{className:Number.isFinite(m.loss)&&m.loss<1?"enterprise-good-value":""},ltr(Number.isFinite(m.loss)?num(m.loss,2)+"%":"—")),ltr(Number.isFinite(m.jitter)?num(m.jitter,1)+" ms":"—")];})):message(t("noHistory")));
+  root.replaceChildren(history.length?table(["",t("when"),t("enterpriseTarget"),t("rx"),t("tx"),t("rtt"),t("loss"),t("jitter")],
+    history.map(entry=>{const m=entry.measurement||entry.winner||{};return [enterpriseMeasuredIcon(m),ltr(enterpriseDateLabel(entry.ts)),make("div",{className:"enterprise-history-target"},glyph("tunnels"),ltr(entry.foreign_ip||joined(" / ",m.engine,m.transport))),make("strong",{},ltr("↓ "+metricRate(m.mbps))),make("strong",{},ltr("↑ "+metricRate(m.ul_mbps))),ltr(Number.isFinite(m.rtt)?num(m.rtt,1)+" ms":"—"),make("span",{className:Number.isFinite(m.loss)&&m.loss<1?"enterprise-good-value":""},ltr(Number.isFinite(m.loss)?num(m.loss,2)+"%":"—")),ltr(Number.isFinite(m.jitter)?num(m.jitter,1)+" ms":"—")];})):message(t("noHistory")));
 }
 function enterpriseSpeedCeiling(max){
   if(!(max>0))return 10;
   const unit=Math.pow(10,Math.floor(Math.log10(max)))/10;
-  return Math.max(10,Math.ceil(max/(unit*5))*unit*5);
+  return Math.max(10,Math.ceil(max/unit)*unit);
 }
 function renderSpeedMeter() {
   const job = state.job?.flow === "managed" ? state.job : null;
@@ -3327,7 +3435,16 @@ function renderSpeedMeter() {
   const values=[final?.mbps??down.at(-1)?.mbps??row?.data?.mbps,final?.ul_mbps??up.at(-1)?.mbps??row?.data?.ul_mbps];
   const maximum=Math.max(1,...values.filter(Number.isFinite),...samples.map(item=>item.mbps).filter(Number.isFinite));
   const ceiling=enterpriseSpeedCeiling(maximum);
-  const datum = (key,value,unit) => make("div",{},glyph(key==="rtt"?"watchdog":key==="loss"?"tune":"statistics"),make("small",{},t(key)),make("strong",{dir:"ltr",className:key==="loss"&&Number.isFinite(value)&&value<1?"enterprise-good-value":""},Number.isFinite(value)?displayNumber(value,2)+" "+unit:"—"));
+  const comparable=state.history.filter(entry=>entry.mode==="managed").filter(entry=>{
+    if(!saved||!entry||entry===saved)return false;
+    const m=entry.measurement||entry.winner||{};
+    return entry.foreign_ip===saved.foreign_ip&&m.engine===savedResult?.engine&&m.transport===savedResult?.transport;
+  })[0];
+  const previousResult=comparable?.measurement||comparable?.winner;
+  const datum = (key,value,unit) => {
+    const delta=enterprisePercentChange(value,previousResult?.[key]);
+    return make("div",{},key==="loss"?make("span",{className:"enterprise-loss-symbol","aria-hidden":"true"},"%"):glyph("watchdog"),make("small",{},t(key)),make("div",{className:"enterprise-speed-metric-value"},make("strong",{dir:"ltr",className:key==="loss"&&Number.isFinite(value)&&value<1?"enterprise-good-value":""},Number.isFinite(value)?displayNumber(value,2)+" "+unit:"—"),Number.isFinite(delta)?make("small",{className:"enterprise-speed-delta"+(delta<=0?" good":""),title:t("enterprisePreviousTest"),dir:"ltr"},(delta>0?"+":"")+num(delta,1)+"%"):null));
+  };
   const root = $("speed-meter");
   const traces=[down,up], colors=["#ff7946","#56cfff"];
   const gauges=values.map((value,index)=>{
@@ -3338,7 +3455,8 @@ function renderSpeedMeter() {
   });
   const panels=traces.map((trace,index)=>{
     const canvas=make("canvas",{"aria-hidden":"true",className:"speed-trail"});
-    const panel=make("div",{className:"card enterprise-speed-trace"},make("div",{className:"enterprise-speed-trace-header"},make("h3",{className:index?"enterprise-legend-rx":"enterprise-legend-tx"},t(index?"tx":"rx")+" (Mbps)"),make("strong",{dir:"ltr"},Number.isFinite(values[index])?displayNumber(values[index],2)+" Mbps":"—")),canvas);
+    const panel=make("div",{className:"card enterprise-speed-trace"},make("div",{className:"enterprise-speed-trace-header"},make("h3",{className:index?"enterprise-legend-rx":"enterprise-legend-tx"},t(index?"tx":"rx")+" (Mbps)"),make("div",{className:"enterprise-speed-trace-value"},make("strong",{dir:"ltr"},Number.isFinite(values[index])?displayNumber(values[index],2)+" Mbps":"—"),
+      Number.isFinite(enterprisePercentChange(values[index],previousResult?.[index?"ul_mbps":"mbps"]))?make("span",{className:"enterprise-change-badge",title:t("enterprisePreviousTest")},num(enterprisePercentChange(values[index],previousResult?.[index?"ul_mbps":"mbps"]),1)+"%"):null)),canvas);
     canvas.addEventListener("pointermove",e=>{
       const ratio=(e.clientX-canvas.getBoundingClientRect().left)/Math.max(1,canvas.clientWidth);
       const point=trace.reduce((best,x)=>Math.abs(x.progress-ratio)<Math.abs((best?.progress??-10)-ratio)?x:best,null);
@@ -3359,7 +3477,7 @@ function renderSpeedMeter() {
   const rerun=button([glyph("restart"),make("span",{},t("enterpriseRunAgain"))],{id:"enterprise-speed-rerun",disabled:$("speed-start").disabled||job&&!job.finished?"":null,onclick:()=>$("speed-start").click()});
   const exportResult=button([glyph("download"),t("exportCSV")],{disabled:final?null:"",onclick:()=>exportRows("kerov-speed-test",[[t("engine"),t("rx"),t("tx"),t("rtt"),t("loss"),t("jitter")],[final?.engine,final?.mbps,final?.ul_mbps,final?.rtt,final?.loss,final?.jitter]])});
   replace(root,make("div",{className:"card-heading enterprise-speed-result-head"},make("div",{className:"enterprise-speed-status"},make("span",{className:"enterprise-result-dot"+(statusGood?" good":"")}),make("h2",{},status),
-    date?make("small",{},ltr(date)):null,duration?make("small",{},t("measureDuration")+": "+num(duration)+" s"):null),
+    date?make("small",{},ltr(enterpriseDateLabel(date))):null,duration?make("small",{},t("enterpriseDuration")+": "+num(duration)+" s"):null),
     make("div",{className:"enterprise-speed-result-actions"},job&&!job.finished?button(t("cancel"),{onclick:()=>cancelWorkflow(job)},"danger"):rerun,exportResult)),
     make("div",{className:"enterprise-speed-gauges"},gauges.map(g=>g.frame)),
     samples.at(-1)?.warming&&!result?make("p",{className:"meter-warm"},t("measureWarming")):null,
@@ -3372,14 +3490,14 @@ function renderSpeedMeter() {
 }
 
 function drawSpeedDial(canvas,speed,ceiling,color="#ff7946") {
-  const mobile=mobileTopology(),W=410,H=mobile?225:296;
+  const mobile=mobileTopology(),W=410,H=mobile?225:280;
   canvas.width=W*3;canvas.height=H*3;
   const ctx=canvas.getContext("2d");ctx.scale(3,3);
-  const cx=205,cy=mobile?181:185,r=mobile?139:158,reflectionY=mobile?213:276;
-  const start=Math.PI*(mobile?.94:.80),span=Math.PI*(mobile?1.12:1.40),end=start+span;
+  const cx=205,cy=mobile?177:176,r=mobile?139:151,reflectionY=mobile?208:259;
+  const start=Math.PI*(mobile?.94:.85),span=Math.PI*(mobile?1.12:1.30),end=start+span;
   const known=Number.isFinite(speed)&&speed>=0,progress=known?Math.min(1,speed/ceiling):0;
   const light=document.documentElement.dataset.theme==="light",blue=color==="#56cfff";
-  const bright=blue?"#b6f7ff":"#fff0c1",saturated=blue?"#05b8ff":"#ff631e",deep=blue?"#1e70bb":"#aa391f";
+  const bright=blue?"#c8f7ff":"#ffedb9",saturated=blue?"#00b8ed":"#ff641c",deep=blue?"#125c99":"#ae4219";
   const steel=light?"#becdd6":"#94c3e1",black=light?"#c3d5e0":"#081019";
   const linear=(stops,x=0,y=0,x2=0,y2=H)=>{
     const g=ctx.createLinearGradient(x,y,x2,y2);stops.forEach(([p,c])=>g.addColorStop(p,c));return g;
@@ -3395,53 +3513,55 @@ function drawSpeedDial(canvas,speed,ceiling,color="#ff7946") {
   const ellipse=(rx,ry,stroke,w)=>{ctx.beginPath();ctx.ellipse(cx,reflectionY,rx,ry,0,0,2*Math.PI);ctx.strokeStyle=stroke;ctx.lineWidth=w;ctx.stroke();};
   // Separate dimensional translucent plinth below the instrument; no raster art.
   if(!light){
-    ctx.save();ctx.translate(cx,reflectionY);ctx.scale(1,.10);
-    const pool=radial([[0,"#168bcb69"],[.28,"#065a9c46"],[.75,"#174d791d"],[1,"#16497600"]],0,0,196);
+    ctx.save();ctx.translate(cx,reflectionY);ctx.scale(1,.12);
+    const pool=radial([[0,"#37d5ffb8"],[.17,"#0a92fa7d"],[.38,"#065caa65"],[.73,"#174d7930"],[1,"#16497600"]],0,0,197);
     ctx.beginPath();ctx.arc(0,0,196,0,2*Math.PI);ctx.fillStyle=pool;ctx.fill();ctx.restore();
-    for(const [rx,ry,alpha] of [[196,12,.18],[181,10,.34],[170,8,.50],[154,6,.17]]){
-      ctx.globalAlpha=alpha;ellipse(rx,ry,"#70caff",.85);
+    for(const [rx,ry,alpha] of [[197,14,.32],[181,12,.51],[169,10,.73],[154,8,.25]]){
+      ctx.globalAlpha=alpha;ellipse(rx,ry,"#48cfff",.8);
     }
     ctx.globalAlpha=1;
-    ctx.save();ctx.translate(cx,reflectionY+2);ctx.scale(1,.16);
-    ctx.beginPath();ctx.arc(0,0,57,0,2*Math.PI);
-    ctx.fillStyle=radial([[0,"#b2f6ffcc"],[.18,"#48cfff88"],[.45,"#32afff38"],[1,"#31aaff00"]],0,0,57);
+    ctx.save();ctx.translate(cx,reflectionY+2);ctx.scale(1,.13);
+    ctx.beginPath();ctx.arc(0,0,72,0,2*Math.PI);
+    ctx.fillStyle=radial([[0,"#ffffffec"],[.17,"#b3f6ffd4"],[.40,"#38c8ff90"],[1,"#31aaff00"]],0,0,72);
     ctx.fill();ctx.restore();
   }else{ellipse(178,10,"#6e9ebd66",1);}
   // Convex dark instrument face and finely chamfered metallic ring.
   ctx.beginPath();ctx.arc(cx,cy,r+18,start,end);ctx.lineTo(cx+Math.cos(end)*(r-1),cy+Math.sin(end)*(r-1));ctx.arc(cx,cy,r-1,end,start,true);ctx.closePath();
   ctx.fillStyle=radial([[0,black],[.73,black],[.84,light?"#dce8ee":"#102534"],[.95,light?"#91aebf":"#315778"],[1,steel]]);ctx.fill();
-  const face=radial([[0,light?"#fafcff":"#111a24"],[.58,light?"#e6edf2":"#0b141e"],[.85,light?"#d4e4ee":"#07121d"],[1,light?"#9fb5c8":"#152c44"]]);
+  const face=radial([[0,light?"#fafcff":"#101c27"],[.58,light?"#e6edf2":"#081019"],[.79,light?"#d4e4ee":"#07121a"],[.88,light?"#a4bbc8":"#152a3a"],[.97,light?"#c7d7e3":"#183a52"],[1,light?"#9fb5c8":"#0a1a2a"]]);
   ctx.beginPath();ctx.arc(cx,cy,r-8,start,end);ctx.closePath();ctx.fillStyle=face;ctx.fill();
-  const metal=linear([[0,"#e7f6ff"],[.10,"#9cbbd5"],[.34,"#466785"],[.67,"#172c42"],[.85,"#597d9d"],[1,"#203b55"]],55,0,343,H);
+  const metal=linear([[0,"#dbeefb"],[.12,"#91b6d6"],[.25,"#6b8da9"],[.46,"#3d5a77"],[.70,"#162f47"],[.87,"#395c77"],[1,"#142638"]],80,0,325,H);
+  const bezel=radial([[0,black],[.81,black],[.85,"#16334b"],[.87,"#5a7c9a"],[.88,"#bdd8ec"],[.89,"#557a98"],[.91,"#213a54"],[.95,"#3a6482"],[.98,"#9db9d6"],[1,"#263e53"]]);
   ctx.shadowColor=light?"#557c8b33":"#000";ctx.shadowBlur=10;
   arc(r+19,10,black);ctx.shadowBlur=0;
-  arc(r+18,5,metal);arc(r+22,1.15,light?"#557f98":"#c7e2f5");arc(r+15.2,1.3,light?"#557f98":"#81afd9");arc(r+12.4,2,light?"#a4bfce":"#071724");
-  arc(r+9,4,metal);
-  arc(r,15,linear([[0,light?"#bacbd6":"#35536b"],[.54,light?"#bbcbd3":"#132a40"],[1,light?"#bccbd2":"#20354b"]]));
+  arc(r+15,13,bezel);arc(r+18,5,metal);arc(r+22,.9,light?"#557f98":"#c7e2f5");arc(r+15.2,.9,light?"#557f98":"#81afd9");arc(r+12.4,1.1,light?"#a4bfce":"#071724");
+  arc(r+9,3,metal);
+  arc(r-10,4,light?"#9fb5c8":"#142b3b");
+  arc(r,18,linear([[0,light?"#bacbd6":"#35536b"],[.54,light?"#bbcbd3":"#132a40"],[1,light?"#bccbd2":"#20354b"]]));
   arc(r+7.8,1.2,light?"#9fb6bf":"#7b9fbb");arc(r-8.5,1.2,light?"#8ca4b4":"#507a9a");
   if(progress>0){
     const to=start+span*progress;
-    const tube=radial([[0,color],[.80,deep],[.83,saturated],[.855,color],[.88,bright],[.897,color],[.92,saturated],[1,deep]]);
-    ctx.shadowColor=color;ctx.shadowBlur=19;arc(r,15,tube,start,to);ctx.shadowBlur=0;
-    arc(r+6.6,1.4,bright,start,to);arc(r-6.7,1.3,bright,start,to);arc(r+3.1,.7,"#fffcf3",start,to);
+    const tube=radial([[0,color],[.805,deep],[.825,saturated],[.845,color],[.865,bright],[.882,color],[.90,saturated],[.915,bright],[.94,deep],[1,deep]]);
+    ctx.shadowColor=color;ctx.shadowBlur=21;arc(r,18,tube,start,to);ctx.shadowBlur=0;
+    arc(r+8.1,1.1,bright,start,to);arc(r-8.1,1.1,bright,start,to);arc(r+4.4,.85,"#fff8dfbb",start,to);
     // Specular upper reflection. Glows remain static when the measurement does.
-    arc(r+20.4,1.1,"#ffffffb5",Math.max(start,Math.PI*1.12),Math.min(end,Math.PI*1.7));
+    arc(r+20.4,.85,"#ffffff88",Math.max(start,Math.PI*1.12),Math.min(end,Math.PI*1.7));
   }
   ctx.lineCap="butt";
   for(let i=0;i<=60;i++){
     const a=start+span*i/60,major=i%6===0,mid=i%3===0,inside=polar(a,r-(major?21:mid?11:6)),outside=polar(a,r+6);
     ctx.beginPath();ctx.moveTo(...inside);ctx.lineTo(...outside);
-    ctx.strokeStyle=i/60<=progress?(i%6===0?"#fffaf0":"#ffffffaa"):(light?"#6b8190":"#8ca8baaa");ctx.lineWidth=major?1.1:mid?.75:.45;ctx.stroke();
+    ctx.strokeStyle=i/60<=progress?(i%6===0?"#fffaf0":"#ffffffaa"):(light?"#6b8190":"#8ca8baaa");ctx.lineWidth=major?.9:mid?.65:.42;ctx.stroke();
     if(major){const [x,y]=polar(a,r-(mobile?-30:34));ctx.fillStyle=shade("--fg");ctx.font=(mobile?"bold 13px":"bold 13px")+" sans-serif";ctx.textAlign="center";ctx.textBaseline="middle";
       const val=displayNumber(ceiling*i/60,1);
       const tx=mobile?Math.max(20,Math.min(W-20,x)):x,ty=mobile?Math.max(9,y):y;ctx.fillText(val,tx,ty);}
   }
   // Pointer absent until a measured value exists.
   if(known){
-    const a=start+span*progress,tip=polar(a,r+5),tail=polar(a,r-61),w=polar(a+.012,r-61),v=polar(a-.012,r-61);
+    const a=start+span*progress,tip=polar(a,r+5),tail=polar(a,r-72),w=polar(a+.015,r-72),v=polar(a-.015,r-72);
     ctx.beginPath();ctx.moveTo(...v);ctx.lineTo(...tip);ctx.lineTo(...w);ctx.closePath();
     ctx.fillStyle=bright;ctx.shadowColor=color;ctx.shadowBlur=16;ctx.fill();ctx.shadowBlur=0;
-    ctx.beginPath();ctx.moveTo(...tail);ctx.lineTo(...tip);ctx.lineWidth=2;ctx.strokeStyle=bright;ctx.shadowColor=color;ctx.shadowBlur=9;ctx.stroke();ctx.shadowBlur=0;
+    ctx.beginPath();ctx.moveTo(...tail);ctx.lineTo(...tip);ctx.lineWidth=2.3;ctx.strokeStyle=bright;ctx.shadowColor=color;ctx.shadowBlur=12;ctx.stroke();ctx.shadowBlur=0;
   }
 }
 function drawSpeedTrail(canvas,samples,color="#ff7946",duration=null,sharedMax=null,second=null,secondColor="#56cfff") {
@@ -3469,16 +3589,16 @@ function drawSpeedTrail(canvas,samples,color="#ff7946",duration=null,sharedMax=n
     };
     if(coords.length===1){ctx.beginPath();ctx.arc(...coords[0],2.5,0,Math.PI*2);ctx.fillStyle=c;ctx.fill();return;}
     path();ctx.lineTo(coords.at(-1)[0],bottom);ctx.lineTo(coords[0][0],bottom);ctx.closePath();
-    const fill=ctx.createLinearGradient(0,top,0,bottom);fill.addColorStop(0,c+"87");fill.addColorStop(.5,c+"32");fill.addColorStop(1,c+"02");ctx.fillStyle=fill;ctx.fill();
-    path();ctx.strokeStyle=c;ctx.lineWidth=2.6;ctx.shadowColor=c;ctx.shadowBlur=5;ctx.stroke();ctx.shadowBlur=0;ctx.strokeStyle="#ffffff55";ctx.lineWidth=.8;ctx.stroke();
+    const fill=ctx.createLinearGradient(0,top,0,bottom);fill.addColorStop(0,c+"b4");fill.addColorStop(.48,c+"58");fill.addColorStop(1,c+"04");ctx.fillStyle=fill;ctx.fill();
+    path();ctx.strokeStyle=c;ctx.lineWidth=2.6;ctx.shadowColor=c;ctx.shadowBlur=7;ctx.stroke();ctx.shadowBlur=0;ctx.strokeStyle="#ffffff55";ctx.lineWidth=.8;ctx.stroke();
   };
   draw(points,color);draw(other,secondColor);
 }
 
 Object.assign(translations, {
-  statistics:["Statistics","آمار"], statisticsDesc:["Network and server resources in this session.","ترافیک و منابع سرور در این نشست."],
+  statistics:["Statistics","آمار"], statisticsDesc:["Traffic analytics and engine performance.","تحلیل ترافیک و عملکرد هسته‌ها."],
   statsWindow:["Last two minutes of this session","دو دقیقهٔ اخیر این نشست"],
-  speed:["Speed test","تست سرعت"], speedDesc:["Throughput, latency, jitter and loss over a managed tunnel.","سرعت، پینگ، جیتر و افت در خود تونل."],
+  speed:["Speed Test","تست سرعت"], speedDesc:["Measure point-to-point network performance.","اندازه‌گیری عملکرد شبکه بین دو نقطه."],
   "speed-peer":["Speed test peer","همتای تست سرعت"],
   speedPeerLink:["Pairing link","لینک تست سرعت"], speedPeerReadyStage:["Waiting for test","در انتظار تست"],
   speedPeerReady:["The speed-test peer is ready. Start the measurement on the other server.","همتای تست سرعت آماده است. تست را روی سرور مقابل شروع کن."],
@@ -3521,14 +3641,14 @@ Object.assign(translations, {
   wizardBasicsEntered:["Basics entered","تنظیمات اولیه وارد شده"],wizardNameHelp:["A unique name (letters, digits, _ or -; up to 32 characters).","نام یکتا (حروف، ارقام، _ یا -؛ حداکثر ۳۲ نویسه)."],
   wizardDirectionHint:["Choose which endpoint listens for the tunnel connection.","انتخاب کنید کدام سرور منتظر اتصال تونل بماند."],
   wizardEngineHint:["Transport-specific settings follow in the next steps.","تنظیمات ویژهٔ ترنسپورت در مراحل بعدی قرار دارند."],
-  wizardDirectionReverse:["Iran listens · Foreign connects","ایران شنونده · سرور خارج متصل می‌شود"],wizardDirectionDirect:["Foreign listens · Iran connects","خارج شنونده · سرور ایران متصل می‌شود"],
+  wizardDirectionReverse:["Iran listens · Peer connects","ایران شنونده · همتا متصل می‌شود"],wizardDirectionDirect:["Peer listens · Iran connects","همتا شنونده · ایران متصل می‌شود"],
   wizardDirectTunnel:["Direct tunnel","تونل مستقیم"],wizardReverseTunnel:["Reverse tunnel","تونل معکوس"],
   wizardDocumentation:["Documentation","راهنما"],wizardConcepts:["Tunnel concepts","مفاهیم تونل"],wizardConceptsHint:["Create a tunnel on the Iran server, then apply its pairing link on the foreign server.","تونل را در سرور ایران ایجاد و سپس لینک همگام‌سازی آن را در سرور خارج وارد کنید."],
   wizardDirectionGuide:["Direct vs. reverse tunnel","تونل مستقیم و معکوس"],wizardDirectionGuideHint:["Direct connects from Iran to the listening foreign server. Reverse connects from abroad to the listening Iran server.","در مستقیم، ایران به سرور خارج شنونده وصل می‌شود؛ در معکوس، خارج به ایران شنونده وصل می‌شود."],
   wizardEngineCompare:["Engine comparison","مقایسه هسته‌ها"],wizardEngineCompareHint:["Benchmark measures the supported engine and transport combinations before you choose a route.","بنچمارک ترکیب‌های هسته و ترنسپورت سازگار را پیش از انتخاب مسیر اندازه‌گیری می‌کند."],
   wizardSecurityHelp:["Security & pairing link","امنیت و لینک همگام‌سازی"],wizardSecurityHelpHint:["Do not share the private pairing link or access credentials. Import a link generated by your own server only.","لینک خصوصی همگام‌سازی یا اطلاعات ورود را منتشر نکنید. تنها لینک تولیدشده در سرور خود را وارد کنید."],
   wizardCancel:["Cancel","انصراف"],wizardAuth:["Access credentials","اطلاعات دسترسی"],wizardNoEngine:["No compatible engine is available for this direction.","هستهٔ سازگار با این جهت در دسترس نیست."],
-  wizardRouteDirection:["Connection direction","جهت اتصال"],
+  wizardRouteDirection:["Connection direction","جهت اتصال"],wizardLocalEndpoint:["Local endpoint","نقطهٔ اتصال محلی"],wizardPeerEndpoint:["Peer endpoint","نقطهٔ اتصال همتا"],wizardLocalCaption:["Local · Iran","محلی · ایران"],wizardPeerCaption:["Peer · Foreign","همتا · خارج"],wizardSelectedEngine:["Selected","انتخاب‌شده"],wizardTransportDetails:["Security and forwarding settings are configured in the next steps.","تنظیمات امنیت و فوروارد در مراحل بعدی پیکربندی می‌شوند."],
   wizardSteps:["Tunnel setup steps","مراحل ساخت تونل"], wizardDestination:["Destination","مقصد"],
   wizardProtocol:["Engine & protocol","هسته و پروتکل"], wizardSecurity:["Security & ports","امنیت و پورت‌ها"],
   wizardFinish:["Review & create","بررسی و ساخت"], wizardImport:["Apply sync link","اعمال لینک همگام‌سازی"],
@@ -3735,7 +3855,8 @@ async function loadSettings(partial = false) {
 function wizardAddress(key, required = false, family) {
   const d = state.create.draft;
   const iran = key === "iranIp";
-  return controlField(t(iran ? "endpointIr" : "endpointForeign"),
+  const label=t(iran ? "endpointIr" : "endpointForeign");
+  return controlField(required?make("span",{},label,make("b",{className:"enterprise-required","aria-hidden":"true"}," *")):label,
     make("input",{dir:"ltr",name:key,value:d[key],required:required ? "" : null,
       inputmode:"text",spellcheck:"false",placeholder:family === 6 ? (iran ? "2001:db8::1" : "2001:db8::2") : (iran ? "192.0.2.1" : "192.0.2.2"),
       oninput:event => {d[key] = event.target.value.trim();}}),"topology");
@@ -3743,7 +3864,7 @@ function wizardAddress(key, required = false, family) {
 
 function wizardChoiceCards(options, selected, update, group, compact=false) {
   return make("div",{className:"enterprise-choice-grid"+(compact?" compact":""),role:"group","aria-label":t(group)},options.map(([id,title,description])=>
-    make("button",{type:"button",className:"choice enterprise-choice","aria-pressed":String(selected===id),onclick:()=>update(id)},
+    make("button",{type:"button",className:"choice enterprise-choice","data-wizard-choice":id,"aria-pressed":String(selected===id),title:description||title,"aria-label":description?title+" — "+description:title,onclick:()=>update(id)},
       make("span",{className:"enterprise-choice-radio","aria-hidden":"true"}),make("span",{},make("strong",{},title),description?make("small",{},description):null))));
 }
 function wizardSelect(id,label,options,selected,onchange,icon) {
@@ -3767,11 +3888,13 @@ function wizardDestination(c) {
       wizardChoiceCards([["iran",t("iranRole"),t("iranDesc")],["foreign",t("foreignRole"),t("foreignDesc")]],c.role,role=>chooseCreation({role}),"roleSection",true)),
     c.role==="iran"?make("div",{className:"enterprise-basics-direction"},make("strong",{},t("direction"),make("b",{className:"enterprise-required","aria-hidden":"true"}," *")),
       wizardChoiceCards(modeChoices,d.direction,direction=>chooseCreation({direction}),"direction")):null,
-    c.role==="iran"&&engine?make("div",{className:"enterprise-engine-fields"},
+    c.role==="iran"&&engine?make("div",{className:"enterprise-engine-fields enterprise-engine-full"},
       wizardSelect("wizard-engine-choice",t("engine"),engines.map(item=>[item.id,item.title]),d.engine,choice=>chooseCreation({engine:choice}),"topology"),
+      make("small",{className:"enterprise-field-help"},t("wizardSelectedEngine")+": "+engine.title)):c.role==="iran"?make("p",{className:"error",role:"alert"},t("wizardNoEngine")):null,
+    c.role==="iran"?make("div",{className:"field-grid enterprise-endpoints"},wizardAddress("iranIp",true),wizardAddress("foreignIp")):null,
+    c.role==="iran"&&engine?make("div",{className:"enterprise-engine-fields enterprise-transport-full"},
       wizardSelect("wizard-transport-choice",t("transport"),engine.transports.map(item=>[item.id,item.id]),d.transport,choice=>chooseCreation({transport:choice}),"layers"),
-      make("small",{className:"enterprise-field-help"},t("wizardEngineHint"))):c.role==="iran"?make("p",{className:"error",role:"alert"},t("wizardNoEngine")):null,
-    c.role==="iran"?make("div",{className:"field-grid enterprise-endpoints"},wizardAddress("iranIp",true),wizardAddress("foreignIp")):null);
+      make("small",{className:"enterprise-field-help"},t("wizardTransportDetails"))):null);
 }
 
 function wizardProtocols(c) {
@@ -3808,24 +3931,31 @@ function renderWizardPreview(){
   const label=(title,value,supplied)=>make("div",{className:"enterprise-route-end"},
     make("strong",{},make("i",{className:"enterprise-end-dot"+(supplied?" provided":""),"aria-hidden":"true"}),title),
     make("bdi",{dir:"ltr"},shown(value)));
-  const caption=(title,value)=>make("div",{className:"enterprise-route-caption-item"},make("i",{"aria-hidden":"true"}),make("strong",{},title),make("small",{},shown(value)));
+  const caption=(title,value,supplied)=>make("div",{className:"enterprise-route-caption-item"},make("i",{className:supplied?"provided":"","aria-hidden":"true"}),make("strong",{},title),make("small",{},shown(value)));
+  const arrowPath=d.direction==="reverse"?"M96 8H5m0 0 7-4M5 8l7 4":"M4 8H95m0 0-7-4m7 4-7 4";
+  const arrow=side=>advancedSVG("svg",{class:`enterprise-route-direction-arrow ${side}`,viewBox:"0 0 100 16",preserveAspectRatio:"none",fill:"none",stroke:"currentColor","stroke-width":"1.45","stroke-linecap":"round","stroke-linejoin":"round","aria-hidden":"true"},[advancedSVG("path",{d:arrowPath})]);
+  const localLabel=foreign?t("endpointIr"):t("wizardLocalEndpoint"),peerLabel=foreign?t("endpointForeign"):t("wizardPeerEndpoint");
   const diagram=make("div",{className:"enterprise-route-scene"},
-    make("div",{className:"enterprise-route-endpoints"},label(t("endpointIr"),foreign?null:d.iranIp,!foreign&&iranOK),label(t("endpointForeign"),foreign?null:d.foreignIp,!foreign&&foreignOK)),
+    make("div",{className:"enterprise-route-endpoints"},label(localLabel,foreign?null:d.iranIp,!foreign&&iranOK),label(peerLabel,foreign?null:d.foreignIp,!foreign&&foreignOK)),
+    make("div",{className:"enterprise-route-floor","aria-hidden":"true"}),
     make("img",{className:"enterprise-route-art",src:"/kerov-route-draft.webp",width:"1500",height:"600",alt:"",decoding:"async","aria-hidden":"true"}),
-    make("div",{className:"enterprise-route-caption"},caption(t("iranRole"),foreign?null:d.iranIp),
-      make("div",{className:"enterprise-route-caption-item enterprise-route-transport"},make("i",{"aria-hidden":"true"}),make("strong",{},t("transport"),make("span",{className:"enterprise-connection-direction","aria-label":t("wizardRouteDirection")+": "+(foreign?t("wizardPending"):t(d.direction))},foreign?null:glyph(d.direction==="reverse"?"reverse":"direct"))),
+    make("div",{className:"enterprise-route-caption"},caption(foreign?t("iranRole"):t("wizardLocalCaption"),foreign?null:d.iranIp,!foreign&&iranOK),
+      make("div",{className:"enterprise-route-caption-item enterprise-route-transport"},make("i",{className:!foreign&&transportOK?"provided":"","aria-hidden":"true"}),
+        make("strong",{"aria-label":t("transport")+" · "+t("wizardRouteDirection")+": "+(foreign?t("wizardPending"):t(d.direction))},!foreign&&transportOK?arrow("before"):null,t("transport"),!foreign&&transportOK?arrow("after"):null),
         make("small",{},foreign?t("wizardImport"):engine?.title??"—",!foreign&&transportOK?" / "+d.transport:"")),
-      caption(t("foreignRole"),foreign?null:d.foreignIp)));
+      caption(foreign?t("foreignRole"):t("wizardPeerCaption"),foreign?null:d.foreignIp,!foreign&&foreignOK)));
   // The marks only confirm draft inputs and choices, not server-side or network validation.
   const row=(key,value,supplied)=>make("div",{className:"enterprise-validation-row"},make("span",{className:supplied?"enterprise-checked":"enterprise-pending","aria-label":t(supplied?"wizardProvided":"wizardPending")},supplied?glyph("check"):"·"),make("span",{},key),make("bdi",{},shown(value)));
   const secretFields=c.schema?.fields?.filter(field=>field.secret)||[];
   const secretProvided=secretFields.length>0&&secretFields.every(field=>presentValue(String(d.values[field.id]??field.value??"")));
   const explicitMappings=d.ports.filter(port=>Number.isInteger(Number(port.bind))&&Number(port.bind)>0&&Number(port.bind)<=65535&&Number.isInteger(Number(port.target))&&Number(port.target)>0&&Number(port.target)<=65535);
+  const defaultMapping=d.ports.length===0&&c.schema?.ports?.default443===true;
+  const mappingValue=explicitMappings.length===1&&d.ports.length===1?String(explicitMappings[0].bind)+" → "+String(explicitMappings[0].target):defaultMapping?"443 → 443":d.ports.length?num(explicitMappings.length)+" / "+num(d.ports.length):null;
   const rows=foreign ? [row(t("roleSection"),t("foreignRole"),true),row(t("link"),t(presentValue(d.link)?"wizardProvided":"wizardPending"),presentValue(d.link))] : [
     row(t("tunnelName"),d.name,nameOK),row(t("roleSection"),t("iranRole")+" · "+t(d.direction),transportOK),
     row(t("engine"),engine?engine.title+(transportOK?" / "+d.transport:""):null,transportOK),
     row(t("endpointIr"),d.iranIp,iranOK),row(t("endpointForeign"),d.foreignIp,foreignOK),
-    row(t("forward"),d.ports.length?num(explicitMappings.length)+" / "+num(d.ports.length):null,d.ports.length>0&&explicitMappings.length===d.ports.length),
+    row(t("forward"),mappingValue,defaultMapping||d.ports.length>0&&explicitMappings.length===d.ports.length),
     ...(secretFields.length?[row(t("wizardAuth"),t(secretProvided?"wizardProvided":"wizardPending"),secretProvided)]:[])];
   target.replaceChildren(make("header",{className:"enterprise-preview-heading"},make("div",{className:"enterprise-preview-heading-main"},glyph("topology"),make("div",{},make("h3",{},t("wizardPreview")),make("p",{className:"muted enterprise-preview-note"},t("wizardPreviewHint")))),tag(t(basicsOK?"wizardBasicsEntered":"wizardDraft"),basicsOK?"good":"")),
     diagram,make("section",{className:"enterprise-validation"},make("header",{className:"enterprise-validation-head"},make("span",{className:"enterprise-validation-icon"+(basicsOK?" good":""),"aria-hidden":"true"},glyph(basicsOK?"check":"settings")),make("div",{},make("h3",{},t("wizardInputSummary")),make("p",{className:"muted"},t("wizardInputSummaryHint")))),...rows));
@@ -3833,7 +3963,7 @@ function renderWizardPreview(){
 function wizardGuideRail(){
   const help=[["wizardConcepts","wizardConceptsHint"],["wizardDirectionGuide","wizardDirectionGuideHint"],["wizardEngineCompare","wizardEngineCompareHint"],["wizardSecurityHelp","wizardSecurityHelpHint"]];
   return make("aside",{className:"enterprise-wizard-help","aria-label":t("wizardDocumentation")},
-    make("h3",{},glyph("layers"),t("wizardDocumentation")),help.map(([title,hint])=>make("details",{},
+    make("h3",{},advancedSVG("svg",{viewBox:"0 0 24 24",class:"k-icon",fill:"none",stroke:"currentColor","stroke-width":"1.75","stroke-linecap":"round","stroke-linejoin":"round","aria-hidden":"true"},[advancedSVG("path",{d:"M12 5c-3-3-7-3-10-1v15c3-2 7-2 10 1 3-3 7-3 10-1V4c-3-2-7-2-10 1v15"})]),t("wizardDocumentation")),help.map(([title,hint])=>make("details",{},
       make("summary",{},t(title),advancedSVG("svg",{viewBox:"0 0 16 16",class:"enterprise-guide-arrow",fill:"none",stroke:"currentColor","stroke-width":"1.5","stroke-linecap":"round","stroke-linejoin":"round","aria-hidden":"true"},[advancedSVG("path",{d:"M3 13 13 3M5 3h8v8"})])),make("p",{},t(hint)),title==="wizardEngineCompare"?button(t("bench"),{onclick:()=>navigate("bench")}):null)));
 }
 
@@ -4076,7 +4206,7 @@ Object.assign(translations, {
   balCreateMember:["Create member tunnel","ساخت تونل برای گروه فعال"],
   balMemberPorts:["Kerov will choose free internal ports and use the group's existing public port and destination. Apply the link on the exit and then add the member.","Kerov پورت‌های داخلی آزاد را انتخاب می‌کند و از همان پورت عمومی و مقصد گروه استفاده می‌کند. لینک را در خروجی وارد کنید و سپس عضو را اضافه کنید."],
   settings:["Settings","تنظیمات"],
-  settingsDesc:["Manage the administrator password for this panel.","رمز ورود مدیر پنل را تغییر دهید."],
+  settingsDesc:["Manage access, authentication, audit, backup, and system updates.","مدیریت دسترسی، احراز هویت، گزارش، پشتیبان و به‌روزرسانی سیستم."],
   changePassword:["Change password","تغییر رمز ورود"],
   currentPassword:["Current password","رمز فعلی"],
   newPassword:["New password","رمز جدید"],
@@ -4323,20 +4453,26 @@ function advancedBalanceMap(view) {
     const [label,tone]=status(row),preferred=!!(view.active&&(row.preferred||row.name===view.preferred||row.name===view.manualPath));
     return make("div",{className:"adv-backend "+(tone||"unknown")+(preferred?" selected":"")+(activeConnections(row)?" carrying":"")},
       glyph("cores"),
-      make("div",{},make("strong",{dir:"auto"},row.name||"—"),make("small",{dir:"auto"},[row.engine,row.transport].filter(Boolean).join(" / ")||"—")),
+      make("div",{},make("strong",{dir:"auto",title:row.name||"—"},row.name||"—"),make("small",{dir:"auto"},[row.engine,row.transport].filter(Boolean).join(" / ")||"—")),
       make("div",{className:"enterprise-route-state"},Number.isFinite(row.weight)?make("strong",{dir:"ltr"},num(row.weight,1)):null,tag(t(label),tone),
         Number.isFinite(row.speed)?make("small",{className:"enterprise-route-sample",dir:"ltr"},num(row.speed,1)+" Mbps · "+t("balSample")):null));
   });
   const fabric=advancedSVG("svg",{class:"adv-routing-lines",viewBox:"0 0 1000 500",preserveAspectRatio:"none","aria-hidden":"true"});
-  fabric.dataset.linkSignature=JSON.stringify([!!view.active,list.map(row=>[row.name,status(row)[1],!!(row.preferred||row.name===view.preferred||row.name===view.manualPath),activeConnections(row)])]);
+  fabric.dataset.linkSignature=JSON.stringify([!!view.active,(view.protocols||[]).map(p=>[p,routes.some(row=>!row.draining&&Number.isFinite(row[p==="udp"?"udpActive":"active"])&&row[p==="udp"?"udpActive":"active"]>0&&(p==="udp"?row.udpHealthy:row.healthy&&row.routingBlock!=="destination"))]),list.map(row=>[row.name,status(row)[1],!!(row.preferred||row.name===view.preferred||row.name===view.manualPath),activeConnections(row)])]);
   const appendWire=(d,tone)=>{
     fabric.append(advancedSVG("path",{d,class:"enterprise-wire-bed "+tone}),
       advancedSVG("path",{d,class:"adv-route-wire "+tone}),
       advancedSVG("path",{d,class:"enterprise-wire-highlight "+tone}));
   };
-  const ingressD="M 186 215 C 246 215 256 268 309 268 S 382 181 454 184 L 505 189";
-  appendWire(ingressD,view.active?(list.some(activeConnections)?"selected":"ready"):"unknown");
-  if(list.some(activeConnections))fabric.append(routeStream(ingressD,"routing"));
+  const protocols=(view.protocols||[]).filter(p=>p==="tcp"||p==="udp");
+  for(const [index,protocol] of (protocols.length?protocols:[""]).entries()){
+    const y=protocols.length>1?160+index*118:210;
+    const field=protocol==="udp"?"udpActive":"active";
+    const carrying=view.active&&routes.some(row=>!row.draining&&Number.isFinite(row[field])&&row[field]>0&&(protocol==="udp"?row.udpHealthy:row.healthy&&row.routingBlock!=="destination"));
+    const d=`M 184 ${y} C 282 ${y} 270 ${300-index*120} 343 ${300-index*120} S 414 195 505 189`;
+    appendWire(d,view.active?(carrying&&index===0?"selected":"ready"):"unknown");
+    if(carrying)fabric.append(routeStream(d,"routing",index));
+  }
   for(const [index,row] of list.entries()){
     const y=82+336*(index+.5)/Math.max(1,list.length),[,tone]=status(row);
     const chosen=!!(view.active&&(row.preferred||row.name===view.preferred||row.name===view.manualPath));
@@ -4348,14 +4484,16 @@ function advancedBalanceMap(view) {
   const col=(k,value)=>make("div",{className:"adv-stat"},make("small",{},t(k)),make("strong",{dir:"auto"},value));
   const floor=advancedSVG("svg",{class:"enterprise-balance-world",viewBox:"75 344 930 165",preserveAspectRatio:"xMidYMid meet","aria-hidden":"true"});
   if(typeof enterpriseWorldFloor==="function")enterpriseWorldFloor(floor);
-  const protocols=(view.protocols||[]).filter(p=>p==="tcp"||p==="udp");
+  list.slice(0,4).forEach((row,index)=>{
+    if(activeConnections(row))floor.append(enterpriseFloorArc(index,!!(row.preferred||row.name===view.preferred||row.name===view.manualPath)));
+  });
   const ingressChips=(protocols.length?protocols:[""]).map(protocol=>make("div",{className:"enterprise-routing-chip"},
     glyph("tunnels"),make("div",{},make("strong",{dir:"auto"},view.listenPort?joined(":",view.listenAddress,view.listenPort):"—"),
       make("small",{},[protocol.toUpperCase(),Number.isFinite(activeTotal(protocol==="udp"?"udpActive":"active"))?num(activeTotal(protocol==="udp"?"udpActive":"active"))+" "+t("active"):""].filter(Boolean).join(" · ")||"—"))));
   return make("section",{className:"adv-balance-scene"},
     make("div",{className:"adv-balance-title"},make("div",{},make("h3",{},t("advRoutingFabric")),make("p",{},t("advRoutingHint"))),
       tag(t(view.active?"balOn":"balOff"),view.active?"good":"")),
-    make("div",{className:"adv-router-topology enterprise-routing-scene"},floor,fabric,
+    make("div",{className:"adv-router-topology enterprise-routing-scene"},floor,fabric,make("small",{className:"ent-map-schematic-label"},state.lang==="fa"?"مسیرهای منطقی؛ نه موقعیت جغرافیایی":"Logical routes · not geographic"),
       make("div",{className:"adv-ingress enterprise-routing-plane"},enterprisePortraitPane("left"),
         make("h3",{},t("advIngress")),ingressChips),
       make("div",{className:"adv-router-body enterprise-routing-plane"},enterprisePortraitPane("middle"),
@@ -4371,7 +4509,7 @@ function advancedBalanceMap(view) {
     make("div",{className:"adv-balance-policy-strip"},col("advRoutePolicy",view.appliedStrategy?balanceStrategyLabel(view.appliedStrategy):"—"),
       col("balPreferred",view.active?(view.preferred||view.manualPath||"—"):"—"),
       col("balUsableRoutes",view.active?num(routes.filter(row=>!row.draining&&(row.udpHealthy||row.healthy&&row.routingBlock!=="destination")).length)+" / "+num(configured.length):num(configured.length))),
-    view.active&&routes.length?make("section",{className:"adv-route-table"},make("h3",{},t("advRouteTable")),
+    view.active&&routes.length?make("section",{className:"adv-route-table"},make("h3",{},t("entBackends")+" ("+num(routes.length)+")"),
       enterpriseResponsiveTable(["name","status","balWeight","balActive","balLatency","balAssigned"].map(t),routes.map(row=>{
         const [label,tone]=status(row);return [make("strong",{dir:"auto",className:(row.preferred||row.name===view.preferred||row.name===view.manualPath)?"adv-route-preferred":""},row.name),tag(t(label),tone),num(row.weight,1),
           num(row.active),Number.isFinite(row.latency)?num(row.latency,1)+" ms":"—",num(row.total)];
@@ -4425,7 +4563,8 @@ function renderBalanceStatus(view, force = false) {
   }else status.replaceChildren(scene);
   status.prepend(make("p", {}, t(view.active ? "balOn" : "balOff") +
     (view.active ? " · " + (view.protocols || ["tcp"]).join(" / ").toUpperCase() + " " + joined(":",view.listenAddress,view.listenPort) : "")));
-  if(routeTable)status.append(routeTable);
+  const routeOverview=routeTable?make("section",{className:"enterprise-route-overview"},routeTable):null;
+  if(routeOverview)status.append(routeOverview);
   const routes=view.routes||[];
   $("route-counts").replaceChildren(...(view.active?pulse([["tcpReady",num(routes.filter(r=>r.healthy).length)+" / "+num(routes.length)],["udpReady",num(routes.filter(r=>r.udpHealthy).length)+" / "+num(routes.length)],["drainCount",num(routes.filter(r=>r.draining).length)]]):[]));
   if (!view.active) return;
@@ -4465,16 +4604,16 @@ function renderBalanceStatus(view, force = false) {
     const lanes=make("section",{className:"route-bars enterprise-distribution-card"});
     for(const protocol of ["tcp","udp"]){
       const field=protocol==="tcp"?"active":"udpActive";
-      const total=view.routes.reduce((n,row)=>n+(row[field]||0),0);
+      const total=view.routes.every(row=>Number.isFinite(row[field]))?view.routes.reduce((n,row)=>n+row[field],0):0;
       if(!total)continue;
       lanes.append(make("h3",{},protocol.toUpperCase()+" · "+t("balActive")+" · "+num(total)));
       for(const row of view.routes){
-        const value=row[field]||0;
+        const value=row[field];
         lanes.append(make("div",{className:"route-share"},ltr(row.name),
           make("progress",{max:total,value,"aria-label":row.name+" "+protocol}),ltr(num(value)+" · "+num(value/total*100,1)+"%")));
       }
     }
-    if(lanes.childElementCount){lanes.prepend(make("h3",{className:"enterprise-distribution-title"},t("entDistribution")));status.append(lanes);}
+    if(lanes.childElementCount){lanes.prepend(make("h3",{className:"enterprise-distribution-title"},t("entDistribution")));(routeOverview||status).append(lanes);}
   }
   if (view.routes.length) status.append(make("div",{className:"balance-route-grid"},view.routes.map(route =>
     balanceRouteCard(route,view.configured.find(row => row.name === route.name)))));
@@ -5080,9 +5219,12 @@ function renderOtpStatus(data) {
   const roles=new Set(["admin",...users.map(u=>u.role).filter(Boolean)]);
   const n=users.length+1;
   if($("enterprise-settings-accounts"))setText("enterprise-settings-accounts",num(n));
+  if($("enterprise-users-count"))setText("enterprise-users-count",num(n));
+  if($("enterprise-roles-count"))setText("enterprise-roles-count",num(roles.size));
   if($("enterprise-settings-roles"))setText("enterprise-settings-roles",num(roles.size));
   const totpCount=typeof data?.adminOtpEnabled==="boolean"?num(users.filter(u=>u.otpEnabled===true).length+(data.adminOtpEnabled?1:0))+" / "+num(n):"—";
   if($("enterprise-settings-otp"))setText("enterprise-settings-otp",totpCount);
+  if($("enterprise-protected-count"))setText("enterprise-protected-count",totpCount);
   if($("enterprise-totp-summary"))setText("enterprise-totp-summary",totpCount+" · "+t("entTOTPDesc"));
   if($("enterprise-users-summary"))setText("enterprise-users-summary",num(n)+" "+t("entAccounts")+" · "+num(roles.size)+" "+t("entRoles"));
   box.replaceChildren(make("div",{className:"diagnostic-summary"},
@@ -5095,6 +5237,9 @@ function renderAudit(report) {
   const root=$("audit-result");
   const rows=Array.isArray(report.events)?report.events:[];
   if($("enterprise-settings-audit"))setText("enterprise-settings-audit",report.available===false?"—":num(rows.length));
+  if($("enterprise-audit-count"))setText("enterprise-audit-count",report.available===false?"—":num(rows.length));
+  const recent=Math.max(...rows.map(event=>new Date(event.time??NaN).getTime()).filter(Number.isFinite));
+  if($("enterprise-audit-last"))setText("enterprise-audit-last",report.available!==false&&Number.isFinite(recent)?new Date(recent).toLocaleString(state.lang==="fa"?"fa-IR":"en-GB"):"—");
   if($("enterprise-audit-summary"))setText("enterprise-audit-summary",report.available===false?t("auditUnavailable"):num(rows.length)+" "+t("entAuditEvents"));
   if(report.available===false){root.replaceChildren(message(t("auditUnavailable")));return;}
   if(!rows.length){root.replaceChildren(message(t("auditEmpty")));return;}
@@ -5168,7 +5313,9 @@ function renderDoctor(report) {
         rows.map(checklist)),
       make("section",{className:"enterprise-doctor-warnings"},make("div",{className:"card-heading"},make("h3",{},t("entDiagnosticWarnings")),make("small",{},num(warnings.length))),
         warnings.length?make("ul",{},warnings.map(w=>make("li",{},glyph("tools"),String(w)))):message(t("doctorNoIssues"))))),
-    make("section",{className:"adv-doctor-service-list"},make("h3",{},t("doctorServices")),services.length?
+    make("section",{className:"enterprise-diagnostic-snapshot"},make("div",{className:"card-heading"},make("h3",{},t("entReportSnapshot")),make("small",{},checkedAt?new Date(checkedAt).toLocaleString(state.lang==="fa"?"fa-IR":"en-GB"):"—")),
+      make("div",{className:"enterprise-report-lines"},rows.map(([label,summary,tone])=>make("div",{},make("span",{className:"enterprise-report-level "+(tone||"unknown")},labelFor(tone)),make("strong",{},t(label)),make("span", {dir:"auto"},summary))))),
+    make("section",{className:"adv-doctor-service-list"},make("h3",{},t("entReportDetail")),services.length?
       enterpriseResponsiveTable(["name","status","auditOutcome","doctorReason","ram","doctorCpuTime","doctorRestarts","doctorConfig"].map(t),
         services.map(row=>[ltr(row.name),serviceStatus(row.status),ltr(row.result||"—"),ltr(row.reason||"—"),
           val(row.memory_mib,"MiB"),val(row.cpu_seconds,"s"),num(row.restarts),ltr(row.config||"—")])):message("—")),
@@ -5204,7 +5351,7 @@ $("doctor-run").addEventListener("click",runDoctor);
 $("audit-refresh").addEventListener("click",loadAudit);
 
 const paths4={
-  dockMore:"M4 12h.2M12 12h.2M20 12h.2",dockGauge:"M3 17a9 9 0 1 1 18 0M12 16l5-6M12 16h.1M6.5 9.5l1 1M12 6v2M17.5 9.5l-1 1",
+  dockMore:"M4 12h.2M12 12h.2M20 12h.2",navCreate:"M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 7v10M7 12h10",navStatistics:"M2 19 8 12l5 4 8-11M18 5h3v3",dockGauge:"M3 17a9 9 0 1 1 18 0M12 16l5-6M12 16h.1M6.5 9.5l1 1M12 6v2M17.5 9.5l-1 1",
   search:"M10 3a7 7 0 1 1 0 14 7 7 0 1 1 0-14M15 15l6 6",
   restart:"M4 11a8 8 0 1 1 2 7M4 4v7h7",power:"M12 2v10M6 5a9 9 0 1 0 12 0",
   check:"M4 12l5 5L20 6",reverse:"M21 12H3l7-7M3 12l7 7",direct:"M3 12h18l-7-7M21 12l-7 7",
@@ -5242,7 +5389,7 @@ function paintAdvancedIcons(){
 function paintIcons(){
   paintAdvancedIcons();
   for(const n of document.querySelectorAll(".nav-item[data-page],#bottom-tests,#bottom-more")){
-    const key=n.id==="bottom-tests"?"dockGauge":n.id==="bottom-more"?"dockMore":n.dataset.page==="tunnels"?"topology":n.dataset.page==="settings"?"gear":n.dataset.page;
+    const key=n.id==="bottom-tests"?"dockGauge":n.id==="bottom-more"?"dockMore":n.dataset.page==="tunnels"?"layers":n.dataset.page==="create"?"navCreate":n.dataset.page==="statistics"?"navStatistics":n.dataset.page==="settings"?"gear":n.dataset.page;
     if(!n.querySelector("svg"))n.prepend(glyph(key));
   }
   for(const group of document.querySelectorAll(".nav-group")){const summary=group.querySelector("summary");if(!summary.querySelector("svg"))summary.prepend(glyph(group.dataset.group==="tests"?"dockGauge":"tools"));}
@@ -5261,22 +5408,60 @@ function paintIcons(){
 function pulse(items){
   return items.map(([label,value])=>make("div",{},make("small",{},t(label)),make("strong",{},ltr(value))));
 }
+function enterpriseBenchRecords(job){
+  if(!job)return state.history.filter(entry=>entry.mode!=="managed").map(entry=>entry.winner||entry.measurement).filter(Boolean);
+  if(job.results?.length)return job.results;
+  return (job.board?.rows||[]).map((row,index)=>{
+    const tuple=job.board.cases?.[index]||[];
+    return row?.data?{...row.data,engine:tuple[0],transport:tuple[1],direction:tuple[2],status:row.status}:null;
+  }).filter(Boolean);
+}
+function enterpriseRunMetrics(job){
+  const final=enterpriseBenchRecords(job);
+  const pts=job?[...(job.raceSamples||[]),...final]:final;
+  const observed=(records,key)=>records.map(row=>row[key]).filter(Number.isFinite);
+  const peak=arr=>arr.length?Math.max(...arr):null;
+  const avg=arr=>arr.length?arr.reduce((a,b)=>a+b,0)/arr.length:null;
+  const stat=(key,value,unit,icon)=>make("div",{className:"enterprise-run-stat"},make("span",{},glyph(icon),t(key)),make("strong",{dir:"ltr"},Number.isFinite(value)?num(value,unit==="%"?2:1)+" "+unit:"—"));
+  return make("div",{className:"enterprise-run-metrics"},stat("enterprisePeakRX",peak(observed(pts,"mbps")),"Mbps","download"),stat("enterprisePeakTX",peak(observed(pts,"ul_mbps")),"Mbps","upload"),
+    stat("advAverageRTT",avg(observed(final,"rtt")),"ms","watchdog"),stat("advAverageLoss",avg(observed(final,"loss")),"%","watchdog"),stat("enterpriseMeanJitter",avg(observed(final,"jitter")),"ms","statistics"));
+}
+function enterpriseBenchChecklist(job){
+  const board=job?.board;
+  if(!board)return null;
+  const progress=(board.cases||[]).slice(0,8).map(([engine,transport],index)=>{
+    const status=board.rows?.[index]?.status,passed=status==="OK",active=!job.finished&&board.index===index;
+    const label=status?t("benchState_"+status):t("queue");
+    return make("div",{className:"enterprise-case-check"+(passed?" passed":active?" active":""),title:label},make("span",{},enterpriseEngineName(engine)," / ",transport),make("small",{},label),glyph(passed?"check":active?"ring":"ring"));
+  });
+  return make("div",{className:"enterprise-case-checklist"},progress);
+}
 function recentBench(){
   const job=benchFlow(state.job?.flow)?state.job:null,scene=advancedRace(job);
   $("last-bench").replaceChildren(scene);
-  const live=scene.querySelector(".adv-active-test");
-  const board=job?.board;
-  const host=$("enterprise-bench-live");
-  if(live){host.replaceChildren(make("div",{className:"enterprise-bench-progress-head"},make("h3",{},t("enterpriseLiveProgress")),board?make("strong",{dir:"ltr"},Math.round(100*board.completed/Math.max(1,board.cases.length))+"%"):null),live);}
+  const board=job?.board,tuple=board?.cases?.[board.index]||[];
+  if($("enterprise-bench-active-engine"))setText("enterprise-bench-active-engine",tuple[0]?enterpriseEngineName(tuple[0]):"—");
+  if($("enterprise-bench-active-transport"))setText("enterprise-bench-active-transport",tuple[1]||"—");
+  document.querySelectorAll("#benchmark-actions [data-plot-direction]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.plotDirection===enterpriseBenchMetric)));
+  if($("enterprise-bench-mode-summary"))setText("enterprise-bench-mode-summary",t($("enterprise-bench-mode")?.value||"coordinator")+" · "+t(enterpriseBenchMetric));
+  const live=scene.querySelector(".adv-active-test"),host=$("enterprise-bench-live");
+  if(live){
+    const progress=live.querySelector(".adv-case-progress"),cancel=live.querySelector(":scope > .button");
+    host.replaceChildren(make("div",{className:"enterprise-bench-progress-head"},make("h3",{},t("enterpriseLiveProgress")),board?make("strong",{dir:"ltr"},Math.round(100*board.completed/Math.max(1,board.cases.length))+"%"):null),
+      progress||message(job?t("workflowActive"):t("advNoSamples")),enterpriseBenchChecklist(job)||make("div",{}),
+      cancel||make("div",{}),make("details",{className:"enterprise-bench-active-details"},make("summary",{},t("enterpriseActiveDetails")),live));
+  }
   else host.replaceChildren();
   const report=scene.querySelector(".adv-comparison"),title=scene.querySelector(".adv-comparison-title");
   const grid=$("enterprise-bench-report-grid");
   const prior=state.history.filter(entry=>entry.mode!=="managed").slice(0,4);
+  const runRows=enterpriseBenchRecords(job),status=job?job.finished?job.code===0?tag(t("enterpriseTestComplete"),"good"):tag(t("results")):tag(t("advRunning"),"warning"):prior.length?tag(t("advHistoric")):null;
   if(report&&title){
     title.remove();
-    grid.replaceChildren(make("article",{className:"card enterprise-bench-report"},make("div",{className:"card-heading"},make("h2",{},t("enterpriseRunReport")),button([glyph("download"),t("exportCSV")],{onclick:()=>$("download-history").click()})),report),
+    grid.replaceChildren(make("article",{className:"card enterprise-bench-report"},make("div",{className:"card-heading"},make("h2",{},t("enterpriseRunReport"),status),button([glyph("download"),t("exportCSV")],{disabled:runRows.length?null:"",onclick:()=>exportRows("kerov-benchmark",[[t("engine"),t("advTransport"),"Download (Mbps)","Upload (Mbps)","RTT (ms)","Loss (%)","Jitter (ms)"],...runRows.map(r=>[r.engine,r.transport,r.mbps,r.ul_mbps,r.rtt,r.loss,r.jitter])])})),
+      enterpriseRunMetrics(job),make("details",{className:"enterprise-bench-report-extra"},make("summary",{},t("advComparison")),report)),
       make("article",{className:"card enterprise-bench-prior"},make("div",{className:"card-heading"},make("h2",{},t("enterprisePriorRuns")),button(t("enterpriseRunHistory")+" →",{onclick:()=>$("history-table").scrollIntoView({block:"start"})})),
-        prior.length?make("div",{},prior.map(entry=>{const m=entry.winner||entry.measurement||{};return make("div",{className:"enterprise-prior-row"},glyph("bench"),make("div",{},make("strong",{},ltr(joined(" / ",m.engine,m.transport))),make("small",{},ltr(entry.ts))),make("bdi",{},Number.isFinite(m.mbps)?metricRate(m.mbps):"—"));})):message(t("noHistory"))));
+        prior.length?make("div",{},prior.map(entry=>{const m=entry.winner||entry.measurement||{};return make("div",{className:"enterprise-prior-row"},enterpriseMeasuredIcon(m),make("div",{},make("strong",{},ltr(joined(" / ",m.engine,m.transport))),make("small",{},ltr(enterpriseDateLabel(entry.ts)))),make("bdi",{},Number.isFinite(m.mbps)?"↓ "+metricRate(m.mbps):"—"));})):message(t("noHistory"))));
   }
 }
 const groupLog={filter:"",level:"any",raw:""};

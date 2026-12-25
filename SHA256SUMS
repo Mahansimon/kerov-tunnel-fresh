@@ -75,7 +75,7 @@ b16ceedb09fb58ac39eed766d9482de66d19e8e07d5b9005f3ff72013b0978b8  ./make-release
 7e5a678fa8823b2cae5ea2108687995cc58554b247fe5f069b38a89f1e6f91ad  ./offline-apt.sh
 1e0a3d228373e4d4c966c51e285d91eeff10c1cdc3e220451faf1e81ec13258b  ./offline-source-offer.sh
 168cbc3c813362b31377056b4dce7ab1b11cb322aa61a08a4630f4533ad65bac  ./setup-kerov.sh
-8d6615e8fe0358374ca19a5b8930358e0d5bc54357f7e860581a173c01fd5e44  ./tests/advanced-ui.cjs
+153019ffb92493d5228b6901f1defa2807c99a4f35219d2f8277f085739631e4  ./tests/advanced-ui.cjs
 e26078401c9ced69135a7d50c6e4e66e7a20deae3cf00c0730b7aea9f74e3ecc  ./tests/check_rakhsh.py
 f0c18188f4351ca6fa2457db9b20e5030cbca350c080eaa51b719b03ee6cf7f1  ./tests/mobile-ui.cjs
 84289a9fad71f73998029b26a8eb2021afa0d7872968e19457580a4b183b862d  ./tests/rakhsh_loopback.py
@@ -94,7 +94,7 @@ e2ff65af974e777b7df76757e7a94755a802cde5f07aa7894090e09d6d335e47  ./tests/test_r
 2aa1872f79f177caf6f2e4816ba9b7179a1a1a29c2ee734932ba5f116b5e6c41  ./tests/test_ui_v62.py
 47914f14696b06819eaca3228619dd7022fbb2b2d7651608f46a6f5deb9706a1  ./tests/ui250.cjs
 9c348606ea4ddced41baaf6169b05f5d8e52422a95097924ca7bce491b382c48  ./tests/web.cjs
-2a858ba658c786cb97364727a9ce670f0ad4e78a9d11ca927db249a17377dfb6  ./tests/wizard-layout.cjs
+2632f762edbcfcb2a6ec70f7e8961ecab958f92ce4950b9cb3fcff459e1255a6  ./tests/wizard-layout.cjs
 ad709e90968664729c6c8e60d7109fabc71ebc931b7a831426f2568f594f9c38  ./udp2raw-bundle.sh
 f3ea0f88cfcd5a2e8a710bbc15911d187cd1969b6a07a20786e7df05b007db89  ./web/FONTS-LICENSE
 6c64f717433eadd29b058d6254fe25c1ee2d249ce3772f843bb21f73285779c2  ./web/LICENSE-bodoni-moda.txt
@@ -106,13 +106,13 @@ f5a242cf68ad6ebd0603b3359a74c593ca080318a681035be5296ba2c6b04ae6  ./web/LICENSE-
 e6f4ce7b6c830d5a25a4f8ac777c267cd7d3c180bc2a7150ca57cbb9b280c4b7  ./web/LICENSE-vazirmatn.txt
 89c3c497f618fdaa0b2d1e98fef93582f28c71debd2c4a8cdf41f190ced2909d  ./web/NotoSans-Regular.ttf
 504d7407d86875acf7d04dfaa0fd7524d0b8797723bc4aa18022f29db25b0b6e  ./web/NotoSansArabic-Regular.ttf
-c8b423bd0a7afcd1db0360f84a8894299fe40bb7776ba8ad8b7331ded144cc9e  ./web/app.js
+afec0152d58f45c064ebffaf0584bc33af60afda117f9f9d6e0864b658709598  ./web/app.js
 192ae876c21d9258d096a526dad5bddf37f0daa69cfe943cae5f6be5a52adda2  ./web/bodoni-moda-latin-wght-normal.woff2
 09941fb1c169c38fd414536b37690057fc01b3117a5c63dd6571186540c8f370  ./web/cinzel-latin-wght-normal.woff2
 d80df8ff5aecd299a61549f9e29ab1ed0b9b05f4ea71d50fe978e07d5240b235  ./web/cormorant-garamond-latin-wght-normal.woff2
-ba46815e7e46811b624553258b2386344a245434bb787663b1cbd6a89239f19b  ./web/index.html
+4827b3f56ee2b263c223e943ebcf0fc397c7ad1acabd7fe1211cbc00a685d6be  ./web/index.html
 3100e775e8616cd2611beecfa23a4263d7037586789b43f035236a2e6fbd4c62  ./web/inter-latin-wght-normal.woff2
-db3b1423ec502b1a24149cb8aeff1e4a3e8a276fb9aff0fbfe56e07e955301c2  ./web/kerov-advanced.css
+889de43ac481836a8d86d4926c175053ca500cb63ecfec606f1b782122bef107  ./web/kerov-advanced.css
 df171c2c38ab1c94e1c9b79d6c209633d2b1b7b033e80ed00f6726fc3f48207a  ./web/kerov-backend-stack.webp
 6109d3fbfc7038425dc1055febc017e2765033a9a575968a610aa7a51c8da3cc  ./web/kerov-exploded.webp
 50e83d9c317532fe9cbf87e5285e8058de87932027938c27b935b6a84d9d3fc2  ./web/kerov-hero.webp

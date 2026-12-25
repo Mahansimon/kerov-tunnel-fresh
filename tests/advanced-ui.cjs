@@ -70,6 +70,8 @@ async function serve(route){
       await page.evaluate(()=>{state.live=true;state.status="live";state.snapshot.metrics.sample=Date.now()/1000;updateStatus();renderOverview();});
       const moving=page.locator("#traffic-flow .live-route-stream.rx").first();
       assert.equal(await page.locator("#traffic-flow .live-route-stream").count(),6);
+      assert.equal(await page.locator("#traffic-flow .ent-floor-projection").count(),3,"Only measured active routes receive schematic reflections");
+      assert.equal(await page.locator("#traffic-flow .live-topology-link:not(.active) .ent-floor-projection").count(),0);
       assert.equal(await page.locator("#traffic-flow .live-topology-link:not(.active) .live-route-stream").count(),0);
       const getPhase=()=>moving.evaluate(el=>({offset:getComputedStyle(el).strokeDashoffset,name:getComputedStyle(el).animationName,opacity:getComputedStyle(el).opacity,direction:getComputedStyle(el).animationDirection}));
       const a=await getPhase();assert.equal(a.name,"kerov-route-travel");assert.equal(a.direction,"reverse");assert.equal(a.opacity,"1");
@@ -81,6 +83,7 @@ async function serve(route){
       assert(await page.evaluate(()=>{const svg=document.querySelector("#traffic-flow .topo-links");renderTrafficFlow(state.snapshot.tunnels);return svg===document.querySelector("#traffic-flow .topo-links");}),"same route SVG replaced on poll");
       await page.evaluate(()=>{const row=state.snapshot.tunnels[0];row.throughput=[0,null];renderTrafficFlow(state.snapshot.tunnels);});
       assert.equal(await page.locator('#traffic-flow [data-route-name="Backhaul-01"] .live-route-stream').count(),0,"zero/missing counters animate");
+      assert.equal(await page.locator('#traffic-flow [data-route-name="Backhaul-01"] .ent-floor-projection').count(),0,"Unknown traffic must not light the projected floor");
       await page.evaluate(()=>{state.snapshot.tunnels[0].throughput=[1084.7,42];renderTrafficFlow(state.snapshot.tunnels);state.status="stale";updateStatus();});
       assert.equal((await getPhase()).opacity,"0","stale visualization still moving");
       await page.evaluate(()=>{state.status="live";updateStatus();});
@@ -99,6 +102,9 @@ async function serve(route){
       // A focused inspector must not keep stale start/stop controls after a new snapshot.
       const safety=await page.evaluate(()=>{
         const original=state.snapshot.tunnels[0];topology.overview.closed=false;selectTopology(original.name,"overview");
+        const noHistory=enterpriseProbePlot(original).querySelectorAll(".ent-latency-line").length===0;
+        enterpriseProbeHistory.set(original.name,[{sample:10,latency:31},{sample:20,latency:28}]);
+        const actualHistory=enterpriseProbePlot(original).querySelectorAll(".ent-latency-line").length===1;
         const old=document.querySelector("#traffic-flow .topo-inspector-actions .button");
         old.focus();state.snapshot.tunnels=[{...original,status:"inactive"},...state.snapshot.tunnels.slice(1)];
         renderTrafficFlow(state.snapshot.tunnels);
@@ -108,9 +114,9 @@ async function serve(route){
         const rejected=$("toast").textContent===t("serviceChanged");
         state.snapshot.tunnels=[original,...state.snapshot.tunnels.slice(1)];renderTrafficFlow(state.snapshot.tunnels,true);
         const close=document.querySelector("#traffic-flow .topo-inspector-card header button");close.focus();close.click();
-        return {disconnected,changed,rejected,closed:!document.querySelector("#traffic-flow .topo-inspector")};
+        return {disconnected,changed,rejected,noHistory,actualHistory,closed:!document.querySelector("#traffic-flow .topo-inspector")};
       });
-      assert.deepEqual(safety,{disconnected:true,changed:true,rejected:true,closed:true});
+      assert.deepEqual(safety,{disconnected:true,changed:true,rejected:true,noHistory:true,actualHistory:true,closed:true});
 
       await page.evaluate(()=>navigate("tunnels"));
       if(width>850){
@@ -179,7 +185,7 @@ async function serve(route){
       await scan("doctor","#doctor-card");
       await page.evaluate(()=>navigate("balance"));await page.waitForFunction(()=>!!document.querySelector(".adv-router-topology"));
       assert.equal(await page.locator(".adv-backend").count(),3);
-      assert.equal(await page.locator(".adv-routing-lines .adv-route-wire").count(),4);
+      assert.equal(await page.locator(".adv-routing-lines .adv-route-wire").count(),balance.protocols.length+routes.length);
       assert.equal(await page.locator(".adv-routing-lines .live-route-stream").count(),3);
       assert.equal(await page.locator(".adv-backend.carrying").count(),2);
       assert.equal(await page.locator(".adv-backend.warning.carrying").count(),0);
@@ -209,6 +215,7 @@ async function serve(route){
       }
       await page.evaluate(()=>{navigate("overview");showLogin();});assert.equal(await page.locator("#last-bench").evaluate(e=>e.children.length),0);
       assert.equal(await page.locator("#doctor-result").evaluate(e=>e.children.length),0);
+      assert.equal(await page.evaluate(()=>enterpriseProbeHistory.size),0,"Probe history must clear on logout");
       assert.equal(await page.locator("#tunnel-map").evaluate(e=>e.children.length),0);
       assert.equal(await page.locator("#roster-inspector").evaluate(e=>e.children.length),0);
       await page.close();
