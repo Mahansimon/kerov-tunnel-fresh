@@ -48,7 +48,14 @@ def test_otp_is_independent_and_survives_restart_and_policy_change(tmp_path):
                 login(server, "ops", "operator-pass", "")
             for name, password in accounts.items():
                 session = login(server, name, password, code)
-                assert server.identity(session)["username"] == name
+                identity = server.identity(session)
+                assert identity["username"] == name
+                if name == "admin":
+                    assert identity["session_max_age"] == web.SESSION_AGE
+                    assert identity["audit_recent_limit"] == web.kerov_audit.MAX_EVENTS
+                    assert identity["audit_bytes_per_file"] == web.kerov_audit.MAX_BYTES
+                else:
+                    assert not {"session_max_age", "audit_recent_limit", "audit_bytes_per_file"} & identity.keys()
                 with pytest.raises(web.APIError):
                     login(server, name, password, code)
             with patch.object(kerov, "list_tunnels", return_value=[]):

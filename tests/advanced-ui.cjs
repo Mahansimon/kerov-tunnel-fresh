@@ -34,7 +34,7 @@ async function serve(route){
   if(p.startsWith("/api/")){
     const configRead=route.request().method()==="POST"&&/^\/api\/tunnel\/[^/]+\/config$/.test(p)&&Object.keys(route.request().postDataJSON()||{}).length===0;
     assert(route.request().method()==="GET"||configRead,"Fixture must not mutate services: "+p);
-    const result=p==="/api/session"?{username:"admin",role:"admin",viewer:false,version:"v6.5.0"}:
+    const result=p==="/api/session"?{username:"admin",role:"admin",viewer:false,version:"v6.5.0",session_max_age:28800,audit_recent_limit:200,audit_bytes_per_file:524288}:
       p==="/api/snapshot"?{metrics:{sample:now,cpu:12,ram:42,disk:92,memory:[2**30,4*2**30],storage:[20*2**30,50*2**30],uptime:1065600,rx:182.4,tx:96.2},tunnels:names.map((name,i)=>({name,engine:engines[i],transport:"tcp",status:i===3?"inactive":"active",throughput:[throughput[i],42],speedTest:true}))}:
       p==="/api/history"?{history}:p==="/api/doctor"?doctor:
       p==="/api/balance"||p==="/api/balance/status"?balance:
@@ -207,6 +207,8 @@ async function serve(route){
       assert.equal(await page.locator(".adv-backend.selected").count(),1);
       assert.equal(await page.locator(".enterprise-routing-scene .enterprise-routing-plane").count(),3);
       assert(await page.locator(".adv-router-body.enterprise-routing-plane").evaluate(el=>el.getBoundingClientRect().height>40),"Glass load balancer module must render visibly");
+      assert(await page.evaluate(()=>{const a={...balanceView,routes:balanceView.routes.map((r,i)=>({...r,uploaded:1000,downloaded:1000*i}))};sampleEnterpriseBalanceTraffic(a);state.enterpriseBalanceTraffic.time=Date.now()-2000;const b={...a,routes:a.routes.map((r,i)=>({...r,uploaded:r.uploaded+100000*(i+1),downloaded:r.downloaded+100000*(i+1)}))};sampleEnterpriseBalanceTraffic(b);renderBalanceStatus(b,true);return !!document.querySelector(".enterprise-backend-traffic svg")&&Object.values(state.enterpriseBalanceTraffic.series).every(points=>points.length===1&&points[0].mbps>0)}),"actual sampled backend counters should produce traffic chart");
+      await page.evaluate(()=>{state.enterpriseBalanceTraffic=null;renderBalanceStatus(balanceView,true)});
       await scan("balance",".adv-balance-scene");
       for(const name of ["speed","statistics","cores","settings"]){
         await page.evaluate(p=>navigate(p),name);await scan(name);
@@ -216,6 +218,7 @@ async function serve(route){
       await page.evaluate(()=>{navigate("overview");showLogin();});assert.equal(await page.locator("#last-bench").evaluate(e=>e.children.length),0);
       assert.equal(await page.locator("#doctor-result").evaluate(e=>e.children.length),0);
       assert.equal(await page.evaluate(()=>enterpriseProbeHistory.size),0,"Probe history must clear on logout");
+      assert.equal(await page.evaluate(()=>state.panelPolicy),null,"Admin policy summary must clear on logout");
       assert.equal(await page.locator("#tunnel-map").evaluate(e=>e.children.length),0);
       assert.equal(await page.locator("#roster-inspector").evaluate(e=>e.children.length),0);
       await page.close();

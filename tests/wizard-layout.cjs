@@ -118,7 +118,9 @@ const cases=(process.env.KEROV_WIZARD_CASES||"320x480:fa:dark,360x640:en:light,3
       const next=p.locator("#wizard-form .wizard-footer button[type=submit]");
       await issues("destination");
       const routeImage=await p.evaluate(async()=>{const im=document.querySelector("#enterprise-wizard-preview .enterprise-route-art");if(!im)return 0;await im.decode().catch(()=>{});return im.naturalWidth;});
-      assert(routeImage>0,"bundled transparent route illustration failed to load");
+      assert.equal(routeImage,596,"bundled approved cutaway artwork must decode at its original width");
+      assert.equal(await p.locator("#enterprise-wizard-preview .enterprise-route-art").getAttribute("src"),"/kerov-route-draft-exact.webp");
+      assert.deepEqual(await p.locator("#enterprise-wizard-preview .enterprise-route-port bdi").allTextContents(),["—","—"],"draft must not show unconfigured endpoint ports");
       await p.locator('#wizard-form input[name=name]').fill("wizard-test");
       await p.locator('#wizard-engine-choice').selectOption("backhaul");
       await p.locator('#wizard-transport-choice').selectOption("tun");

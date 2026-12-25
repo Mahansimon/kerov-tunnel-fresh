@@ -54,6 +54,8 @@ ASSETS = {
     "/kerov-exploded.webp": ("kerov-exploded.webp", "image/webp"),
     "/kerov-router.webp": ("kerov-router.webp", "image/webp"),
     "/kerov-route-draft.webp": ("kerov-route-draft.webp", "image/webp"),
+    "/kerov-route-draft-exact.webp": ("kerov-route-draft-exact.webp", "image/webp"),
+    "/kerov-tunnel-cutaway-exact.webp": ("kerov-tunnel-cutaway-exact.webp", "image/webp"),
     "/kerov-backend-stack.webp": ("kerov-backend-stack.webp", "image/webp"),
     "/kerov-instrument-floor.webp": ("kerov-instrument-floor.webp", "image/webp"),
     "/kerov-mobile-hero.webp": ("kerov-mobile-hero.webp", "image/webp"),
@@ -1173,7 +1175,12 @@ class Panel(ThreadingHTTPServer):
             role="admin" if user=="admin" else "viewer"
             if role=="viewer" and policy["viewers"].get(user,{}).get("role")=="operator":
                 role="operator"
-            return {"username":user,"role":role,"scope":policy["viewers"].get(user,{}).get("scope","*"),"viewer":user!="admin","version":kerov.KEROV_VERSION}
+            identity = {"username":user,"role":role,"scope":policy["viewers"].get(user,{}).get("scope","*"),"viewer":user!="admin","version":kerov.KEROV_VERSION}
+            if role == "admin":
+                # Display existing limits only; no authentication policy is altered.
+                identity.update(session_max_age=SESSION_AGE, audit_recent_limit=kerov_audit.MAX_EVENTS,
+                                audit_bytes_per_file=kerov_audit.MAX_BYTES)
+            return identity
 
     def start_job(self, flow, owner, payload=None, settings=None, tunnel=None):
         with self.operations, self.lock:

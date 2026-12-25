@@ -490,6 +490,7 @@ function updateLanguage() {
     element.textContent = element.closest?.(".shell-header") ? (state.lang==="fa"?"FA":"EN") : state.lang === "fa" ? "English" : "فارسی";
   });
   drawOrder();paintIcons();groupControls();
+  renderPanelPolicySummary();
   renderPageHeader();
   if (state.page === "statistics") renderStatistics();
   if (state.page === "settings"&&!state.viewer){if(state.auditData)renderAudit(state.auditData);if(state.otpData)renderOtpStatus(state.otpData);}
@@ -548,6 +549,10 @@ function renderPageHeader() {
   $("panel").dataset.page=state.page;
   $("tunnel-layout").hidden=state.page==="tunnelDetail";$("tunnel-stats").hidden=state.page==="tunnelDetail";document.querySelector(".tunnel-counts-details").hidden=state.page==="tunnelDetail";
   const navigationPage=state.page==="create"?"create":page;
+  const testIcon=navigationPage==="bench"?"bench":"dockGauge";
+  for(const entry of document.querySelectorAll('#bottom-tests,#panel-nav [data-group="tests"]>summary')){
+    const prior=entry.querySelector(".k-icon");if(prior&&prior.dataset.navIcon!==testIcon){const icon=glyph(testIcon);icon.dataset.navIcon=testIcon;prior.replaceWith(icon);}
+  }
   for(const group of document.querySelectorAll(".v7-nav .nav-group")){group.classList.toggle("current",!!group.querySelector(`[data-page="${navigationPage}"]`));}
   for(const [id,pages] of [["bottom-tests",["speed","bench"]],["bottom-more",["statistics","tools","balance","cores","settings"]]]){
     const item=$(id);if(pages.includes(navigationPage))item.setAttribute("aria-current","page");else item.removeAttribute("aria-current");
@@ -593,11 +598,11 @@ function updateStatus() {
 function showLogin() {
   for(const [kind,m] of Object.entries(topology)){m.selected=null;m.offset=0;m.closed=kind==="overview"&&mobileTopology();delete m.rows;delete m.tab;}
   state.authRevision++;
-  state.auditData=state.doctorData=state.otpData=null;state.doctorCheckedAt=null;
+  state.auditData=state.doctorData=state.otpData=null;state.doctorCheckedAt=null;state.panelPolicy=null;renderPanelPolicySummary();
   for(const id of ["doctor-result","audit-result","otp-account-status"])$(id).replaceChildren();
-  for(const id of ["enterprise-settings-accounts","enterprise-settings-roles","enterprise-settings-otp","enterprise-settings-audit","enterprise-users-count","enterprise-roles-count","enterprise-protected-count","enterprise-audit-count","enterprise-audit-last","enterprise-settings-version","enterprise-users-summary","enterprise-audit-summary","enterprise-totp-summary","enterprise-doctor-time"]){const n=$(id);if(n)n.textContent="—";}
+  for(const id of ["enterprise-settings-accounts","enterprise-settings-roles","enterprise-settings-otp","enterprise-settings-audit","enterprise-users-count","enterprise-roles-count","enterprise-protected-count","enterprise-audit-count","enterprise-audit-last","enterprise-settings-version","enterprise-core-time","enterprise-update-summary","enterprise-users-summary","enterprise-audit-summary","enterprise-totp-summary","enterprise-doctor-time"]){const n=$(id);if(n)n.textContent="—";}
 
-  $("scope-body").replaceChildren();state.inventory={};groupLog.raw="";groupLog.filter="";groupLog.level="any";
+  $("scope-body").replaceChildren();state.inventory={};state.enterpriseCoreChecked=null;state.enterpriseBalanceTraffic=null;const posture=$("enterprise-otp-posture");if(posture)posture.hidden=true;groupLog.raw="";groupLog.filter="";groupLog.level="any";
   for(const id of ["notice-count","ent-mobile-notice-count","core-grid","core-info","balance-logs","group-filters","watch-report","route-counts","last-bench","print-sheet","modal-body"])$(id).replaceChildren();
   $("ent-mobile-notice-count").hidden=true;
   if($("modal").open)$("modal").close();
@@ -659,7 +664,18 @@ function showLogin() {
   updatePasswordToggle();
 }
 
+function renderPanelPolicySummary(){
+  const policy=state.panelPolicy||{};
+  const duration=Number.isFinite(policy.session_max_age)?(policy.session_max_age%3600===0?num(policy.session_max_age/3600)+" "+t("hours"):uptime(policy.session_max_age)):"—";
+  for(const [id,value] of [
+    ["enterprise-session-age",duration],
+    ["enterprise-audit-limit",Number.isFinite(policy.audit_recent_limit)?num(policy.audit_recent_limit):"—"],
+    ["enterprise-audit-file-cap",Number.isFinite(policy.audit_bytes_per_file)?formatBalanceBytes(policy.audit_bytes_per_file):"—"]
+  ]){const node=$(id);if(node)node.textContent=value;}
+}
 function showPanel(identity) {
+  state.panelPolicy=identity.role==="admin"&&!identity.viewer?{session_max_age:identity.session_max_age,audit_recent_limit:identity.audit_recent_limit,audit_bytes_per_file:identity.audit_bytes_per_file}:null;
+  renderPanelPolicySummary();
   state.account=identity.username||"admin";
   setText("current-panel-account",state.account);
   state.operator=identity.role==="operator";
@@ -733,7 +749,7 @@ async function navigate(page) {
   if (page === "cores") {
     try {
       const [cores,inventory]=await Promise.all([api("/api/cores"),api("/api/inventory")]);
-      state.cores=cores;state.inventory=inventory;
+      state.cores=cores;state.inventory=inventory;state.enterpriseCoreChecked=Date.now();
       renderCores();
     } catch (error) {
       toast(tr(error.message), true);
@@ -828,7 +844,9 @@ function drawChart(canvas = $("traffic-chart"), samples = overviewSamples(), spa
   canvas.height = Math.round(rect.height * dpr);
   const ctx = canvas.getContext("2d");
   ctx.scale(dpr, dpr);
-  const top = 12, bottom = rect.height - 24, right = rect.width - 17;
+  const top = 12, bottom = rect.height - 24;
+  const medianHistory=canvas.id==="traffic-chart"?enterpriseMedianProbeHistory():[],hasLatency=medianHistory.length>=2;
+  const right=rect.width-(hasLatency?43:17);
   const plot=bindChart(canvas,samples,span,keys,ceiling);
   const base=samples.at(-1)?.sample;
   const full=span;
@@ -863,7 +881,7 @@ function drawChart(canvas = $("traffic-chart"), samples = overviewSamples(), spa
     const seconds = Math.round(span * (4 - index) / 4);
     ctx.textAlign = index === 0 ? "left" : index === 4 ? "right" : "center";
     const x = left + (right - left) * index / 4;
-    const tick=span>86400 && Number.isFinite(last)?new Date((last-seconds)*1000).toLocaleDateString(state.lang,{timeZone:"UTC",month:"short",day:"numeric"}):(canvas.id==="traffic-chart"||statsChart||span>=3600) && Number.isFinite(last) ? new Date((last-seconds)*1000).toLocaleTimeString(state.lang,{hour:"2-digit",minute:"2-digit"}) : "−"+num(seconds)+t("secondsUnit");
+    const tick=span>86400 && Number.isFinite(last)?new Date((last-seconds)*1000).toLocaleDateString(state.lang,{timeZone:"UTC",month:"short",day:"numeric"}):(canvas.id==="traffic-chart"||statsChart||span>=3600) && Number.isFinite(last) ? new Date((last-seconds)*1000).toLocaleTimeString(state.lang==="fa"?"fa-IR":"en-GB",{hour:"2-digit",minute:"2-digit",...(span<180?{second:"2-digit"}:{}),hourCycle:"h23"}) : "−"+num(seconds)+t("secondsUnit");
     if(rect.width>360 || index%2===0)ctx.fillText(index===4 && span<=120 && last===base?t("now"):tick,x,rect.height-5);
     ctx.beginPath();
     ctx.moveTo(x,top);
@@ -906,6 +924,18 @@ function drawChart(canvas = $("traffic-chart"), samples = overviewSamples(), spa
     ctx.arc(...points.at(-1),2.5,0,Math.PI * 2);
     ctx.fillStyle = color;
     ctx.fill();
+  }
+  if(hasLatency){
+    const records=medianHistory.filter(p=>p.sample>=last-span&&p.sample<=last);
+    if(records.length>=2){
+      const peak=Math.max(10,...records.map(p=>p.latency)),step=Math.pow(10,Math.floor(Math.log10(peak)))/2,maxRtt=Math.ceil(peak/step)*step;
+      ctx.fillStyle=shade("--muted");ctx.textAlign="left";
+      for(let i=0;i<=ticks;i++)ctx.fillText(num(maxRtt*(1-i/ticks),0)+" ms",right+5,top+(bottom-top)*i/ticks+4);
+      ctx.beginPath();records.forEach((point,i)=>{
+        const x=right-(right-left)*(last-point.sample)/span,y=bottom-(bottom-top)*point.latency/maxRtt;
+        if(!i||point.sample-records[i-1].sample>75)ctx.moveTo(x,y);else ctx.lineTo(x,y);
+      });ctx.strokeStyle=shade("--mint");ctx.lineWidth=1.6;ctx.stroke();
+    }
   }
 }
 
@@ -1002,6 +1032,32 @@ function drawFleetRing(canvas, counts) {
   }
 }
 
+function overviewWindowChange(current,key,samples,span){
+  const last=samples.at(-1)?.sample;if(!Number.isFinite(last)||!Number.isFinite(current))return null;
+  const target=last-span;
+  const previous=samples.find(p=>p.sample>=target-30&&p.sample<=target+30&&Number.isFinite(p[key]));
+  return previous?enterprisePercentChange(current,previous[key]):null;
+}
+function entOverviewDelta(id,value){
+  const badge=enterpriseChangeBadge(value);if(!badge)return;
+  badge.title=(state.lang==="fa"?"تغییر در بازهٔ انتخابی":"Change across selected measured interval")+" · "+entRangeLabel(state.range,true);
+  badge.setAttribute("aria-label",badge.title+": "+badge.textContent);$(id).append(badge);
+}
+function enterpriseMedianProbeHistory(){
+  // Only calculate fleet medians from real, approximately simultaneous probes
+  // (all currently active tunnels having endpoints must be represented).
+  const active=state.snapshot.tunnels.filter(r=>r.status==="active"&&r.peer),groups=new Map();
+  if(!active.length)return [];
+  for(const row of active){for(const p of enterpriseProbeHistory.get(row.name)||[]){
+    if(!Number.isFinite(p.sample)||!Number.isFinite(p.latency)||p.latency<0)continue;
+    const key=Math.floor(p.sample/30),group=groups.get(key)||new Map();const old=group.get(row.name);
+    if(!old||p.sample>old.sample)group.set(row.name,p);groups.set(key,group);
+  }}
+  return [...groups.values()].filter(g=>g.size===active.length).map(g=>{
+    const values=[...g.values()],rtt=values.map(p=>p.latency).sort((a,b)=>a-b),mid=Math.floor(rtt.length/2);
+    return {sample:Math.max(...values.map(p=>p.sample)),latency:rtt.length%2?rtt[mid]:(rtt[mid-1]+rtt[mid])/2};
+  }).sort((a,b)=>a.sample-b.sample);
+}
 function renderOverview() {
   const {metrics:m,tunnels:rows} = state.snapshot;
   renderAlerts();
@@ -1040,9 +1096,12 @@ function renderOverview() {
   setText("topo-mobile-total",num(rows.length));setText("topo-mobile-active",num(counts.active));setText("topo-mobile-issues",num(rows.filter(r=>!r.status||["failed","unknown"].includes(r.status)).length));
   setText("topo-total",num(rows.length));setText("topo-online",num(counts.active)+" / "+num(rows.length));
   setText("topo-down",headlineRate(m.rx));setText("topo-up",headlineRate(m.tx));
+  const history=overviewSamples();entOverviewDelta("topo-down",overviewWindowChange(m.rx,"rx",history,state.range));entOverviewDelta("topo-up",overviewWindowChange(m.tx,"tx",history,state.range));
+  if(rows.length&&counts.active===rows.length)$("topo-online").append(make("span",{className:"ent-kpi-active-badge"},t("active")));
   const measuredPings=rows.filter(r=>r.status==="active"&&r.peer).map(r=>state.tunnelPings.get(r.name)?.latency).filter(Number.isFinite).sort((a,b)=>a-b);
   const mid=Math.floor(measuredPings.length/2),median=measuredPings.length?(measuredPings.length%2?measuredPings[mid]:(measuredPings[mid-1]+measuredPings[mid])/2):null;
   setText("ent-overview-rtt",Number.isFinite(median)?displayNumber(median)+" ms":"—");
+  const latencyHistory=enterpriseMedianProbeHistory();const latencyChange=overviewWindowChange(median,"latency",latencyHistory,state.range);entOverviewDelta("ent-overview-rtt",latencyChange);
   setText("ent-traffic-rtt",Number.isFinite(median)?displayNumber(median)+" ms":"—");
   setText("ent-overview-issues",num(rows.filter(r=>["failed","unknown"].includes(r.status)).length));
   document.querySelectorAll("[data-ent-icon]").forEach(node=>{if(!node.children.length)node.replaceChildren(glyph(node.dataset.entIcon));});
@@ -1075,7 +1134,7 @@ function renderEnterpriseEvents(){
   target.replaceChildren(...(events.length?events.map(item=>make("div",{className:"ent-event-row"},
     make("span",{className:"ent-event-icon "+(item.status==="active"?"good":"warning")},glyph(item.status==="active"?"runningTunnel":"failedTunnel")),
     make("div",{},make("strong",{},ltr(item.name)),make("small",{},item.before?serviceStatus(item.before):null,item.before?" → ":null,item.status==="removed"?t("removed"):serviceStatus(item.status))),
-    make("time",{dir:"auto"},eventClock(item.at)))):[message(t("noEvents"))]));
+    make("time",{dir:"auto",title:eventClock(item.at),"aria-label":eventClock(item.at)},entEventAgo(item.at)))):[message(t("noEvents"))]));
 }
 function headlineRate(v){return Number.isFinite(v)&&v>=1000?displayNumber(v/1000,2)+" Gb/s":Number.isFinite(v)?displayNumber(v,1)+" Mb/s":"—";}
 function overviewSamples(){const merged=new Map();for(const point of timeline.samples||[])if(Number.isFinite(point.sample))merged.set(point.sample,point);for(const point of state.samples||[])if(Number.isFinite(point.sample))merged.set(point.sample,point);return [...merged.values()].sort((a,b)=>a.sample-b.sample);}
@@ -1150,6 +1209,11 @@ function rosterRate(v){return Number.isFinite(v)?num(v,1):"—";}
 function entLastChange(name){
   const event=(timeline.events||[]).filter(e=>e.name===name&&Number.isFinite(e.at)).sort((a,b)=>b.at-a.at)[0];
   return event?eventClock(event.at):"—";
+}
+function entEventAgo(at){
+  if(!Number.isFinite(at))return "—";const elapsed=Math.max(0,Math.floor(Date.now()/1000-at));
+  const [value,unit]=elapsed>=86400?[Math.floor(elapsed/86400),"day"]:elapsed>=3600?[Math.floor(elapsed/3600),"hour"]:elapsed>=60?[Math.floor(elapsed/60),"minute"]:[elapsed,"second"];
+  return new Intl.RelativeTimeFormat(state.lang,{style:"short",numeric:"auto"}).format(-value,unit);
 }
 function entLastChangeAgo(name){
  const event=(timeline.events||[]).filter(e=>e.name===name&&Number.isFinite(e.at)).sort((a,b)=>b.at-a.at)[0];
@@ -1471,7 +1535,7 @@ Object.assign(translations,{
   entDoctorSubtitle:["Deep diagnostic for system health, software layers and services.","بررسی جامع سلامت سیستم، لایه‌های نرم‌افزار و سرویس‌ها."],
   entLayerSubtitle:["Application stack and runtime relationship","لایه‌های برنامه و ارتباط اجرایی"],
   entDistribution:["Current distribution","توزیع کنونی"],entCurrentVersion:["Current version","نسخهٔ فعلی"],entNotAvailable:["Not available","دردسترس نیست"],entBalanceLabel:["Load Balancer","توزیع‌کنندهٔ بار"],
-  entReportSnapshot:["Latest diagnostic results","نتایج آخرین بررسی"],entReportCheck:["Check","بررسی"],entReportResult:["Result","نتیجه"],entReportTime:["Checked at","زمان بررسی"],entReportDetail:["Service details","جزئیات سرویس‌ها"],entAccountsProtected:["TOTP-enabled accounts","حساب‌های دارای رمز یکبارمصرف"],entLastAudit:["Latest event","آخرین رویداد"],entAuditRecorded:["Recent recorded events","رویدادهای ثبت‌شده اخیر"],entRootStatus:["Root access","دسترسی روت"],entAccountPassword:["Administrator password","رمز عبور مدیر"],entPasswordChange:["Change password","تغییر رمز"],entAllAccounts:["Total accounts","کل حساب‌ها"],entServerRole:["Account roles","نقش‌های حساب"],entAuditCurrent:["Audit events","رویدادهای گزارش"],entScopeReview:["Manage users","مدیریت کاربران"],entAuthMethod:["Authentication method","روش احراز هویت"],entCheckCount:["Checks","بررسی"],entHealthyCount:["Healthy","سالم"],entIssuesCount:["Issues","ایرادات"]
+  entSessionAge:["Session expiration","پایان اعتبار نشست"],entAuditLimit:["Recent-event limit","سقف رویدادهای اخیر"],entAuditFileCap:["Audit file size limit","سقف حجم فایل گزارش"],entBackendTraffic:["Traffic by backend","ترافیک مسیرهای خروجی"],entTrafficSamples:["Waiting for measured traffic samples…","در انتظار نمونه‌های ترافیک اندازه‌گیری‌شده…"],entLastChecked:["Last checked","آخرین بررسی"],entRoutingReady:["Ready paths","مسیرهای آماده"],entLatestReport:["Latest run","آخرین اجرا"],entFullReport:["Full diagnostic details","جزئیات کامل بررسی"],entUsersManage:["Manage users","مدیریت کاربران"],entViewAudit:["View logs","نمایش گزارش‌ها"],entTOTPEnabled:["TOTP configured","رمز یکبارمصرف تنظیم شده"],entReportSnapshot:["Latest diagnostic results","نتایج آخرین بررسی"],entReportCheck:["Check","بررسی"],entReportResult:["Result","نتیجه"],entReportTime:["Checked at","زمان بررسی"],entReportDetail:["Service details","جزئیات سرویس‌ها"],entAccountsProtected:["TOTP-enabled accounts","حساب‌های دارای رمز یکبارمصرف"],entLastAudit:["Latest event","آخرین رویداد"],entAuditRecorded:["Recent recorded events","رویدادهای ثبت‌شده اخیر"],entRootStatus:["Root access","دسترسی روت"],entAccountPassword:["Administrator password","رمز عبور مدیر"],entPasswordChange:["Change password","تغییر رمز"],entAllAccounts:["Total accounts","کل حساب‌ها"],entServerRole:["Account roles","نقش‌های حساب"],entAuditCurrent:["Audit events","رویدادهای گزارش"],entScopeReview:["Manage users","مدیریت کاربران"],entAuthMethod:["Authentication method","روش احراز هویت"],entCheckCount:["Checks","بررسی"],entHealthyCount:["Healthy","سالم"],entIssuesCount:["Issues","ایرادات"]
 });
 let enterpriseGlassSerial=0,enterpriseCoreSelection=null;
 if(typeof matchMedia==="function"){
@@ -1491,37 +1555,40 @@ function enterpriseGlassArt(tone="unknown",variant="stack") {
     for(const [offset,cls] of stops)g.append(advancedSVG("stop",{offset,class:cls}));
     defs.append(g);
   };
-  linear("-top","0%","0%","100%","100%",[["0%","ent-crystal-white"],["12%","ent-crystal-bright"],["35%","ent-crystal-dark"],["67%","ent-crystal-mid"],["90%","ent-crystal-bright"],["100%","ent-crystal-clear"]]);
-  linear("-front","0%","0%","0%","100%",[["0%","ent-crystal-bright"],["14%","ent-crystal-mid"],["40%","ent-crystal-dark"],["72%","ent-crystal-clear"],["93%","ent-crystal-mid"],["100%","ent-crystal-bright"]]);
-  linear("-side","0%","0%","100%","100%",[["0%","ent-crystal-dark"],["42%","ent-crystal-mid"],["87%","ent-crystal-clear"],["100%","ent-crystal-bright"]]);
-  linear("-edge","0%","0%","100%","0%",[["0%","ent-crystal-white"],["26%","ent-crystal-bright"],["48%","ent-crystal-white"],["72%","ent-crystal-mid"],["100%","ent-crystal-white"]]);
+  linear("-top","0%","0%","0%","100%",[["0%","ent-crystal-mid"],["18%","ent-crystal-dark"],["55%","ent-crystal-clear"],["83%","ent-crystal-dark"],["100%","ent-crystal-mid"]]);
+  linear("-front","0%","0%","0%","100%",[["0%","ent-crystal-mid"],["12%","ent-crystal-clear"],["55%","ent-crystal-dark"],["85%","ent-crystal-mid"],["100%","ent-crystal-bright"]]);
+  linear("-side","0%","0%","100%","100%",[["0%","ent-crystal-bright"],["30%","ent-crystal-dark"],["80%","ent-crystal-clear"],["100%","ent-crystal-mid"]]);
+  linear("-edge","0%","0%","100%","0%",[["0%","ent-crystal-white"],["25%","ent-crystal-mid"],["58%","ent-crystal-bright"],["83%","ent-crystal-mid"],["100%","ent-crystal-white"]]);
+  const rim=advancedSVG("radialGradient",{id:id+"-rim",cx:"50%",cy:"47%",r:"62%"});
+  for(const [offset,cl] of [["0%","ent-rim-empty"],["58%","ent-rim-empty"],["91%","ent-rim-color"],["100%","ent-rim-highlight"]])rim.append(advancedSVG("stop",{offset,class:cl}));
+  defs.append(rim);
   const top=wide
-    ?"M 21 43 Q 10 46 12 53 Q 13 59 23 62 L 172 92 Q 194 97 218 96 L 611 74 Q 631 73 628 64 Q 627 59 612 55 L 476 8 Q 462 3 445 5 Z"
-    :"M 24 40 Q 9 44 14 53 Q 17 58 31 62 L 282 106 Q 320 115 358 106 L 609 62 Q 625 59 627 51 Q 629 44 615 40 L 351 6 Q 320 1 289 6 Z";
+    ?"M 25 55 Q 11 58 11 65 Q 11 72 26 75 L 160 96 Q 191 101 220 99 L 605 78 Q 629 76 629 66 Q 629 59 615 55 L 469 7 Q 455 2 437 5 Z"
+    :"M 28 39 Q 10 43 12 51 Q 14 60 33 65 L 269 99 Q 319 109 371 99 L 608 65 Q 627 61 629 51 Q 631 43 612 39 L 351 6 Q 320 2 289 6 Z";
   const front=wide
-    ?"M 12 52 Q 12 58 23 62 L 172 92 Q 194 97 218 96 L 611 74 Q 627 73 628 64 L 628 110 Q 628 119 610 121 L 220 141 Q 195 144 172 139 L 25 110 Q 12 108 12 100 Z"
-    :"M 14 52 Q 17 58 31 62 L 282 106 Q 320 115 358 106 L 609 62 Q 624 59 627 51 L 627 96 Q 627 106 614 110 L 359 139 Q 320 145 281 139 L 28 111 Q 14 108 14 98 Z";
+    ?"M 11 65 Q 11 72 26 75 L 160 96 Q 191 101 220 99 L 605 78 Q 629 76 629 66 L 629 113 Q 629 123 606 126 L 221 141 Q 187 144 159 140 L 27 121 Q 11 119 11 108 Z"
+    :"M 12 51 Q 14 60 33 65 L 269 99 Q 319 109 371 99 L 608 65 Q 627 61 629 51 L 629 96 Q 629 108 609 112 L 373 139 Q 320 145 267 139 L 32 112 Q 12 108 12 97 Z";
   const side=wide
-    ?"M 12 52 Q 12 58 23 62 L 172 92 Q 194 97 218 96 L 220 141 Q 195 144 172 139 L 25 110 Q 12 108 12 100 Z"
-    :"M 14 52 Q 17 58 31 62 L 282 106 Q 320 115 321 111 L 321 143 Q 303 143 281 139 L 28 111 Q 14 108 14 98 Z";
+    ?"M 11 65 Q 11 72 26 75 L 160 96 Q 191 101 220 99 L 221 141 Q 187 144 159 140 L 27 121 Q 11 119 11 108 Z"
+    :"M 12 51 Q 14 60 33 65 L 269 99 Q 319 109 320 104 L 320 142 Q 293 142 267 139 L 32 112 Q 12 108 12 97 Z";
   const edge=wide
-    ?"M 12 52 Q 12 58 23 62 L 172 92 Q 194 97 218 96 L 611 74 Q 627 73 628 64"
-    :"M 14 52 Q 17 58 31 62 L 282 106 Q 320 115 358 106 L 609 62 Q 624 59 627 51";
+    ?"M 11 65 Q 11 72 26 75 L 160 96 Q 191 101 220 99 L 605 78 Q 629 76 629 66"
+    :"M 12 51 Q 14 60 33 65 L 269 99 Q 319 109 371 99 L 608 65 Q 627 61 629 51";
   const bottom=wide
-    ?"M 25 110 L 172 139 Q 195 144 220 141 L 610 121 Q 628 119 628 110"
-    :"M 28 111 L 281 139 Q 320 145 359 139 L 614 110 Q 627 106 627 96";
+    ?"M 27 121 L 159 140 Q 187 144 221 141 L 606 126 Q 629 123 629 113"
+    :"M 32 112 L 267 139 Q 320 145 373 139 L 609 112 Q 629 108 629 96";
   const clip=advancedSVG("clipPath",{id:id+"-clip"},[advancedSVG("path",{d:top})]);defs.append(clip);
   const streaks=advancedSVG("g",{class:"ent-crystal-reflection","clip-path":"url(#"+id+"-clip)"});
-  for(let i=0;i<(base?18:4);i++)streaks.append(advancedSVG("path",{d:`M ${-160+i*(base?42:145)} 0 L ${180+i*(base?42:145)} 144`}));
+  for(let i=0;i<(base?18:0);i++)streaks.append(advancedSVG("path",{d:`M ${-160+i*(base?42:145)} 0 L ${180+i*(base?42:145)} 144`}));
   if(base)for(let i=0;i<30;i++)streaks.append(advancedSVG("path",{d:`M ${-190+i*41} 140 L ${130+i*41} 0`}));
   svg.append(defs,
     advancedSVG("path",{class:"ent-crystal-halo",d:front}),
     advancedSVG("path",{class:"ent-crystal-body",d:front,fill:"url(#"+id+"-front)"}),
     advancedSVG("path",{class:"ent-crystal-side",d:side,fill:"url(#"+id+"-side)"}),
-    advancedSVG("path",{class:"ent-crystal-face",d:top,fill:"url(#"+id+"-top)"}),streaks,
+    advancedSVG("path",{class:"ent-crystal-face",d:top,fill:"url(#"+id+"-top)"}),advancedSVG("path",{class:"ent-crystal-lens",d:top,fill:"url(#"+id+"-rim)"}),streaks,
     advancedSVG("path",{class:"ent-crystal-edge",d:edge,stroke:"url(#"+id+"-edge)"}),
     advancedSVG("path",{class:"ent-crystal-bottom",d:bottom}),
-    advancedSVG("path",{class:"ent-crystal-spec",d:wide?"M 21 43 L 445 5 Q 462 3 476 8 L 612 55":"M 24 40 L 289 6 Q 320 1 351 6 L 615 40"}));
+    advancedSVG("path",{class:"ent-crystal-spec",d:wide?"M 25 55 L 437 5 Q 455 2 469 7 L 615 55":"M 28 39 L 289 6 Q 320 2 351 6 L 612 39"}));
   if(base)svg.classList.add("ent-crystal-base");
   return svg;
 }
@@ -1534,7 +1601,11 @@ function enterprisePlatform(kind="core"){
   art.classList.remove("enterprise-glass-art");art.classList.add("enterprise-platform-art");
   return make("div",{className:"enterprise-platform "+kind,"aria-hidden":"true"},
     art,
-    kind==="doctor"?make("span",{className:"enterprise-platform-chip"},glyph("mark")):null);
+    kind==="doctor"?advancedSVG("svg",{class:"enterprise-platform-diamond",viewBox:"0 0 180 100","aria-hidden":"true"},[
+      advancedSVG("path",{class:"enterprise-diamond-bottom",d:"M9 49 Q9 44 14 42 L85 18 Q90 16 95 18 L166 42 Q171 44 171 49 L171 58 Q171 63 166 65 L95 91 Q90 93 85 91 L14 65 Q9 63 9 58Z"}),
+      advancedSVG("path",{class:"enterprise-diamond-top",d:"M14 42 L85 18 Q90 16 95 18 L166 42 Q176 47 166 52 L95 77 Q90 79 85 77 L14 52 Q4 47 14 42Z"}),
+      advancedSVG("path",{class:"enterprise-diamond-mark",d:"M67 36h11v13l21-13h16L92 52l16 10H94L82 54l-4 3v5H67Z"})
+    ]):null);
 }
 function enterprisePortraitPane(kind="middle"){
   // A rounded upright thick glass plate with inset specular reflection.
@@ -1561,12 +1632,13 @@ function enterpriseResponsiveTable(headers,rows,compactLabels={}) {
 function renderCores() {
   const entries=Object.entries(state.cores||{});
   const root=$("core-grid"),summary=$("core-info"),inventory=state.inventory||{};
+  if($("enterprise-core-time"))setText("enterprise-core-time",state.enterpriseCoreChecked?t("entLastChecked")+": "+new Date(state.enterpriseCoreChecked).toLocaleTimeString(state.lang==="fa"?"fa-IR":"en-GB"):"—");
   const readyCount=entries.filter(([,ready])=>ready===true).length;
   const absentCount=entries.filter(([,ready])=>ready===false).length;
   const verified=entries.filter(([core])=>inventory[core]?.match===true).length;
   if(!entries.length){summary.replaceChildren();root.replaceChildren(message(t("loading")));enterpriseCoreSelection=null;return;}
   const titleFor=name=>({backhaul:"Backhaul",rakhsh:"Rakhsh",overal:"Overal",ctunnel:"C-Tunnel",dagger:"DaggerConnect",brokennode:"BrokenNode",paqet:"paqet-plus",tailscale:"Tailscale"})[name]||name;
-  const coreGlyph=name=>({backhaul:"tunnels",rakhsh:"horse",overal:"layers",ctunnel:"topology",tailscale:"balance"})[name]||"cores";
+  const coreGlyph=name=>({backhaul:"tunnels",rakhsh:"horse",overal:"layers",ctunnel:"coreLink",tailscale:"balance"})[name]||"cores";
   summary.replaceChildren(make("div",{className:"enterprise-core-kpis"},
     [["cores",num(entries.length),"cores"],["installed",num(readyCount),"runningTunnel"],["missing",num(absentCount),"failedTunnel"],["entVerified",num(verified),"watchdog"],["entPanelVersion",document.querySelector(".brand small")?.textContent||"—","layers"],["uptime",uptime(state.snapshot?.metrics?.uptime),"uptime"]].map(([label,n,icon])=>make("div",{},glyph(icon),make("div",{},make("small",{},t(label)),make("strong",{dir:"auto"},n))))));
   const select=make("select",{"aria-label":t("entSelectCore")},entries.map(([key])=>make("option",{value:key},titleFor(key))));
@@ -1578,6 +1650,7 @@ function renderCores() {
     if(!entries.some(([key])=>key===core))core=(entries.find(([,ready])=>ready===false)||entries[0])[0];
     const idx=entries.findIndex(([key])=>key===core),item=inventory[core]||{},ready=entries[idx][1],start=Math.floor(idx/5)*5;
     enterpriseCoreSelection=core;select.value=core;
+    for(const n of root.querySelectorAll(".enterprise-core-table [data-core-inventory]"))n.closest("tr").classList.toggle("enterprise-core-selected-row",n.dataset.coreInventory===core);
     stack.replaceChildren(...entries.slice(start,start+5).map(([name,value])=>{
       const selected=name===core,tone=isReady(value),entry=inventory[name]||{};
       return enterpriseLayer(make("button",{type:"button",className:"enterprise-core-select","data-enterprise-core":name,"aria-pressed":String(selected),onclick:()=>inspect(name,true)},
@@ -1602,15 +1675,16 @@ function renderCores() {
   select.addEventListener("change",()=>inspect(select.value));
   inspect(enterpriseCoreSelection);
   const overview=make("div",{className:"enterprise-core-scene"},make("section",{className:"card enterprise-core-visual"},
-    make("div",{className:"card-heading"},make("label",{className:"enterprise-core-picker"},make("span",{},t("entSelectCore")),select)),stack),inspector);
+    entries.length>5?make("div",{className:"card-heading"},make("label",{className:"enterprise-core-picker"},make("span",{},t("entSelectCore")),select)):null,stack),inspector);
   const list=make("section",{className:"card enterprise-core-table"},make("h2",{},t("entCoreInventory")),
     enterpriseResponsiveTable(["name","entVersion","status","entVerified","inspect"].map(t),entries.map(([core,ready])=>{
       const item=inventory[core]||{};
-      return [make("strong",{dir:"auto"},glyph(coreGlyph(core)),titleFor(core)),ltr(version(item)),tag(label(ready),isReady(ready)),
+      return [make("strong",{dir:"auto","data-core-inventory":core},glyph(coreGlyph(core)),titleFor(core)),ltr(version(item)),tag(label(ready),isReady(ready)),
         item.match==null?"—":tag(t(item.match?"matched":"different"),item.match?"good":"warning"),
         button(t("referenceDetails"),{onclick:()=>{inspect(core);inspector.querySelector(".enterprise-core-readout").open=true;inspector.scrollIntoView({block:"nearest"});}})];
     })));
   root.replaceChildren(overview,list);
+  for(const n of list.querySelectorAll("[data-core-inventory]"))n.closest("tr").classList.toggle("enterprise-core-selected-row",n.dataset.coreInventory===enterpriseCoreSelection);
 }
 
 function renderHistory() {
@@ -1783,9 +1857,9 @@ function enterpriseStatisticsBars(rows,globalMax,groupIndex) {
   const defs=advancedSVG("defs"),id="ent-stat-"+groupIndex+"-",col=[{bright:"#b5f2ff",main:"#239cff",dark:"#063058"},{bright:"#ffe6ad",main:"#ff7b37",dark:"#6c2813"}];
   const grad=(v,stops,xy={x1:"0",y1:"0",x2:"0",y2:"1"})=>advancedSVG("linearGradient",{id:id+v,...xy},stops.map(([offset,color,opacity])=>advancedSVG("stop",{offset,"stop-color":color,"stop-opacity":opacity??1})));
   col.forEach((c,i)=>{
-    defs.append(grad("front-"+i,[[0,c.main,.66],[.10,c.bright,.33],[.22,c.main,.12],[.62,c.dark,.28],[.86,c.main,.33],[.96,c.bright,.50],[1,c.main,.80]],{x1:"0",y1:"0",x2:"1",y2:".12"}),
-      grad("side-"+i,[[0,c.main,.65],[.28,c.dark,.35],[.75,c.dark,.12],[1,c.bright,.58]]),
-      grad("top-"+i,[[0,c.bright,.92],[.33,c.main,.75],[.78,c.main,.4],[1,c.bright,.7]],{x1:"0",y1:"0",x2:"1",y2:"1"}));
+    defs.append(grad("front-"+i,[[0,c.bright,.58],[.045,c.main,.72],[.14,c.bright,.24],[.24,c.main,.16],[.58,c.dark,.17],[.78,c.main,.20],[.95,c.bright,.37],[1,c.main,.78]],{x1:"0",y1:"0",x2:"1",y2:".12"}),
+      grad("side-"+i,[[0,c.bright,.45],[.13,c.main,.40],[.34,c.dark,.20],[.73,c.dark,.09],[.91,c.main,.42],[1,c.bright,.72]]),
+      grad("top-"+i,[[0,c.bright,.76],[.25,c.main,.72],[.62,c.main,.52],[1,c.bright,.92]],{x1:"0",y1:"0",x2:"1",y2:"1"}));
   });
   defs.append(grad("platform",[[0,"#42bdff",.45],[.09,"#216893",.45],[.34,"#10394e",.56],[.75,"#0b2031",.9],[1,"#15587f",.95]]),
     grad("platform-edge",[[0,"#60c7ff",.85],[.50,"#0d365a",.8],[1,"#179cde",.7]]));
@@ -1801,7 +1875,7 @@ function enterpriseStatisticsBars(rows,globalMax,groupIndex) {
   const floorTop="M42 216 Q47 212 54 212 H706 Q713 212 718 217 L752 270 Q757 277 751 283 L724 312 Q719 317 711 317 H49 Q41 317 36 311 L8 281 Q3 275 8 268Z";
   const floorBottom="M8 273 L36 313 Q42 321 52 321 H709 Q719 321 725 313 L753 280 L753 287 L729 318 Q723 324 713 324 H47 Q38 324 32 317 L8 286Z";
   svg.append(path(floorBottom,{fill:"url(#"+id+"platform-edge)",stroke:"#2092cf","stroke-opacity":".65","stroke-width":"1"}),path(floorTop,{fill:"url(#"+id+"platform)",stroke:"#55c6ff","stroke-width":"1.3",filter:"url(#"+id+"blue)",class:"enterprise-platform"}));
-  svg.append(path("M9 273 L39 310 Q44 315 53 315 H708 Q716 315 723 308 L751 276",{fill:"none",stroke:"#b6f3ff","stroke-opacity":".88","stroke-width":"1.5"}));
+  svg.append(path("M9 273 L39 310 Q44 315 53 315 H708 Q716 315 723 308 L751 276",{fill:"none",stroke:"#b6f3ff","stroke-opacity":".78","stroke-width":"1.5"}));
   for(let i=0;i<rows.length;i++){
     const x=start+i*slot+slot*.5;
     svg.append(line(x,215,x,305,{stroke:"#75caff","stroke-opacity":".14"}));
@@ -1812,20 +1886,21 @@ function enterpriseStatisticsBars(rows,globalMax,groupIndex) {
   }
   for(const yy of [224,233,244,257,273,290])svg.append(line(42,yy,718,yy,{stroke:"#78caff","stroke-opacity":".09","stroke-width":".8"}));
   rows.forEach((row,i)=>{
-    const cx=start+slot*(i+.5),bw=Math.min(61,slot*.31),depth=Math.min(18,slot*.10);
+    const cx=start+slot*(i+.5),bw=Math.min(61,slot*.31),depth=Math.min(19,slot*.115);
     ["rx","tx"].forEach((key,index)=>{
       const value=row[key],x=cx+(index?7:-bw-9),color=col[index];
       if(!Number.isFinite(value)||value===0){
         svg.append(label(x+bw/2,base-6,value===0?"0":"—",{"text-anchor":"middle",class:"enterprise-bar-value"}));return;
       }
-      const h=maxHeight*value/ceiling,top=base-h,rx=1.6;
+      const h=maxHeight*value/ceiling,top=base-h,rx=2.8;
       const front=advancedSVG("rect",{x,y:top,width:bw,height:h,rx,fill:"url(#"+id+"front-"+index+")",stroke:color.bright,"stroke-opacity":".87",class:"enterprise-bar-front"});
       const side=path(`M${x+bw-rx} ${top} Q${x+bw} ${top} ${x+bw} ${top+rx} L${x+bw+depth-rx} ${top-depth+rx} Q${x+bw+depth} ${top-depth} ${x+bw+depth} ${top-depth+rx*2} L${x+bw+depth} ${base-depth} Q${x+bw+depth} ${base-depth+rx} ${x+bw+depth-rx} ${base-depth+rx*2} L${x+bw} ${base} L${x+bw} ${top+rx} Z`,{fill:"url(#"+id+"side-"+index+")",stroke:color.bright,"stroke-opacity":".65",class:"enterprise-bar-side"});
       const cap=path(`M${x} ${top+rx} Q${x} ${top} ${x+rx} ${top-rx} L${x+depth} ${top-depth} Q${x+depth+rx} ${top-depth-rx} ${x+depth+2*rx} ${top-depth-rx} H${x+bw+depth-rx} Q${x+bw+depth+rx} ${top-depth-rx} ${x+bw+depth-rx} ${top-depth+rx} L${x+bw-rx} ${top+rx} Q${x+bw-2*rx} ${top+rx*2} ${x+bw-3*rx} ${top+rx*2} H${x+rx}Q${x} ${top+rx*2} ${x} ${top+rx}Z`,{fill:"url(#"+id+"top-"+index+")",stroke:color.bright,"stroke-width":"1.3",class:"enterprise-bar-cap"});
       const footprint=advancedSVG("ellipse",{cx:x+bw*.6,cy:base-1,rx:bw*.76,ry:8,fill:color.main,"fill-opacity":".30",filter:"url(#"+id+(index?"orange":"blue")+")"});
-      const reflection=path(`M${x} ${base-1}h${bw}l${depth*.55} 17h-${bw}Z`,{fill:color.main,"fill-opacity":".12",stroke:color.bright,"stroke-opacity":".18"});
+      const reflection=path(`M${x} ${base-1}h${bw}l${depth*.55} 17h-${bw}Z`,{fill:color.main,"fill-opacity":".19",stroke:color.bright,"stroke-opacity":".23"});
       const group=advancedSVG("g",{filter:"url(#"+id+(index?"orange":"blue")+")"});
       group.append(side,front);
+      if(h>12)group.append(path(`M${x+depth+2} ${top-depth+5}V${base-depth+1} H${x+bw+depth-2}`,{fill:"none",stroke:color.bright,"stroke-opacity":".27","stroke-width":".65"}));
       if(h>0)group.append(cap,path(`M${x+3} ${top+5}V${base-4}M${x+bw-3} ${top+6}V${base-4}`,{stroke:color.bright,"stroke-opacity":".55","stroke-width":".8",fill:"none"}),path(`M${x+3} ${base-2}H${x+bw-3}`,{fill:"none",stroke:color.bright,"stroke-width":"1.6","stroke-opacity":".9"}));
       svg.append(reflection,footprint,group);
       const text=mobile?displayNumber(value,1):rate(value),tx=x+bw/2+depth/3,ty=Math.max(16,top-depth-12),tagWidth=Math.min(slot/2+5,Math.max(53,text.length*9+12));
@@ -1956,7 +2031,7 @@ function roundedQuad(points,r=10){
   return d+"Z";
 }
 function enterpriseGlassPane(svg,kind,points,tone="blue"){
-  const face=roundedQuad(points,11);
+  const face=roundedQuad(points,kind==="overview"?15:11);
   const g=advancedSVG("g",{class:"ent-bevel-panel ent-bevel-"+tone});
   g.append(advancedSVG("path",{class:"ent-pane-thickness",d:face,transform:"translate(3 5)"}));
   g.append(advancedSVG("path",{class:"ent-pane-outer",d:face,fill:"url(#ent-glass-"+kind+")",stroke:"url(#ent-rim-"+kind+")"}));
@@ -2010,16 +2085,26 @@ function enterpriseRouteGlassVector(svg,kind){
 function enterpriseRouteGlass(svg,kind){
   const fallback=advancedSVG("g",{class:"ent-route-vector-fallback"});
   enterpriseRouteGlassVector(fallback,kind);svg.append(fallback);
-  const art=advancedSVG("image",{class:"ent-cutaway-img",href:"/kerov-route-draft.webp",x:0,y:87,width:1000,height:375,preserveAspectRatio:"none"});
+  const art=advancedSVG("image",{class:"ent-cutaway-img",href:kind==="roster"?"/kerov-tunnel-cutaway-exact.webp":"/kerov-route-draft.webp",x:0,y:kind==="roster"?95:87,width:1000,height:kind==="roster"?315:375,preserveAspectRatio:"none"});
   art.addEventListener("error",()=>{svg.classList.add("ent-art-missing");});
   svg.append(art);
 }
+function entFabricSegments(i,offset=0){
+  // Permute actual route associations, not the physical geographic topology.
+  const left=[1,0,2,3],right=[0,2,3,1],y=j=>137+j*67+offset;
+  const a=y(left.indexOf(i))+6,m=y(i),z=y(right.indexOf(i))+11;
+  return [[216,a,287,a+1,312,m-8,405,m],[666,m,732,m-5,755,z+16,846,z]];
+}
 function entFabricPath(i,offset=0){
-  // Permute the *actual* endpoints in their visual panes so the route crossings
-  // are real associations, not fake inferred multi-hop routing.
-  const left=[1,0,2,3],right=[0,2,3,1],y=j=>131+j*72+offset;
-  const a=y(left.indexOf(i)),m=y(i),z=y(right.indexOf(i));
-  return "M214 "+a+" C288 "+(a+offset*.22)+" 305 "+(m-offset*.18)+" 401 "+m+" M606 "+m+" C691 "+(m+offset*.15)+" 712 "+(z-offset*.2)+" 786 "+z;
+  return entFabricSegments(i,offset).map(([x,y,a,b,c,d,e,f])=>"M"+x+" "+y+" C"+a+" "+b+" "+c+" "+d+" "+e+" "+f).join(" ");
+}
+function entFabricArrow(index,direction,segment){
+  const [x,y,a,b,c,d,e,f]=entFabricSegments(index,direction==="tx"?-4:4)[segment];
+  const t=direction==="tx"?.56:.35,k=1-t;
+  const px=k*k*k*x+3*k*k*t*a+3*k*t*t*c+t*t*t*e,py=k*k*k*y+3*k*k*t*b+3*k*t*t*d+t*t*t*f;
+  const dx=3*k*k*(a-x)+6*k*t*(c-a)+3*t*t*(e-c),dy=3*k*k*(b-y)+6*k*t*(d-b)+3*t*t*(f-d);
+  const angle=Math.atan2(dy,dx)*180/Math.PI+(direction==="rx"?180:0);
+  return advancedSVG("path",{class:"ent-fiber-arrow",d:"M-5 -3 L3 0 L-5 3",transform:"translate("+px+" "+py+") rotate("+angle+")"});
 }
 // Decorative projection of actual logical links onto the non-geographic stage.
 // Anchor coordinates are purely schematic; they are never derived from IP geography.
@@ -2036,8 +2121,12 @@ function enterpriseFloorArc(index,selected){
   }
   return g;
 }
+function entRosterExactCurve(offset=0){
+  const y=v=>v+offset;
+  return "M142 "+y(338)+" C202 "+y(319)+" 239 "+y(327)+" 286 "+y(310)+" C350 "+y(279)+" 378 "+y(269)+" 435 "+y(279)+" C499 "+y(288)+" 515 "+y(312)+" 580 "+y(285)+" C642 "+y(247)+" 670 "+y(237)+" 721 "+y(260)+" C769 "+y(283)+" 799 "+y(280)+" 848 "+y(292);
+}
 function entPaintRibbon(row,kind,index,selected){
-  const path=offset=>kind==="overview"?entFabricPath(index,offset):entRouteCurve(offset);
+  const path=offset=>kind==="overview"?entFabricPath(index,offset):kind==="roster"?entRosterExactCurve(offset):entRouteCurve(offset);
   const d=path(0),tone=nodeTone(row),directions=measuredDirections(row);
   const link=advancedSVG("g",{class:"live-topology-link "+tone+(selected?" ent-selected-route":""),"data-route-name":row.name,"data-route-signature":JSON.stringify([row.name,index,kind,tone,directions,selected])});
   for(const cls of ["route-glow","route-rail","route-inner","route-core"])link.append(advancedSVG("path",{class:cls+" "+tone,d}));
@@ -2050,7 +2139,7 @@ function entPaintRibbon(row,kind,index,selected){
   if(kind==="overview"&&tone==="active"&&directions.length)link.append(enterpriseFloorArc(index,selected));
   // Exactly one measured stream per direction. The inherited live/paused/stale
   // and prefers-reduced-motion gates still apply through live-route-stream.
-  for(const direction of directions)link.append(routeStream(path(direction==="tx"?-3:3),direction,index));
+  for(const direction of directions){link.append(routeStream(path(direction==="tx"?-3:3),direction,index));if(kind==="overview")for(const segment of [0,1])link.append(entFabricArrow(index,direction,segment));}
   return link;
 }
 function topologyLinks(items,kind){
@@ -2060,9 +2149,9 @@ function topologyLinks(items,kind){
   svg.append(enterpriseGlassGradient(kind));
   if(kind==="overview"){
     enterpriseWorldFloor(svg);
-    enterpriseGlassPane(svg,kind,[[34,24],[267,64],[267,365],[34,407]],"blue");
-    enterpriseGlassPane(svg,kind,[[339,15],[660,46],[660,379],[339,367]],"blue");
-    enterpriseGlassPane(svg,kind,[[735,59],[967,20],[967,407],[735,365]],"cyan");
+    enterpriseGlassPane(svg,kind,[[52,24],[292,64],[292,365],[52,407]],"blue");
+    enterpriseGlassPane(svg,kind,[[365,15],[690,46],[690,379],[365,367]],"blue");
+    enterpriseGlassPane(svg,kind,[[772,59],[982,20],[982,407],[772,365]],"cyan");
   }else enterpriseRouteGlass(svg,kind);
   const links=advancedSVG("g",{class:"ent-route-groups"});
   svg.dataset.linkSignature=JSON.stringify([kind,selected,items.map(row=>[row.name,nodeTone(row),measuredDirections(row)])]);
@@ -2132,6 +2221,8 @@ function enterpriseProbePlot(row){
   return make("div",{className:"ent-latency-history"},svg,samples.length<2?make("small",{},label):null);
 }
 function enterpriseOverviewInspector(row,detail,rx,tx,ping){
+  const active=state.snapshot.tunnels.filter(r=>r.status==="active"),rates=active.map(flowRate),sum=rates.every(Number.isFinite)?rates.reduce((a,b)=>a+b,0):null;
+  const share=row.status==="active"&&Number.isFinite(sum)&&sum>0&&Number.isFinite(flowRate(row))?displayNumber(flowRate(row)/sum*100,1)+"%":"—";
   const chart=make("canvas",{className:"ent-overview-route-chart","aria-hidden":"true"});
   drawEnterpriseDualSpark(chart,state.tunnelSeries.get(row.name)||[]);
   const metrics=make("div",{className:"ent-overview-inspector-pair"},
@@ -2141,7 +2232,7 @@ function enterpriseOverviewInspector(row,detail,rx,tx,ping){
     make("section",{className:"ent-overview-route-traffic"},make("header",{},make("strong",{},t("referenceThroughput")),make("span",{className:"ent-mini-legend"},make("i",{className:"tx"}),"TX",make("i",{className:"rx"}),"RX")),chart,
       make("div",{className:"ent-mini-values"},make("span",{},ltr("↑ "+tx)),make("span",{},ltr("↓ "+rx)))),
     make("div",{className:"ent-inspector-ping"},make("small",{},glyph("watchdog"),t("lastProbe")),make("strong",{},ltr(pingLabel(row)))),enterpriseProbePlot(row),
-    detail([[t("endpoint"),row.endpoint],[t("direction"),t(row.direction)],[t("transport"),row.transport],[t("routeInterface"),row.device],[t("referenceTunnel"),serviceStatus(row.status)],[t("uptime"),Number.isFinite(row.uptime)?uptime(row.uptime):"—"],[t("loss"),Number.isFinite(ping?.loss)?displayNumber(ping.loss)+"%":"—"]]));
+    detail([[t("endpoint"),row.endpoint],[t("direction"),t(row.direction)],[t("transport"),row.transport],[t("routeInterface"),row.device],[state.lang==="fa"?"سهم ترافیک":"Load share",share],[t("referenceTunnel"),serviceStatus(row.status)],[t("uptime"),Number.isFinite(row.uptime)?uptime(row.uptime):"—"],[t("loss"),Number.isFinite(ping?.loss)?displayNumber(ping.loss)+"%":"—"]]));
 }
 function topologyPanel(row,kind){
   if(!row)return make("div",{className:"topo-inspector-empty"},message(t("noTunnels")));
@@ -2160,7 +2251,7 @@ function topologyPanel(row,kind){
   const content=kind==="roster"&&tab==="route"?detail([[t("direction"),t(row.direction)],[t("localEndpoint"),row.peer],[t("endpoint"),row.endpoint],[t("routeInterface"),row.device]]):
     kind==="roster"&&tab==="traffic"?detail([[t("rx"),rx],[t("tx"),tx],[t("trafficToday"),volume(sumTraffic(row.traffic?.today))],[t("trafficMonth"),volume(sumTraffic(row.traffic?.thisMonth))]]):details;
   return make("div",{className:"topo-inspector-card","data-service-key":serviceControlKey(row)},
-    make("header",{},make("span",{className:"ent-inspector-icon"},glyph(engineIcon(row.engine))),make("div",{},make("h3",{},make("i",{className:"topo-dot "+nodeTone(row)}),ltr(row.name)),make("small",{},joined(" · ",enterpriseEngineName(row.engine),row.transport))),
+    make("header",{},make("span",{className:"ent-inspector-icon"},glyph(engineIcon(row.engine))),make("div",{},make("h3",{},ltr(row.name),kind==="overview"?(row.status==="active"?tag(t("active"),"good"):serviceStatus(row.status)):make("i",{className:"topo-dot "+nodeTone(row)})),make("small",{},joined(" · ",enterpriseEngineName(row.engine),row.transport),kind==="overview"?make("span",{className:"ent-selected-caption"},state.lang==="fa"?" · انتخاب شده":" · Selected"):null)),
       kind==="overview"?button(glyph("close"),{"aria-label":t("close"),onclick:()=>{m.closed=true;renderTrafficFlow(state.snapshot.tunnels,true);}}):serviceStatus(row.status)),
     kind==="roster"?make("div",{className:"roster-inspector-tabs"},...(row.engine==="manual-ip"?["details","traffic","route"]:["details","traffic","route","config","logs"]).map(k=>button(t(k==="traffic"?"rosterTraffic":k==="route"?"rosterRoute":k==="details"?"overview":k),{"aria-pressed":String(tab===k),onclick:()=>{if(k==="logs"||k==="config"){openTunnel(row.name);if(state.tunnel?.name===row.name)switchTunnelTab(k);}else{m.tab=k;renderRosterTopology(true);}}}))):null,
     content,
@@ -2178,15 +2269,16 @@ function selectTopology(name,kind){
   if(kind==="overview")renderTrafficFlow(state.snapshot.tunnels,true);else renderRosterTopology(true);
 }
 function entEndpointHost(value){return typeof value==="string"?value.replace(/^\[([^\]]+)\]:\d+$/, "$1").replace(/^(\d+\.\d+\.\d+\.\d+):\d+$/, "$1"):value;}
+function entEndpointPort(value){const match=typeof value==="string"&&value.match(/(?:^\[[^\]]+\]|^[^:]+):(\d+)$/);const p=match?Number(match[1]):0;return Number.isInteger(p)&&p>=1&&p<=65535?String(p):"—";}
 function topologyScene(items,kind){
   const m=topology[kind],metrics=state.snapshot.metrics,selected=items.find(r=>r.name===m.selected);
   if(kind==="roster"){
     return make("div",{className:"topo-stage topo-roster-stage ent-route-stage"},
       topologyLinks(selected?[selected]:[],kind),
       selected?make("div",{className:"ent-route-labels","data-status":nodeTone(selected)},
-        make("header",{className:"ent-route-header"},glyph(engineIcon(selected.engine)),make("div",{},make("strong",{},ltr(selected.name)),make("small",{},t("engine")+": "+enterpriseEngineName(selected.engine)+"  |  "+t("uptime")+": "+(Number.isFinite(selected.uptime)?uptime(selected.uptime):"—"))),serviceStatus(selected.status),button("⋯",{className:"button ghost ent-inspect-more","aria-label":t("entOpenDetails"),onclick:()=>openTunnel(selected.name)})),
+        make("header",{className:"ent-route-header"},glyph(engineIcon(selected.engine)),make("div",{},make("strong",{},ltr(selected.name),serviceStatus(selected.status)),make("small",{},t("engine")+": "+enterpriseEngineName(selected.engine)+"  |  "+t("uptime")+": "+(Number.isFinite(selected.uptime)?uptime(selected.uptime):"—"))),button("⋯",{className:"button ghost ent-inspect-more","aria-label":t("entOpenDetails"),onclick:()=>openTunnel(selected.name)})),
         make("div",{className:"ent-route-endpoint ent-route-local"},make("strong",{},t("entLocal")),make("small",{},ltr(metrics.host)),make("small",{},t("entLocalPort")+" ",ltr(actualListenPort(selected)))),
-        make("div",{className:"ent-route-endpoint ent-route-remote"},make("strong",{},t("entEndpoint")),make("small",{},ltr(selected.endpoint))),
+        make("div",{className:"ent-route-endpoint ent-route-remote"},make("strong",{},t("entEndpoint")),make("small",{},ltr(entEndpointHost(selected.endpoint))),make("small",{},(state.lang==="fa"?"پورت ":"Port "),ltr(entEndpointPort(selected.endpoint)))),
         make("div",{className:"ent-route-caption ent-route-caption-local"},make("i",{"aria-hidden":"true"}),make("strong",{},t("entLocal")),make("small",{},ltr(metrics.host),":",ltr(actualListenPort(selected)))),
         make("div",{className:"ent-route-transport"},make("i",{"aria-hidden":"true"}),make("strong",{},t("entLinkLayer")),make("small",{},ltr(selected.transport))),
         make("div",{className:"ent-route-caption ent-route-caption-remote"},make("i",{"aria-hidden":"true"}),make("strong",{},t("entEndpoint")),make("small",{},ltr(selected.endpoint))),
@@ -3210,7 +3302,7 @@ function advancedRaceCanvas(model) {
   const top=([1,2,2.5,5,10].find(v=>v*scale>=nominal)||10)*scale*6;
   const defs=advancedSVG("defs");
   colors.forEach((color,index)=>{
-    const stops=[[0,color,.95],[.10,color,.76],[.33,color,.49],[.68,color,.22],[1,color,.035]];
+    const stops=[[0,color,.95],[.055,color,.82],[.18,color,.60],[.42,color,.34],[.78,color,.14],[1,color,.025]];
     defs.append(advancedSVG("linearGradient",{id:"adv-race-fill-"+index,x1:"0",y1:"0",x2:"0",y2:"1"},stops.map(([offset,c,opacity])=>advancedSVG("stop",{offset,"stop-color":c,"stop-opacity":opacity}))));
     defs.append(advancedSVG("linearGradient",{id:"adv-race-edge-"+index,x1:"0",y1:"0",x2:"1",y2:"1"},[
       advancedSVG("stop",{offset:"0%","stop-color":"#fff","stop-opacity":".47"}),
@@ -3222,7 +3314,7 @@ function advancedRaceCanvas(model) {
   const backGrad=advancedSVG("linearGradient",{id:"adv-race-back",x1:"0",y1:"0",x2:"0",y2:"1"},[
     advancedSVG("stop",{offset:"0%","stop-color":"#183044","stop-opacity":".06"}),advancedSVG("stop",{offset:"100%","stop-color":"#17374b","stop-opacity":".45"})]);
   defs.append(floorGrad,backGrad);svg.append(defs);
-  const amplitude=185,base=261,w=578,left=55,steps=4,dx=29,dy=12,shear=8;
+  const amplitude=192,base=260,w=573,left=55,steps=4,dx=30,dy=13,shear=-5;
   const floor=(d)=>({x:left+d*dx,y:base-d*dy});
   const plane=(d,h=0)=>{const p=floor(d);return [[p.x,p.y-h],[p.x+w,p.y+shear-h]];};
   const [FL,FR]=plane(0),[BL,BR]=plane(steps),[TL,TR]=plane(steps,amplitude),[FTL,FTR]=plane(0,amplitude);
@@ -3262,16 +3354,16 @@ function advancedRaceCanvas(model) {
     const coords=points.map((p,n)=>{const x=bx+(points.length===1?.5:n/(points.length-1))*w;return [x,baseAt(x)-amplitude*p.mbps/top];});
     const d=smooth(coords);
     if(coords.length>1){
-      const offset=coords.map(([x,y])=>[x+6,y-3.2]),reversed=[...offset].reverse(),surface=smooth(reversed).replace(/^M/,"L");
+      const offset=coords.map(([x,y])=>[x+7,y-4.5]),reversed=[...offset].reverse(),surface=smooth(reversed).replace(/^M/,"L");
       const a=coords[0],b=coords.at(-1),e=offset.at(-1);
       const volumePath=d+` L${b[0]},${baseAt(b[0])} L${a[0]},${baseAt(a[0])} Z`;
       svg.append(path(volumePath,{fill:"url(#adv-race-fill-"+index+")",stroke:color,class:"adv-waterfall"+colorClass}),
-        polygon([b,e,[e[0],baseAt(b[0])-3],[b[0],baseAt(b[0])]],{fill:color,"fill-opacity":".14",stroke:color,"stroke-opacity":".48",class:"enterprise-race-side"}),
+        polygon([b,e,[e[0],baseAt(b[0])-3],[b[0],baseAt(b[0])]],{fill:color,"fill-opacity":".09",stroke:color,"stroke-opacity":".40",class:"enterprise-race-side"}),
         path(d+" "+surface+" Z",{fill:"url(#adv-race-edge-"+index+")",stroke:color,"stroke-opacity":".5",class:"enterprise-race-top"}));
-      const stride=Math.max(1,Math.floor(coords.length/30));
+      const stride=Math.max(1,Math.floor(coords.length/52));
       for(let j=0;j<coords.length;j+=stride){const [x,y]=coords[j];svg.append(line(x,y,x,baseAt(x),{class:"adv-waterfall-line"+colorClass}));}
       for(const ratio of [.25,.5,.75])svg.append(path(smooth(coords.map(([x,y])=>[x,baseAt(x)+(y-baseAt(x))*ratio])),{fill:"none",class:"adv-waterfall-grid"+colorClass}));
-      svg.append(path(d,{fill:"none",class:"adv-waterline"+colorClass}),path(d,{stroke:"#fff","stroke-opacity":".78","stroke-width":".65",fill:"none",class:"enterprise-race-specular"}));
+      svg.append(path(d,{fill:"none",class:"adv-waterline"+colorClass}),path(d,{stroke:"#fff","stroke-opacity":".82","stroke-width":".85",fill:"none",class:"enterprise-race-specular"}));
     }else{
       const [xx,yy]=coords[0];
       svg.append(line(xx,yy,xx,baseAt(xx),{class:"adv-waterfall-line"+colorClass}),advancedSVG("circle",{cx:xx,cy:yy,r:4,class:"adv-water-dot"+colorClass}));
@@ -3493,12 +3585,12 @@ function drawSpeedDial(canvas,speed,ceiling,color="#ff7946") {
   const mobile=mobileTopology(),W=410,H=mobile?225:280;
   canvas.width=W*3;canvas.height=H*3;
   const ctx=canvas.getContext("2d");ctx.scale(3,3);
-  const cx=205,cy=mobile?177:176,r=mobile?139:151,reflectionY=mobile?208:259;
+  const cx=205,cy=mobile?177:176,r=mobile?139:151,reflectionY=mobile?208:255;
   const start=Math.PI*(mobile?.94:.85),span=Math.PI*(mobile?1.12:1.30),end=start+span;
   const known=Number.isFinite(speed)&&speed>=0,progress=known?Math.min(1,speed/ceiling):0;
   const light=document.documentElement.dataset.theme==="light",blue=color==="#56cfff";
   const bright=blue?"#c8f7ff":"#ffedb9",saturated=blue?"#00b8ed":"#ff641c",deep=blue?"#125c99":"#ae4219";
-  const steel=light?"#becdd6":"#94c3e1",black=light?"#c3d5e0":"#081019";
+  const steel=light?"#becdd6":"#7b9fbb",black=light?"#c3d5e0":"#090f14";
   const linear=(stops,x=0,y=0,x2=0,y2=H)=>{
     const g=ctx.createLinearGradient(x,y,x2,y2);stops.forEach(([p,c])=>g.addColorStop(p,c));return g;
   };
@@ -3516,43 +3608,43 @@ function drawSpeedDial(canvas,speed,ceiling,color="#ff7946") {
     ctx.save();ctx.translate(cx,reflectionY);ctx.scale(1,.12);
     const pool=radial([[0,"#37d5ffb8"],[.17,"#0a92fa7d"],[.38,"#065caa65"],[.73,"#174d7930"],[1,"#16497600"]],0,0,197);
     ctx.beginPath();ctx.arc(0,0,196,0,2*Math.PI);ctx.fillStyle=pool;ctx.fill();ctx.restore();
-    for(const [rx,ry,alpha] of [[197,14,.32],[181,12,.51],[169,10,.73],[154,8,.25]]){
+    for(const [rx,ry,alpha] of [[200,17,.22],[191,13,.47],[178,11,.66],[155,8,.21]]){
       ctx.globalAlpha=alpha;ellipse(rx,ry,"#48cfff",.8);
     }
     ctx.globalAlpha=1;
-    ctx.save();ctx.translate(cx,reflectionY+2);ctx.scale(1,.13);
-    ctx.beginPath();ctx.arc(0,0,72,0,2*Math.PI);
-    ctx.fillStyle=radial([[0,"#ffffffec"],[.17,"#b3f6ffd4"],[.40,"#38c8ff90"],[1,"#31aaff00"]],0,0,72);
+    ctx.save();ctx.translate(cx,reflectionY+2);ctx.scale(1,.105);
+    ctx.beginPath();ctx.arc(0,0,87,0,2*Math.PI);
+    ctx.fillStyle=radial([[0,"#d7faffdf"],[.15,"#77d9ffbd"],[.40,"#38c8ff7a"],[1,"#31aaff00"]],0,0,87);
     ctx.fill();ctx.restore();
   }else{ellipse(178,10,"#6e9ebd66",1);}
   // Convex dark instrument face and finely chamfered metallic ring.
   ctx.beginPath();ctx.arc(cx,cy,r+18,start,end);ctx.lineTo(cx+Math.cos(end)*(r-1),cy+Math.sin(end)*(r-1));ctx.arc(cx,cy,r-1,end,start,true);ctx.closePath();
   ctx.fillStyle=radial([[0,black],[.73,black],[.84,light?"#dce8ee":"#102534"],[.95,light?"#91aebf":"#315778"],[1,steel]]);ctx.fill();
-  const face=radial([[0,light?"#fafcff":"#101c27"],[.58,light?"#e6edf2":"#081019"],[.79,light?"#d4e4ee":"#07121a"],[.88,light?"#a4bbc8":"#152a3a"],[.97,light?"#c7d7e3":"#183a52"],[1,light?"#9fb5c8":"#0a1a2a"]]);
+  const face=radial([[0,light?"#fafcff":"#0d161c"],[.58,light?"#e6edf2":"#090f14"],[.79,light?"#d4e4ee":"#07121a"],[.88,light?"#a4bbc8":"#152a3a"],[.97,light?"#c7d7e3":"#162938"],[1,light?"#9fb5c8":"#0a1a2a"]]);
   ctx.beginPath();ctx.arc(cx,cy,r-8,start,end);ctx.closePath();ctx.fillStyle=face;ctx.fill();
-  const metal=linear([[0,"#dbeefb"],[.12,"#91b6d6"],[.25,"#6b8da9"],[.46,"#3d5a77"],[.70,"#162f47"],[.87,"#395c77"],[1,"#142638"]],80,0,325,H);
+  const metal=linear([[0,"#9ebed8"],[.12,"#557a98"],[.25,"#445f77"],[.46,"#263e53"],[.70,"#142638"],[.87,"#31516b"],[1,"#111a22"]],80,0,325,H);
   const bezel=radial([[0,black],[.81,black],[.85,"#16334b"],[.87,"#5a7c9a"],[.88,"#bdd8ec"],[.89,"#557a98"],[.91,"#213a54"],[.95,"#3a6482"],[.98,"#9db9d6"],[1,"#263e53"]]);
   ctx.shadowColor=light?"#557c8b33":"#000";ctx.shadowBlur=10;
   arc(r+19,10,black);ctx.shadowBlur=0;
-  arc(r+15,13,bezel);arc(r+18,5,metal);arc(r+22,.9,light?"#557f98":"#c7e2f5");arc(r+15.2,.9,light?"#557f98":"#81afd9");arc(r+12.4,1.1,light?"#a4bfce":"#071724");
+  arc(r+15,13,bezel);arc(r+18,5,metal);arc(r+22,.8,light?"#557f98":"#c7e2f5");arc(r+15.2,.65,light?"#557f98":"#81afd9");arc(r+12.4,1.1,light?"#a4bfce":"#071724");
   arc(r+9,3,metal);
   arc(r-10,4,light?"#9fb5c8":"#142b3b");
-  arc(r,18,linear([[0,light?"#bacbd6":"#35536b"],[.54,light?"#bbcbd3":"#132a40"],[1,light?"#bccbd2":"#20354b"]]));
-  arc(r+7.8,1.2,light?"#9fb6bf":"#7b9fbb");arc(r-8.5,1.2,light?"#8ca4b4":"#507a9a");
+  arc(r-1,24,linear([[0,light?"#bacbd6":"#35536b"],[.54,light?"#bbcbd3":"#132a40"],[1,light?"#bccbd2":"#20354b"]]));
+  arc(r+10.2,1.0,light?"#9fb6bf":"#7b9fbb");arc(r-12.5,1.1,light?"#8ca4b4":"#507a9a");
   if(progress>0){
     const to=start+span*progress;
-    const tube=radial([[0,color],[.805,deep],[.825,saturated],[.845,color],[.865,bright],[.882,color],[.90,saturated],[.915,bright],[.94,deep],[1,deep]]);
-    ctx.shadowColor=color;ctx.shadowBlur=21;arc(r,18,tube,start,to);ctx.shadowBlur=0;
-    arc(r+8.1,1.1,bright,start,to);arc(r-8.1,1.1,bright,start,to);arc(r+4.4,.85,"#fff8dfbb",start,to);
+    const tube=radial([[0,color],[.775,deep],[.797,saturated],[.825,color],[.855,saturated],[.877,color],[.9,bright],[.92,saturated],[.94,deep],[1,deep]]);
+    ctx.shadowColor=color;ctx.shadowBlur=21;arc(r-1,24,tube,start,to);ctx.shadowBlur=0;
+    arc(r+10.1,.95,bright,start,to);arc(r-12.1,.75,bright,start,to);arc(r+5.0,.6,"#fff8df65",start,to);
     // Specular upper reflection. Glows remain static when the measurement does.
     arc(r+20.4,.85,"#ffffff88",Math.max(start,Math.PI*1.12),Math.min(end,Math.PI*1.7));
   }
   ctx.lineCap="butt";
   for(let i=0;i<=60;i++){
-    const a=start+span*i/60,major=i%6===0,mid=i%3===0,inside=polar(a,r-(major?21:mid?11:6)),outside=polar(a,r+6);
+    const a=start+span*i/60,major=i%6===0,mid=i%3===0,inside=polar(a,r-(major?18:mid?10:4)),outside=polar(a,r+8);
     ctx.beginPath();ctx.moveTo(...inside);ctx.lineTo(...outside);
-    ctx.strokeStyle=i/60<=progress?(i%6===0?"#fffaf0":"#ffffffaa"):(light?"#6b8190":"#8ca8baaa");ctx.lineWidth=major?.9:mid?.65:.42;ctx.stroke();
-    if(major){const [x,y]=polar(a,r-(mobile?-30:34));ctx.fillStyle=shade("--fg");ctx.font=(mobile?"bold 13px":"bold 13px")+" sans-serif";ctx.textAlign="center";ctx.textBaseline="middle";
+    ctx.strokeStyle=i/60<=progress?(i%6===0?"#fffaf0":"#ffffffaa"):(light?"#6b8190":"#8ca8baaa");ctx.lineWidth=major?.9:mid?.65:.5;ctx.stroke();
+    if(major){const [x,y]=polar(a,r-(mobile?-28:39));ctx.fillStyle=shade("--fg");ctx.font=(mobile?"600 13px":"560 13px")+" sans-serif";ctx.textAlign="center";ctx.textBaseline="middle";
       const val=displayNumber(ceiling*i/60,1);
       const tx=mobile?Math.max(20,Math.min(W-20,x)):x,ty=mobile?Math.max(9,y):y;ctx.fillText(val,tx,ty);}
   }
@@ -3648,7 +3740,7 @@ Object.assign(translations, {
   wizardEngineCompare:["Engine comparison","مقایسه هسته‌ها"],wizardEngineCompareHint:["Benchmark measures the supported engine and transport combinations before you choose a route.","بنچمارک ترکیب‌های هسته و ترنسپورت سازگار را پیش از انتخاب مسیر اندازه‌گیری می‌کند."],
   wizardSecurityHelp:["Security & pairing link","امنیت و لینک همگام‌سازی"],wizardSecurityHelpHint:["Do not share the private pairing link or access credentials. Import a link generated by your own server only.","لینک خصوصی همگام‌سازی یا اطلاعات ورود را منتشر نکنید. تنها لینک تولیدشده در سرور خود را وارد کنید."],
   wizardCancel:["Cancel","انصراف"],wizardAuth:["Access credentials","اطلاعات دسترسی"],wizardNoEngine:["No compatible engine is available for this direction.","هستهٔ سازگار با این جهت در دسترس نیست."],
-  wizardRouteDirection:["Connection direction","جهت اتصال"],wizardLocalEndpoint:["Local endpoint","نقطهٔ اتصال محلی"],wizardPeerEndpoint:["Peer endpoint","نقطهٔ اتصال همتا"],wizardLocalCaption:["Local · Iran","محلی · ایران"],wizardPeerCaption:["Peer · Foreign","همتا · خارج"],wizardSelectedEngine:["Selected","انتخاب‌شده"],wizardTransportDetails:["Security and forwarding settings are configured in the next steps.","تنظیمات امنیت و فوروارد در مراحل بعدی پیکربندی می‌شوند."],
+  wizardRouteDirection:["Connection direction","جهت اتصال"],wizardLocalEndpoint:["Local endpoint","نقطهٔ اتصال محلی"],wizardPeerEndpoint:["Peer endpoint","نقطهٔ اتصال همتا"],wizardLocalCaption:["Local · Iran","محلی · ایران"],wizardPeerCaption:["Peer · Foreign","همتا · خارج"],wizardSelectedEngine:["Selected","انتخاب‌شده"],wizardEndpointPort:["Port","پورت"],wizardTransportDetails:["Security and forwarding settings are configured in the next steps.","تنظیمات امنیت و فوروارد در مراحل بعدی پیکربندی می‌شوند."],
   wizardSteps:["Tunnel setup steps","مراحل ساخت تونل"], wizardDestination:["Destination","مقصد"],
   wizardProtocol:["Engine & protocol","هسته و پروتکل"], wizardSecurity:["Security & ports","امنیت و پورت‌ها"],
   wizardFinish:["Review & create","بررسی و ساخت"], wizardImport:["Apply sync link","اعمال لینک همگام‌سازی"],
@@ -3852,14 +3944,14 @@ async function loadSettings(partial = false) {
     }
   }
 }
-function wizardAddress(key, required = false, family) {
+function wizardAddress(key, required = false, family, icon="topology") {
   const d = state.create.draft;
   const iran = key === "iranIp";
   const label=t(iran ? "endpointIr" : "endpointForeign");
   return controlField(required?make("span",{},label,make("b",{className:"enterprise-required","aria-hidden":"true"}," *")):label,
     make("input",{dir:"ltr",name:key,value:d[key],required:required ? "" : null,
       inputmode:"text",spellcheck:"false",placeholder:family === 6 ? (iran ? "2001:db8::1" : "2001:db8::2") : (iran ? "192.0.2.1" : "192.0.2.2"),
-      oninput:event => {d[key] = event.target.value.trim();}}),"topology");
+      oninput:event => {d[key] = event.target.value.trim();}}),icon);
 }
 
 function wizardChoiceCards(options, selected, update, group, compact=false) {
@@ -3867,11 +3959,15 @@ function wizardChoiceCards(options, selected, update, group, compact=false) {
     make("button",{type:"button",className:"choice enterprise-choice","data-wizard-choice":id,"aria-pressed":String(selected===id),title:description||title,"aria-label":description?title+" — "+description:title,onclick:()=>update(id)},
       make("span",{className:"enterprise-choice-radio","aria-hidden":"true"}),make("span",{},make("strong",{},title),description?make("small",{},description):null))));
 }
-function wizardSelect(id,label,options,selected,onchange,icon) {
+function wizardSelect(id,label,options,selected,onchange,icon,selectedBadge=false) {
   const select=make("select",{id,name:id,required:"",onchange:event=>onchange(event.target.value)},options.map(([value,title])=>make("option",{value,selected:value===selected?"":null},title)));
   select.value=selected??"";
+  const selectedTitle=options.find(([value])=>value===selected)?.[1];
+  const face=selectedBadge?make("span",{className:"enterprise-selected-engine-face","aria-hidden":"true"},glyph(icon),
+    make("bdi",{},shown(selectedTitle)),make("span",{className:"enterprise-selected-engine-badge"},t("wizardSelectedEngine")),
+    advancedSVG("svg",{class:"enterprise-select-chevron",viewBox:"0 0 16 16",fill:"none",stroke:"currentColor","stroke-width":"1.8","stroke-linecap":"round","stroke-linejoin":"round"},[advancedSVG("path",{d:"m4 6 4 4 4-4"})])):null;
   return make("label",{className:"form-field enterprise-select-field"},make("span",{},label,make("b",{className:"enterprise-required","aria-hidden":"true"}," *")),
-    make("span",{className:"enterprise-select-wrap"},glyph(icon),select));
+    make("span",{className:"enterprise-select-wrap"+(selectedBadge?" has-selected-engine":"")},selectedBadge?face:glyph(icon),select));
 }
 function wizardDestination(c) {
   const d=c.draft,engine=c.role==="iran"?normalizeWizardSelection(d):null;
@@ -3889,11 +3985,11 @@ function wizardDestination(c) {
     c.role==="iran"?make("div",{className:"enterprise-basics-direction"},make("strong",{},t("direction"),make("b",{className:"enterprise-required","aria-hidden":"true"}," *")),
       wizardChoiceCards(modeChoices,d.direction,direction=>chooseCreation({direction}),"direction")):null,
     c.role==="iran"&&engine?make("div",{className:"enterprise-engine-fields enterprise-engine-full"},
-      wizardSelect("wizard-engine-choice",t("engine"),engines.map(item=>[item.id,item.title]),d.engine,choice=>chooseCreation({engine:choice}),"topology"),
-      make("small",{className:"enterprise-field-help"},t("wizardSelectedEngine")+": "+engine.title)):c.role==="iran"?make("p",{className:"error",role:"alert"},t("wizardNoEngine")):null,
-    c.role==="iran"?make("div",{className:"field-grid enterprise-endpoints"},wizardAddress("iranIp",true),wizardAddress("foreignIp")):null,
+      wizardSelect("wizard-engine-choice",t("engine"),engines.map(item=>[item.id,item.title]),d.engine,choice=>chooseCreation({engine:choice}),"topology",true),
+      make("small",{className:"enterprise-field-help"},t("wizardEngineHint"))):c.role==="iran"?make("p",{className:"error",role:"alert"},t("wizardNoEngine")):null,
+    c.role==="iran"?make("div",{className:"field-grid enterprise-endpoints"},wizardAddress("iranIp",true,undefined,null),wizardAddress("foreignIp",false,undefined,null)):null,
     c.role==="iran"&&engine?make("div",{className:"enterprise-engine-fields enterprise-transport-full"},
-      wizardSelect("wizard-transport-choice",t("transport"),engine.transports.map(item=>[item.id,item.id]),d.transport,choice=>chooseCreation({transport:choice}),"layers"),
+      wizardSelect("wizard-transport-choice",t("transport"),engine.transports.map(item=>[item.id,item.id.toUpperCase()]),d.transport,choice=>chooseCreation({transport:choice}),"layers"),
       make("small",{className:"enterprise-field-help"},t("wizardTransportDetails"))):null);
 }
 
@@ -3918,8 +4014,9 @@ function wizardProtocols(c) {
         item.description ? make("small",{dir:"auto"},item.description) : null))));
 }
 
-// A local, isolated transparent 3D illustration of a draft connection. It is not
-// an image of the dashboard, nor a live status indicator. All labels remain real DOM.
+// Exact decorative route artwork extracted from the approved design. No label,
+// caption, data, or control is embedded. The diagram is an unconnected draft;
+// all endpoint labels and direction indicators remain real DOM.
 function renderWizardPreview(){
   const target=$("enterprise-wizard-preview"); if(!target||!state.create||!state.catalog)return;
   const c=state.create,d=c.draft,foreign=c.role==="foreign";
@@ -3928,17 +4025,23 @@ function renderWizardPreview(){
   const nameOK=typeof d.name==="string"&&/^[A-Za-z0-9_-]{1,32}$/.test(d.name),iranOK=presentValue(d.iranIp),foreignOK=presentValue(d.foreignIp);
   const transportOK=!!engine?.transports.some(item=>item.id===d.transport);
   const basicsOK=!foreign&&nameOK&&iranOK&&transportOK;
-  const label=(title,value,supplied)=>make("div",{className:"enterprise-route-end"},
+  // The actual listening port is only known from a compatible selected schema.
+  // Source-side ephemeral ports and yet-unconfigured peer ports are displayed as —.
+  const carrierField=(c.schema?.fields||[]).find(field=>!field.secret&&/^(tunnel (?:listen )?port(?: between servers| on iran)?|faketcp tunnel port on foreign)$/i.test(field.id));
+  const carrier=carrierField?Number(d.values[carrierField.id]??carrierField.value):NaN;
+  const validPort=Number.isInteger(carrier)&&carrier>0&&carrier<=65535;
+  const carrierSide=carrierField&&/ on iran$/i.test(carrierField.id)?"iran":carrierField&&/ on foreign$/i.test(carrierField.id)?"foreign":d.direction==="reverse"?"iran":"foreign";
+  const endpointPort=side=>!foreign&&validPort&&carrierSide===side?String(carrier):"—";
+  const label=(title,value,supplied,side)=>make("div",{className:"enterprise-route-end"},
     make("strong",{},make("i",{className:"enterprise-end-dot"+(supplied?" provided":""),"aria-hidden":"true"}),title),
-    make("bdi",{dir:"ltr"},shown(value)));
+    make("bdi",{dir:"ltr"},shown(value)),make("small",{className:"enterprise-route-port"},t("wizardEndpointPort")," ",make("bdi",{},endpointPort(side))));
   const caption=(title,value,supplied)=>make("div",{className:"enterprise-route-caption-item"},make("i",{className:supplied?"provided":"","aria-hidden":"true"}),make("strong",{},title),make("small",{},shown(value)));
   const arrowPath=d.direction==="reverse"?"M96 8H5m0 0 7-4M5 8l7 4":"M4 8H95m0 0-7-4m7 4-7 4";
   const arrow=side=>advancedSVG("svg",{class:`enterprise-route-direction-arrow ${side}`,viewBox:"0 0 100 16",preserveAspectRatio:"none",fill:"none",stroke:"currentColor","stroke-width":"1.45","stroke-linecap":"round","stroke-linejoin":"round","aria-hidden":"true"},[advancedSVG("path",{d:arrowPath})]);
   const localLabel=foreign?t("endpointIr"):t("wizardLocalEndpoint"),peerLabel=foreign?t("endpointForeign"):t("wizardPeerEndpoint");
   const diagram=make("div",{className:"enterprise-route-scene"},
-    make("div",{className:"enterprise-route-endpoints"},label(localLabel,foreign?null:d.iranIp,!foreign&&iranOK),label(peerLabel,foreign?null:d.foreignIp,!foreign&&foreignOK)),
-    make("div",{className:"enterprise-route-floor","aria-hidden":"true"}),
-    make("img",{className:"enterprise-route-art",src:"/kerov-route-draft.webp",width:"1500",height:"600",alt:"",decoding:"async","aria-hidden":"true"}),
+    make("div",{className:"enterprise-route-endpoints"},label(localLabel,foreign?null:d.iranIp,!foreign&&iranOK,"iran"),label(peerLabel,foreign?null:d.foreignIp,!foreign&&foreignOK,"foreign")),
+    make("img",{className:"enterprise-route-art enterprise-route-original-art",src:"/kerov-route-draft-exact.webp",width:"596",height:"193",alt:"",decoding:"async","aria-hidden":"true"}),
     make("div",{className:"enterprise-route-caption"},caption(foreign?t("iranRole"):t("wizardLocalCaption"),foreign?null:d.iranIp,!foreign&&iranOK),
       make("div",{className:"enterprise-route-caption-item enterprise-route-transport"},make("i",{className:!foreign&&transportOK?"provided":"","aria-hidden":"true"}),
         make("strong",{"aria-label":t("transport")+" · "+t("wizardRouteDirection")+": "+(foreign?t("wizardPending"):t(d.direction))},!foreign&&transportOK?arrow("before"):null,t("transport"),!foreign&&transportOK?arrow("after"):null),
@@ -4452,7 +4555,7 @@ function advancedBalanceMap(view) {
   const routeCards=list.map((row,index)=>{
     const [label,tone]=status(row),preferred=!!(view.active&&(row.preferred||row.name===view.preferred||row.name===view.manualPath));
     return make("div",{className:"adv-backend "+(tone||"unknown")+(preferred?" selected":"")+(activeConnections(row)?" carrying":"")},
-      glyph("cores"),
+      glyph("coreHost"),
       make("div",{},make("strong",{dir:"auto",title:row.name||"—"},row.name||"—"),make("small",{dir:"auto"},[row.engine,row.transport].filter(Boolean).join(" / ")||"—")),
       make("div",{className:"enterprise-route-state"},Number.isFinite(row.weight)?make("strong",{dir:"ltr"},num(row.weight,1)):null,tag(t(label),tone),
         Number.isFinite(row.speed)?make("small",{className:"enterprise-route-sample",dir:"ltr"},num(row.speed,1)+" Mbps · "+t("balSample")):null));
@@ -4481,7 +4584,7 @@ function advancedBalanceMap(view) {
     appendWire(d,wireTone);
     if(activeConnections(row))fabric.append(routeStream(d,"routing",index));
   }
-  const col=(k,value)=>make("div",{className:"adv-stat"},make("small",{},t(k)),make("strong",{dir:"auto"},value));
+  const col=(k,value)=>make("div",{className:"adv-stat "+k},make("small",{},t(k)),make("strong",{dir:"auto"},value));
   const floor=advancedSVG("svg",{class:"enterprise-balance-world",viewBox:"75 344 930 165",preserveAspectRatio:"xMidYMid meet","aria-hidden":"true"});
   if(typeof enterpriseWorldFloor==="function")enterpriseWorldFloor(floor);
   list.slice(0,4).forEach((row,index)=>{
@@ -4516,13 +4619,56 @@ function advancedBalanceMap(view) {
       }),{3:t("active")})):null);
 }
 
+function sampleEnterpriseBalanceTraffic(view) {
+  const routes=Array.isArray(view.routes)?view.routes:[];
+  const usable=routes.slice(0,8).filter(row=>Number.isFinite(row.uploaded)&&Number.isFinite(row.downloaded)&&row.uploaded>=0&&row.downloaded>=0);
+  if(!view.active||!usable.length){state.enterpriseBalanceTraffic=null;return;}
+  const hasUDP=row=>Number.isFinite(row.udpUploaded)&&Number.isFinite(row.udpDownloaded)&&row.udpUploaded>=0&&row.udpDownloaded>=0;
+  const now=Date.now(),key=JSON.stringify([view.listenAddress,view.listenPort,usable.map(row=>[row.name,hasUDP(row)])]);
+  let history=state.enterpriseBalanceTraffic;
+  if(!history||history.key!==key||now-history.time>22000)history={key,time:0,stamp:0,counters:Object.create(null),series:Object.create(null)};
+  const elapsed=(now-history.time)/1000;
+  if(elapsed<1)return;
+  for(const row of usable){
+    const value=row.uploaded+row.downloaded+(hasUDP(row)?row.udpUploaded+row.udpDownloaded:0),prev=history.counters[row.name];
+    let points=history.series[row.name]||[];
+    if(Number.isFinite(prev)&&value>=prev&&elapsed<=22)points.push({time:now,mbps:(value-prev)*8/(elapsed*1e6)});
+    else points=[];
+    history.series[row.name]=points.filter(point=>now-point.time<=60000).slice(-32);
+    history.counters[row.name]=value;
+  }
+  history.time=now;history.stamp=now;state.enterpriseBalanceTraffic=history;
+}
+function enterpriseBackendTrafficChart(){
+  const history=state.enterpriseBalanceTraffic;
+  if(!history)return null;
+  const colors=["#ff9855","#43b9ef","#38d77a","#a7a5ef","#f5b64a","#60d0c6","#f390ba","#cad7e1"];
+  const series=Object.entries(history.series),samples=series.flatMap(([,points])=>points.map(point=>point.mbps));
+  const box=make("section",{className:"enterprise-backend-traffic"},make("div",{className:"card-heading"},make("h3",{},t("entBackendTraffic")),make("small",{},"Mb/s")));
+  if(!samples.length){box.append(message(t("entTrafficSamples")));return box;}
+  const top=Math.max(1,...samples)*1.12,last=history.time,nowLabel=new Date(last).toLocaleTimeString(state.lang==="fa"?"fa-IR":"en-GB",{hour:"2-digit",minute:"2-digit"});
+  const svg=advancedSVG("svg",{viewBox:"0 0 420 146",role:"img","aria-label":t("entBackendTraffic")+" · Mb/s"});
+  for(let i=0;i<5;i++){
+    const y=12+i*25;svg.append(advancedSVG("path",{class:"enterprise-traffic-grid",d:`M44 ${y}H414`}),advancedSVG("text",{x:40,y:y+4,"text-anchor":"end",class:"enterprise-traffic-tick"},[document.createTextNode(num(top*(1-i/4),1))]));
+  }
+  for(const [index,[name,points]] of series.entries()){
+    if(!points.length)continue;
+    const c=colors[index%colors.length],coords=points.map(point=>[44+370*Math.max(0,Math.min(1,1-(last-point.time)/60000)),112-100*point.mbps/top]);
+    const d=coords.map(([x,y],j)=>(j?"L":"M")+x.toFixed(2)+" "+y.toFixed(2)).join(" ");
+    svg.append(advancedSVG("path",{d:d+` L ${coords.at(-1)[0]} 112 L ${coords[0][0]} 112 Z`,fill:c,opacity:.10}),advancedSVG("path",{d,fill:"none",stroke:c,"stroke-width":1.8,"stroke-linejoin":"round"}),advancedSVG("circle",{cx:coords.at(-1)[0],cy:coords.at(-1)[1],r:2.5,fill:c}));
+  }
+  svg.append(advancedSVG("text",{x:44,y:130,class:"enterprise-traffic-tick"},[document.createTextNode("−60s")]),advancedSVG("text",{x:414,y:130,"text-anchor":"end",class:"enterprise-traffic-tick"},[document.createTextNode(nowLabel)]));
+  box.append(svg,make("div",{className:"enterprise-traffic-legend"},series.map(([name,points],index)=>make("span",{},make("i",{"data-lane-color":String(index%colors.length)}),name,points.length?num(points.at(-1).mbps,1)+" Mb/s":"—"))));
+  return box;
+}
+
 function renderBalanceStatus(view, force = false) {
   const status = $("balance-status");
   if (!force && (balanceMutation || status.contains(document.activeElement))) return;
   const key = JSON.stringify([state.lang,view.active,view.probeActive,view.destinationPort,view.configured,
     view.routes,view.protocols,view.manualPath,view.lastAssigned,view.lastUDP,view.udpPreferred,view.udpRejected,
     view.preferred,view.rejected,view.rotationBytes,view.rotationNext,view.udpRotationBytes,view.udpRotationNext,
-    view.rotationPool,view.udpRotationPool,view.policy,view.appliedStrategy,view.listenPort,view.listenAddress,view.collecting]);
+    view.rotationPool,view.udpRotationPool,view.policy,view.appliedStrategy,view.listenPort,view.listenAddress,view.collecting,state.enterpriseBalanceTraffic?.stamp]);
   if (key === balanceStatusKey) return;
   balanceStatusKey = key;
   $("balance-add").hidden = view.active;
@@ -4564,7 +4710,7 @@ function renderBalanceStatus(view, force = false) {
   status.prepend(make("p", {}, t(view.active ? "balOn" : "balOff") +
     (view.active ? " · " + (view.protocols || ["tcp"]).join(" / ").toUpperCase() + " " + joined(":",view.listenAddress,view.listenPort) : "")));
   const routeOverview=routeTable?make("section",{className:"enterprise-route-overview"},routeTable):null;
-  if(routeOverview)status.append(routeOverview);
+  if(routeOverview){status.append(routeOverview);const chart=enterpriseBackendTrafficChart();if(chart)routeOverview.append(chart);}
   const routes=view.routes||[];
   $("route-counts").replaceChildren(...(view.active?pulse([["tcpReady",num(routes.filter(r=>r.healthy).length)+" / "+num(routes.length)],["udpReady",num(routes.filter(r=>r.udpHealthy).length)+" / "+num(routes.length)],["drainCount",num(routes.filter(r=>r.draining).length)]]):[]));
   if (!view.active) return;
@@ -4610,7 +4756,7 @@ function renderBalanceStatus(view, force = false) {
       for(const row of view.routes){
         const value=row[field];
         lanes.append(make("div",{className:"route-share"},ltr(row.name),
-          make("progress",{max:total,value,"aria-label":row.name+" "+protocol}),ltr(num(value)+" · "+num(value/total*100,1)+"%")));
+          make("strong",{className:"enterprise-current-share",dir:"ltr"},num(value/total*100,1)+"%"),make("progress",{max:total,value,"aria-label":row.name+" "+protocol}),make("small",{dir:"ltr"},num(value)+" "+t("active"))));
       }
     }
     if(lanes.childElementCount){lanes.prepend(make("h3",{className:"enterprise-distribution-title"},t("entDistribution")));(routeOverview||status).append(lanes);}
@@ -4741,7 +4887,7 @@ async function loadBalance() {
   try {
     const view = await api("/api/balance");
     if (state.page !== "balance" || request !== balanceRevision) return;
-    balanceView = view;
+    balanceView = view;sampleEnterpriseBalanceTraffic(view);
     $("balance-status").dataset.fresh="true";
     renderBalanceRoutes(view);
     renderBalanceStatus(view);
@@ -4761,7 +4907,7 @@ async function refreshBalance() {
   try {
     const view = await api("/api/balance/status");
     if (state.page !== "balance" || request !== balanceRevision || !state.live) return;
-    balanceView = view;
+    balanceView = view;sampleEnterpriseBalanceTraffic(view);
     $("balance-status").dataset.fresh="true";
     renderBalanceStatus(view);
     $("balance-read-error").textContent = "";
@@ -5185,6 +5331,7 @@ async function loadScopes(){
     const data=await api("/api/scopes");
     state.otpData=data;renderOtpStatus(data);
     if($("enterprise-settings-version"))setText("enterprise-settings-version",document.querySelector(".brand small")?.textContent||"—");
+    if($("enterprise-update-summary"))setText("enterprise-update-summary",(document.querySelector(".brand small")?.textContent||"—")+" · "+t("entUpdateShort"));
     if(!data.users.length){root.replaceChildren(message(t("scopeEmpty")));return;}
     const select=make("select",{"aria-label":t("scopeTitle")},data.users.map(u=>make("option",{value:u.name},u.name+" · "+u.role)));
     const box=make("div",{className:"scope-list"});
@@ -5225,6 +5372,8 @@ function renderOtpStatus(data) {
   const totpCount=typeof data?.adminOtpEnabled==="boolean"?num(users.filter(u=>u.otpEnabled===true).length+(data.adminOtpEnabled?1:0))+" / "+num(n):"—";
   if($("enterprise-settings-otp"))setText("enterprise-settings-otp",totpCount);
   if($("enterprise-protected-count"))setText("enterprise-protected-count",totpCount);
+  const posture=$("enterprise-otp-posture");
+  if(posture){posture.hidden=!(data?.adminOtpEnabled===true&&users.every(user=>user.otpEnabled===true));if(!posture.hidden)posture.textContent=t("entTOTPEnabled");}
   if($("enterprise-totp-summary"))setText("enterprise-totp-summary",totpCount+" · "+t("entTOTPDesc"));
   if($("enterprise-users-summary"))setText("enterprise-users-summary",num(n)+" "+t("entAccounts")+" · "+num(roles.size)+" "+t("entRoles"));
   box.replaceChildren(make("div",{className:"diagnostic-summary"},
@@ -5314,7 +5463,7 @@ function renderDoctor(report) {
       make("section",{className:"enterprise-doctor-warnings"},make("div",{className:"card-heading"},make("h3",{},t("entDiagnosticWarnings")),make("small",{},num(warnings.length))),
         warnings.length?make("ul",{},warnings.map(w=>make("li",{},glyph("tools"),String(w)))):message(t("doctorNoIssues"))))),
     make("section",{className:"enterprise-diagnostic-snapshot"},make("div",{className:"card-heading"},make("h3",{},t("entReportSnapshot")),make("small",{},checkedAt?new Date(checkedAt).toLocaleString(state.lang==="fa"?"fa-IR":"en-GB"):"—")),
-      make("div",{className:"enterprise-report-lines"},rows.map(([label,summary,tone])=>make("div",{},make("span",{className:"enterprise-report-level "+(tone||"unknown")},labelFor(tone)),make("strong",{},t(label)),make("span", {dir:"auto"},summary))))),
+      make("div",{className:"enterprise-report-lines"},rows.map(([label,summary,tone])=>make("div",{},make("time",{},checkedAt?new Date(checkedAt).toLocaleTimeString(state.lang==="fa"?"fa-IR":"en-GB"):"—"),make("span",{className:"enterprise-report-level "+(tone||"unknown")},labelFor(tone)),make("strong",{},t(label)),make("span", {dir:"auto"},summary))))),
     make("section",{className:"adv-doctor-service-list"},make("h3",{},t("entReportDetail")),services.length?
       enterpriseResponsiveTable(["name","status","auditOutcome","doctorReason","ram","doctorCpuTime","doctorRestarts","doctorConfig"].map(t),
         services.map(row=>[ltr(row.name),serviceStatus(row.status),ltr(row.result||"—"),ltr(row.reason||"—"),
@@ -5351,6 +5500,7 @@ $("doctor-run").addEventListener("click",runDoctor);
 $("audit-refresh").addEventListener("click",loadAudit);
 
 const paths4={
+  coreHost:"M3 4h18v7H3zM3 13h18v7H3zM7 7h.2M7 16h.2",coreLink:"M10 14l4-4M9 17l-2 2a4 4 0 0 1-6-6l5-5a4 4 0 0 1 6 0M15 7l2-2a4 4 0 0 1 6 6l-5 5a4 4 0 0 1-6 0",
   dockMore:"M4 12h.2M12 12h.2M20 12h.2",navCreate:"M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 7v10M7 12h10",navStatistics:"M2 19 8 12l5 4 8-11M18 5h3v3",dockGauge:"M3 17a9 9 0 1 1 18 0M12 16l5-6M12 16h.1M6.5 9.5l1 1M12 6v2M17.5 9.5l-1 1",
   search:"M10 3a7 7 0 1 1 0 14 7 7 0 1 1 0-14M15 15l6 6",
   restart:"M4 11a8 8 0 1 1 2 7M4 4v7h7",power:"M12 2v10M6 5a9 9 0 1 0 12 0",
@@ -5453,13 +5603,14 @@ function recentBench(){
   }
   else host.replaceChildren();
   const report=scene.querySelector(".adv-comparison"),title=scene.querySelector(".adv-comparison-title");
+  const note=scene.querySelector(".adv-race-note");
   const grid=$("enterprise-bench-report-grid");
   const prior=state.history.filter(entry=>entry.mode!=="managed").slice(0,4);
   const runRows=enterpriseBenchRecords(job),status=job?job.finished?job.code===0?tag(t("enterpriseTestComplete"),"good"):tag(t("results")):tag(t("advRunning"),"warning"):prior.length?tag(t("advHistoric")):null;
   if(report&&title){
     title.remove();
     grid.replaceChildren(make("article",{className:"card enterprise-bench-report"},make("div",{className:"card-heading"},make("h2",{},t("enterpriseRunReport"),status),button([glyph("download"),t("exportCSV")],{disabled:runRows.length?null:"",onclick:()=>exportRows("kerov-benchmark",[[t("engine"),t("advTransport"),"Download (Mbps)","Upload (Mbps)","RTT (ms)","Loss (%)","Jitter (ms)"],...runRows.map(r=>[r.engine,r.transport,r.mbps,r.ul_mbps,r.rtt,r.loss,r.jitter])])})),
-      enterpriseRunMetrics(job),make("details",{className:"enterprise-bench-report-extra"},make("summary",{},t("advComparison")),report)),
+      enterpriseRunMetrics(job),make("details",{className:"enterprise-bench-report-extra"},make("summary",{},t("advComparison")),report),note),
       make("article",{className:"card enterprise-bench-prior"},make("div",{className:"card-heading"},make("h2",{},t("enterprisePriorRuns")),button(t("enterpriseRunHistory")+" →",{onclick:()=>$("history-table").scrollIntoView({block:"start"})})),
         prior.length?make("div",{},prior.map(entry=>{const m=entry.winner||entry.measurement||{};return make("div",{className:"enterprise-prior-row"},enterpriseMeasuredIcon(m),make("div",{},make("strong",{},ltr(joined(" / ",m.engine,m.transport))),make("small",{},ltr(enterpriseDateLabel(entry.ts)))),make("bdi",{},Number.isFinite(m.mbps)?"↓ "+metricRate(m.mbps):"—"));})):message(t("noHistory"))));
   }
