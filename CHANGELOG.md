@@ -1,5 +1,12 @@
 # Kerov Tunnel changelog
 
+## v6.6.4
+
+- Fixed the mobile Tests and More dock menus which could render outside the viewport: the sticky header's inherited backdrop filter incorrectly became their containing block. Both menus now anchor to the viewport above the dock, including scrolled pages and short viewports.
+- Added a clearly labeled Delete action on the selected mobile tunnel row, the mobile detail action bar and the detail options menu. The controls only open the existing exact-name confirmation, which must be completed before any delete request; cancellation never contacts the delete endpoint. The actual service/configuration cleanup and authorization are unchanged.
+- Reserved space for both fixed bottom bars in tunnel details, so the final confirmation card can scroll fully above them. Kept the approved styling, existing live effects, root access, engine binaries, configuration and classic CLI.
+- Added touch regression tests ensuring all mobile menu destinations can really be tapped onscreen and verifying safe cancel, incorrect-name rejection and correctly named deletion against a local test fixture only.
+
 ## v6.6.3
 
 - Replaced fixed-looking route highlights with genuinely traveling, layered optical lights in Overview, active-service topology, tunnel details and the Create preview. Overview chevrons move along their actual vector curves. Active idle-service lighting represents service state; the separate directional traffic streams still require real positive measurements.

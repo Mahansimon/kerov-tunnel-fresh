@@ -21,6 +21,13 @@ async function serve(route){
   const u=new URL(route.request().url()), pathname=u.pathname, method=route.request().method();
   if(u.host!=="kerov.test")return route.abort();
   if(pathname.startsWith("/api/")){
+    // This local fixture is the only simulated delete destination. It enforces
+    // the same exact-name contract as the real server, without touching files.
+    if(pathname.endsWith("/delete")){
+      const name=decodeURIComponent(pathname.split("/")[3]);
+      const correct=method==="POST"&&route.request().postDataJSON()?.confirm===name&&names.includes(name);
+      return route.fulfill({status:correct?200:400,contentType:"application/json",body:JSON.stringify(correct?{ok:true}:{error:"Exact name required"})});
+    }
     const result=pathname==="/api/session"?{username:"admin",role:"admin",viewer:false,version:"v6.5.0"}:
       pathname==="/api/snapshot"?{metrics:{sample:now,cpu:null,ram:38,memory:[null,4*2**30],disk:42,storage:[42*2**30,null],uptime:1065600,rx:null,tx:96.2,host:"test-server",bbr:null},tunnels:rows}:
       pathname.includes("timeline")?{samples:[],daily:[{sample:now,count:1,rx:null,tx:12,cpu:null,ram:20}],events:[],persistent:true}:
@@ -191,13 +198,22 @@ async function serve(route){
         // Both bottom group buttons must work by keyboard and touch, and expose all pages.
         for(const [id,destinations] of [["bottom-tests",["speed","bench"]],["bottom-more",["statistics","tools","balance","cores","settings"]]]){
           for(const dest of destinations){
-            await p.locator("#"+id).focus();await p.keyboard.press("Enter");
+            // Tap the real dock and destination rather than only testing focus:
+            // a backdrop-filter on the header formerly placed the entire menu
+            // outside the viewport while Playwright still reported it "visible".
+            const activate=loc=>width<500?loc.tap():loc.click();
+            await activate(p.locator("#"+id));
             await p.waitForFunction(id=>$(id).getAttribute("aria-expanded")==="true",id);
+            const menuGeometry=await p.evaluate(()=>{
+              const menu=$("panel-nav").getBoundingClientRect(),dock=document.querySelector(".bottom-nav").getBoundingClientRect();
+              return [menu.top,menu.bottom,dock.top,innerHeight];
+            });
+            assert(menuGeometry[0]>=0&&menuGeometry[1]<=menuGeometry[2]+1,"Mobile menu is outside the visible viewport: "+JSON.stringify(menuGeometry));
             for(const option of destinations)assert(await p.locator(`#panel-nav [data-page="${option}"]`).isVisible(),`Mobile nested navigation inaccessible: ${option}`);
             const inactive=id==="bottom-tests"?["statistics","tools","balance","cores","settings"]:["speed","bench"];
             for(const option of inactive)assert(!(await p.locator(`#panel-nav [data-page="${option}"]`).isVisible()),`Unrelated mobile destination visible: ${option}`);
             await scan("bottom-menu-"+id);
-            await p.locator(`#panel-nav [data-page="${dest}"]`).focus();await p.keyboard.press("Enter");await p.waitForFunction(dest=>state.page===dest,dest);
+            await activate(p.locator(`#panel-nav [data-page="${dest}"]`));await p.waitForFunction(dest=>state.page===dest,dest);
             await p.waitForFunction(id=>$(id).getAttribute("aria-expanded")==="false",id);
             assert.equal(await p.locator("#"+id).getAttribute("aria-current"),"page");await scan("bottom-"+dest);
           }
@@ -227,6 +243,26 @@ async function serve(route){
           await row.locator(".tunnel-main").click();
           await p.waitForFunction(()=>state.page==="tunnels"&&topology.roster.selected==="the-longest-allowed-tunnel-name32");
           await scan("mobile-roster-selected");
+          let deleteRequests=0;
+          p.on("request",request=>{if(request.method()==="POST"&&new URL(request.url()).pathname.endsWith("/delete"))deleteRequests++;});
+          const remove=row.locator(".roster-delete-shortcut");
+          await remove.waitFor({state:"visible"});
+          await (width<500?remove.tap():remove.click());
+          await p.waitForFunction(()=>state.page==="tunnelDetail"&&state.tunnel.tab==="health"&&state.tunnel.confirm);
+          assert.equal(await p.locator("#tunnel-delete-submit").isDisabled(),true,"Deletion must begin with a blank typed confirmation");
+          const input=p.locator("#tunnel-delete-confirm");
+          await input.fill("wrong");assert.equal(await p.locator("#tunnel-delete-submit").isDisabled(),true);
+          await input.fill("the-longest-allowed-tunnel-name32");assert.equal(await p.locator("#tunnel-delete-submit").isEnabled(),true);
+          await p.locator("#tunnel-delete-form button[type=button]").click();
+          assert.equal(deleteRequests,0,"Opening and cancelling deletion must not contact the delete endpoint");
+          await p.locator("#tunnel-mobile-delete").click();
+          await p.locator("#tunnel-delete-confirm").waitFor({state:"visible"});
+          assert.equal(await p.locator("#tunnel-delete-submit").isDisabled(),true,"Reopening deletion must clear confirmation");
+          await scan("mobile-delete-confirm");
+          await p.locator("#tunnel-delete-form button[type=button]").click();
+          assert.equal(deleteRequests,0);
+          await p.locator(".bottom-nav [data-page=tunnels]").click();
+          await p.waitForFunction(()=>state.page==="tunnels");
           await row.locator(".roster-more").click();
         }
         await p.waitForFunction(()=>state.page==="tunnelDetail");
@@ -255,6 +291,18 @@ async function serve(route){
         }
         for(const tab of ["logs","config","edit","ports","link"]){
           await p.evaluate(tab=>switchTunnelTab(tab),tab);await scan("tunnel-"+tab);
+        }
+        if(width<=850){
+          await p.waitForFunction(()=>state.tunnel&&!state.tunnel.busy);
+          await p.locator("#tunnel-mobile-delete").click();
+          const name="the-longest-allowed-tunnel-name32";
+          await p.locator("#tunnel-delete-confirm").fill(name);
+          const outgoing=p.waitForRequest(r=>r.method()==="POST"&&new URL(r.url()).pathname.endsWith("/delete"));
+          await p.locator("#tunnel-delete-submit").click();
+          const sent=await outgoing;
+          assert.equal(new URL(sent.url()).pathname,"/api/tunnel/"+name+"/delete");
+          assert.deepEqual(sent.postDataJSON(),{confirm:name});
+          await p.waitForFunction(()=>state.page==="tunnels");
         }
       }
       if(screen==="tools"){await p.evaluate(()=>runDoctor());await scan("doctor");await p.evaluate(()=>openDirect());await scan("direct");await p.evaluate(()=>openTailscale());await scan("tailscale");}

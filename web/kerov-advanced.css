@@ -5233,3 +5233,51 @@ body #creation-dialog .wizard-preview-mobile[hidden]{display:none!important}
      second broad halo for every animated segment on smaller GPUs. */
   #panel .ent-optical-halo{display:none}
 }
+
+/* Mobile bottom menus must use the viewport as their fixed containing block.
+   The inherited topbar backdrop filter made the menu anchor to the 55px header,
+   placing it entirely above the screen. The header has an opaque background. */
+@media(max-width:850px){
+  #panel .shell-header,#panel[data-page=tunnels] .shell-header{
+    -webkit-backdrop-filter:none;backdrop-filter:none;
+  }
+  #panel.nav-open .shell-header{z-index:45}
+  #panel.nav-open .shell-header #panel-nav{
+    position:fixed;inset:auto 8px calc(var(--enterprise-dock-height) + env(safe-area-inset-bottom) + 8px) 8px;
+    max-height:calc(100vh - var(--enterprise-dock-height) - var(--enterprise-header-height) - 24px);
+    max-height:min(65dvh,calc(100dvh - var(--enterprise-dock-height) - var(--enterprise-header-height) - env(safe-area-inset-bottom) - 24px),560px);
+    overflow-y:auto;overscroll-behavior:contain;
+  }
+  #panel #tunnelDetail .tunnel-expanded-tools .mobile-detail-action{flex:1 1 0;min-width:0;gap:4px;padding-inline:5px;font-size:clamp(.65rem,2.4vw,.87rem);white-space:normal}
+  #panel #tunnelDetail .tunnel-expanded-tools #tunnel-mobile-delete{
+    display:flex!important;min-height:46px;color:#ffb4a9;border:1px solid #98574e;
+    background:linear-gradient(180deg,#392926,#271d1c);
+  }
+  #panel #tunnelDetail .mobile-detail-menu #tunnel-menu-delete{color:var(--danger);min-height:42px}
+  #panel #tunnelDetail #tunnel-delete-card{scroll-margin-block:75px 160px}
+  #panel #tunnelDetail #tunnel-delete-confirm{min-height:44px}
+  :root[data-theme=light] #panel #tunnelDetail .tunnel-expanded-tools #tunnel-mobile-delete{color:#8e2e25;background:#fff0ed;border-color:#c9897f}
+}
+/* Explicit remove shortcut only on the selected mobile roster item. */
+#panel #tunnels .roster-delete-shortcut{display:none!important}
+@media(max-width:850px){
+  #panel #tunnels #tunnels-table .tunnel-card[data-topo-selected=true] .roster-delete-shortcut{
+    display:flex!important;grid-column:1/-1;grid-row:2;justify-self:end;
+    min-height:36px;padding:5px 13px;font-size:.74rem;line-height:1.15;
+    background:transparent;border:1px solid #98574e;color:#ffb4a9;
+  }
+  :root[data-theme=light] #panel #tunnels #tunnels-table .tunnel-card[data-topo-selected=true] .roster-delete-shortcut{color:#8e2e25;border-color:#c9897f}
+}
+@media(max-width:850px){
+  /* The action bar occupies a second fixed row above the navigation dock.
+     Reserve both rows so the last health-card controls can really scroll
+     above them instead of being uncovered only to keyboard focus. */
+  #panel[data-page=tunnelDetail] #main{
+    padding-bottom:calc(var(--enterprise-dock-height) + env(safe-area-inset-bottom) + 105px);
+    scroll-padding-bottom:calc(var(--enterprise-dock-height) + env(safe-area-inset-bottom) + 90px);
+  }
+  :root:has(#panel[data-page=tunnelDetail]:not([hidden])){
+    scroll-padding-top:calc(var(--enterprise-header-height,56px) + 8px);
+    scroll-padding-bottom:calc(var(--enterprise-dock-height,72px) + env(safe-area-inset-bottom) + 90px);
+  }
+}

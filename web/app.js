@@ -721,7 +721,7 @@ function showPanel(identity) {
   $("panel").classList.toggle("viewer",state.viewer);
   $("access-banner").hidden=!state.viewer;
   $("scope-panel").hidden=state.viewer;
-  document.querySelector(".brand small").textContent=identity.version||"v6.6.3";
+  document.querySelector(".brand small").textContent=identity.version||"v6.6.4";
   state.live=true;
   updateStatus();
   $("panel").hidden = false;
@@ -1842,7 +1842,8 @@ function tunnelCard(row) {
       ],
       button(glyph(expanded?"up":"down"),{className:"button ghost tunnel-expand","aria-label":t(expanded ? "close" : "inspect"),
         "aria-expanded":String(expanded),"aria-controls":"tunnelDetail",onclick:() => openTunnel(row.name,true)})),
-    button("⋯",{className:"button ghost roster-more","aria-label":t("inspect")+" "+row.name,onclick:()=>openTunnel(row.name)}));
+    button("⋯",{className:"button ghost roster-more","aria-label":t("inspect")+" "+row.name,onclick:()=>openTunnel(row.name)}),
+    state.viewer?null:button(t("delete"),{className:"button danger roster-delete-shortcut","aria-label":t("delete")+" "+row.name,onclick:()=>openTunnel(row.name,false,true)},"danger"));
 }
 
 Object.assign(translations,{
@@ -2454,15 +2455,31 @@ function flowRate(row) {
   return sumTraffic(row.throughput);
 }
 
-function openTunnel(name, toggle = false) {
+function openTunnel(name, toggle = false, deleteIntent = false) {
   if(state.viewer)return;
   if (toggle && state.tunnel?.name === name) {navigate("tunnels");return;}
   const row=state.snapshot.tunnels.find(r=>r.name===name);
-  const tab=mobileTopology()&&row?.engine!=="manual-ip"?"config":"health";
-  state.tunnel = {name, tab, views:{}, filter:"", follow:false, confirm:false, errors:""};
+  if(!row)return;
+  const tab=!deleteIntent&&mobileTopology()&&row.engine!=="manual-ip"?"config":"health";
+  state.tunnel = {name, tab, views:{}, filter:"", follow:false, confirm:deleteIntent, errors:""};
   navigate("tunnelDetail");
   if(tab==="config")tunnelRequest("config");
   $("tunnelDetail").scrollIntoView({block:"start",behavior:"auto"});
+  if(deleteIntent)revealTunnelDeletion();
+}
+// A navigation shortcut only: the existing typed-name safeguard and server
+// authorization still gate permanent removal. No delete request occurs here.
+function revealTunnelDeletion(){
+  const view=state.tunnel;
+  if(state.viewer||!view||view.busy)return;
+  view.confirm=true;
+  if(view.tab!=="health")switchTunnelTab("health");
+  else renderTunnelDetails();
+  const card=$("tunnel-delete-card"),input=$("tunnel-delete-confirm");
+  if(card&&input){
+    card.scrollIntoView({block:"center",behavior:"auto"});
+    input.focus({preventScroll:true});
+  }
 }
 
 function refreshDetailFlow(svg,tunnel){
@@ -2494,7 +2511,8 @@ function renderTunnelModal() {
   root.replaceChildren(make("article",{className:"card tunnel-expanded"},
     make("header",{className:"tunnel-expanded-head"},make("h2",{},make("i",{className:"topo-dot "+nodeTone(tunnel)}),ltr(tunnel.name)),
       make("p",{className:"muted"},ltr(joined(" / ",tunnel.engine,tunnel.transport,t(tunnel.direction),t(tunnel.role)))),make("div",{className:"inline-actions",id:"tunnel-hero-status"}),
-      make("details",{className:"mobile-detail-menu"},make("summary",{"aria-label":t("options")},"⋯"),make("div",{},managedSpeedCompatible(tunnel)?button(t("speed"),{onclick:()=>startTunnelSpeed(tunnel.name)}):null,tunnel.peer&&tunnel.engine!=="manual-ip"?button(t("runPing"),{onclick:()=>tunnelRequest("ping")}):null,tunnel.engine!=="manual-ip"?button(t("restart"),{onclick:()=>tunnelRequest("restart")}):null,tunnel.engine!=="manual-ip"?button(t("edit"),{onclick:()=>switchTunnelTab("edit")}):null)),
+      make("details",{className:"mobile-detail-menu"},make("summary",{"aria-label":t("options")},"⋯"),make("div",{},managedSpeedCompatible(tunnel)?button(t("speed"),{onclick:()=>startTunnelSpeed(tunnel.name)}):null,tunnel.peer&&tunnel.engine!=="manual-ip"?button(t("runPing"),{onclick:()=>tunnelRequest("ping")}):null,tunnel.engine!=="manual-ip"?button(t("restart"),{onclick:()=>tunnelRequest("restart")}):null,tunnel.engine!=="manual-ip"?button(t("edit"),{onclick:()=>switchTunnelTab("edit")}):null,
+        button(t("delete"),{id:"tunnel-menu-delete",onclick:()=>revealTunnelDeletion()},"danger"))),
       button(glyph("close"),{className:"button ghost icon-button","aria-label":t("close"),onclick:() => navigate("tunnels")})),
     make("div",{className:"tunnel-route-scene ent-detail-stage",title:t("entRouteLightHint")},
       make("div",{className:"route-site"},make("strong",{},t("entLocal")),ltr(state.snapshot.metrics.host),make("small",{},t("entLocalPort")+" ",ltr(actualListenPort(tunnel)))),
@@ -2511,7 +2529,8 @@ function renderTunnelModal() {
         if (!active || window.confirm(t("confirmStop"))) tunnelRequest(active ? "stop" : "start");
       }}) : null,
       tunnel.engine!=="manual-ip"?button([glyph("stoppedTunnel"),t("stop")],{id:"tunnel-mobile-stop",className:"button danger mobile-detail-action",onclick:()=>{if(window.confirm(t("confirmStop")))tunnelRequest("stop");}}):null,
-      tunnel.engine!=="manual-ip"?button([glyph("runningTunnel"),t("start")],{id:"tunnel-mobile-start",className:"button ghost mobile-detail-action",onclick:()=>tunnelRequest("start")}):null),
+      tunnel.engine!=="manual-ip"?button([glyph("runningTunnel"),t("start")],{id:"tunnel-mobile-start",className:"button ghost mobile-detail-action",onclick:()=>tunnelRequest("start")}):null,
+      button(t("delete"),{id:"tunnel-mobile-delete",className:"button danger mobile-detail-action",onclick:()=>revealTunnelDeletion()},"danger")),
     make("div",{className:"detail-throughput-grid"},
       ...[["rx","tunnel-chart"],["tx","tunnel-upload-chart"]].map(([key,id])=>make("section",{className:"card detail-throughput"},
         make("header",{},make("h3",{},glyph(key==="rx"?"download":"upload"),t(key)),make("strong",{id:"detail-"+key,dir:"ltr"},"—")),
@@ -2532,6 +2551,7 @@ function refreshTunnelHeader() {
   const heroDot=$("tunnel-detail").querySelector(".tunnel-expanded-head .topo-dot");
   if(heroDot)heroDot.className="topo-dot "+nodeTone(tunnel);
   const start=$("tunnel-mobile-start"),stop=$("tunnel-mobile-stop");if(start)start.disabled=tunnel.status==="active"||!!state.tunnel?.busy;if(stop)stop.disabled=tunnel.status!=="active"||!!state.tunnel?.busy;
+  for(const id of ["tunnel-mobile-delete","tunnel-menu-delete"]){const control=$(id);if(control)control.disabled=!!state.tunnel?.busy;}
   const toggle = $("tunnel-toggle-service");
   if (toggle) {
     const running = tunnel.status === "active";
@@ -2663,8 +2683,9 @@ function renderTunnelDetails() {
         make("strong",{id:"detail-ping",dir:"auto"},"—"),
         button(t("runPing"),{disabled:view.busy || !tunnel.peer ? "" : null,onclick:() => tunnelRequest("ping")}),
         ping ? outputBlock(ping.text) : null) : null));
-    const deletion = view.confirm ? deleteForm(view) : button(t("delete"),{onclick:() => {view.confirm = true; renderTunnelDetails();}},"danger");
-    children.push(formCard(t("destruction"),make("p",{className:"muted"},t("deleteHintShort")),deletion));
+    const deletion = view.confirm ? deleteForm(view) : button(t("delete"),{onclick:() => revealTunnelDeletion()},"danger");
+    const deletionCard=formCard(t("destruction"),make("p",{className:"muted"},t("deleteHintShort")),deletion);
+    deletionCard.id="tunnel-delete-card";children.push(deletionCard);
   } else if (view.tab === "logs") {
     const follow = make("input",{type:"checkbox",className:"follow-check",onchange:event => {
       view.follow = event.target.checked;
@@ -2793,12 +2814,16 @@ function renderTunnelDetails() {
   refreshTunnelHeader();
 }
 function deleteForm(view) {
-  const input = make("input",{name:"confirm",required:"",dir:"ltr",autocomplete:"off"});
-  return make("form",{className:"workflow-prompt",onsubmit:event => {
+  const input=make("input",{id:"tunnel-delete-confirm",name:"confirm",required:"",dir:"ltr",autocomplete:"off",autocapitalize:"none",spellcheck:"false"});
+  const submit=make("button",{id:"tunnel-delete-submit",type:"submit",className:"button danger",disabled:""},t("delete"));
+  input.addEventListener("input",()=>{submit.disabled=input.value!==view.name||!!view.busy;});
+  return make("form",{id:"tunnel-delete-form",className:"workflow-prompt",onsubmit:event => {
     event.preventDefault();
+    if(state.tunnel!==view||state.viewer||view.busy||input.value!==view.name)return;
+    submit.disabled=true;
     tunnelRequest("delete",{confirm:input.value});
-  }},controlField(t("deleteHint"),input),make("button",{className:"button danger"},t("delete")),
-    button(t("back"),{onclick:() => {view.confirm = false; renderTunnelDetails();}}));
+  }},make("strong",{},ltr(view.name)),controlField(t("deleteHint"),input),submit,
+    button(t("back"),{onclick:() => {if(view.busy)return;view.confirm=false;renderTunnelDetails();}}));
 }
 function updateLogText() {
   const view = state.tunnel;
@@ -2828,6 +2853,7 @@ async function tunnelRequest(action, data = {}, follow = false) {
   if (!follow) {
     view.busy = true;
     view.errors = "";
+    for(const id of ["tunnel-mobile-delete","tunnel-menu-delete","tunnel-delete-submit"]){const control=$(id);if(control)control.disabled=true;}
   }
   try {
     const result = await api("/api/tunnel/" + encodeURIComponent(view.name) + "/" + action,data);
