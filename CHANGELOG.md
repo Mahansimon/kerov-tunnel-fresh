@@ -1,5 +1,13 @@
 # Kerov Tunnel changelog
 
+## v6.6.1
+
+- Refined all ten desktop and mobile Enterprise web views against the approved design: calibrated warm charcoal surfaces, Inter typography, navigation, rounded optical glass, lighting, instrument gauges, measured charts, and compact responsive forms.
+- Used isolated decorative cutaway artwork from the approved design for tunnel creation and management. Endpoint labels, route state, measured traffic and configuration remain functional, live UI rather than baked-in screenshot values.
+- Added real sampled latency history, traffic changes, per-backend throughput derived from recorded counters, readable diagnostic/core details and administrator-only read-only session/audit limits. Unknown measurements stay unavailable; the existing authentication policy and root access are unchanged.
+- Fixed overview control hit targets at desktop breakpoints and mobile layout/keyboard behavior. Preserved classic CLI, tunnel services, runtime engines and their configuration, and single-file offline installs. No new remote assets or runtime dependencies.
+- Verified responsive EN/FA dark/light layouts, browser interactions and measured-state behavior, packaged static assets and security regression checks.
+
 ## v6.6.0
 
 - Rebuilt all ten web-panel views around the Enterprise glass-network design: top desktop navigation and a five-section mobile dock, selected-route cutaways, measured traffic and comparison charts, diagnostic and core layers, and compact security controls.
