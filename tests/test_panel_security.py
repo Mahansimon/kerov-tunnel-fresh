@@ -1,6 +1,7 @@
 """Local-only tests for credentials, panel audit authorization and rollback."""
 import base64
 import http.client
+import gzip
 import json
 from pathlib import Path
 import ssl
@@ -173,6 +174,58 @@ def test_all_bundled_panel_visual_assets_serve_over_real_https(tmp_path):
                     assert response.read() == expected, path
                 finally:
                     connection.close()
+        finally:
+            server.shutdown()
+            thread.join(3)
+
+
+def test_public_asset_compression_revalidation_and_private_api(tmp_path):
+    cert, key, settings, _ = _panel_setup(tmp_path)
+    panel_dir = web.ROOT / "web"
+    with patch.multiple(web, STATE=tmp_path, CERT=cert, KEY=key), web.Panel(("127.0.0.1", 0), web.Handler, settings) as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        def get(path, headers=None):
+            connection = http.client.HTTPSConnection("127.0.0.1", server.server_port, context=ssl.create_default_context(cafile=str(cert)), timeout=8)
+            try:
+                connection.request("GET", path, headers={"Host": f"192.0.2.1:{web.PORT}", **(headers or {})})
+                reply = connection.getresponse()
+                return reply.status, {k.lower():v for k,v in reply.getheaders()}, reply.read()
+            finally:
+                connection.close()
+        try:
+            original = 0
+            compressed = 0
+            for path in ("/app.js", "/style.css", "/kerov-advanced.css", "/"):
+                filename = web.ASSETS[path][0]
+                expected = web.panel_stylesheet(panel_dir) if path == "/style.css" else (panel_dir / filename).read_bytes()
+                status, headers, body = get(path, {"Accept-Encoding":"gzip, br"})
+                assert status == 200 and headers["content-encoding"] == "gzip"
+                assert headers["vary"] == "Accept-Encoding" and gzip.decompress(body) == expected
+                original += len(expected)
+                compressed += len(body)
+                if path == "/":
+                    assert headers["cache-control"] == "no-store" and "etag" not in headers
+                    continue
+                assert headers["cache-control"] == "private, no-cache"
+                status, cached, body = get(path, {"Accept-Encoding":"gzip", "If-None-Match":headers["etag"]})
+                assert status == 304 and body == b"" and cached["etag"] == headers["etag"]
+                status, plain, body = get(path, {"Accept-Encoding":"gzip;q=0", "If-None-Match":headers["etag"]})
+                assert status == 200 and body == expected and "content-encoding" not in plain
+                assert plain["etag"] != headers["etag"]
+            assert compressed < original * .4
+            status, headers, body = get("/api/snapshot", {"Accept-Encoding":"gzip"})
+            assert status == 401 and headers["cache-control"] == "no-store"
+            assert "etag" not in headers and "content-encoding" not in headers
+            # Revalidation must reflect replacement even if sizes are identical.
+            asset = tmp_path / "asset.js"
+            asset.write_bytes(b"first")
+            one = web.asset_bytes(tmp_path, asset.name)
+            other = tmp_path / "new.js"
+            other.write_bytes(b"other")
+            other.replace(asset)
+            two = web.asset_bytes(tmp_path, asset.name)
+            assert one[2] != two[2] and two[0] == b"other"
         finally:
             server.shutdown()
             thread.join(3)

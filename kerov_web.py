@@ -4,6 +4,8 @@ import base64
 from collections import deque
 import contextlib
 import fcntl
+from functools import lru_cache
+import gzip
 import hashlib
 import hmac
 from http import cookies
@@ -99,6 +101,39 @@ def panel_stylesheet(web):
                 f'font-weight:{weight};src:url("/{filename}") format("woff2")}}'
             )
     return stylesheet + ("\n" + "\n".join(faces)).encode("utf-8")
+
+
+
+def _asset_stamp(path):
+    stat = path.stat()
+    return (stat.st_ino, stat.st_mtime_ns, stat.st_size)
+
+
+@lru_cache(maxsize=40)
+def _asset_bytes(web, filename, stamp, optional_fonts):
+    # Only public, immutable-for-this-stamp files are eligible. Never compress
+    # or cache authenticated JSON, credentials, API results or error messages.
+    body = panel_stylesheet(web) if filename == "style.css" else (web / filename).read_bytes()
+    compressed = gzip.compress(body, compresslevel=5, mtime=0) if filename.endswith((".css", ".js", ".html")) else None
+    return body, compressed, hashlib.sha256(body).hexdigest()
+
+
+def asset_bytes(web, filename):
+    stamp = _asset_stamp(web / filename)
+    fonts = tuple(name for name in OPTIONAL_FONT_FILES if (web / name).is_file()) if filename == "style.css" else ()
+    return _asset_bytes(web, filename, stamp, fonts)
+
+
+def accepts_gzip(header):
+    for entry in header.lower().split(","):
+        name, *params = entry.strip().split(";")
+        if name.strip() == "gzip":
+            try:
+                return all(float(param.split("=", 1)[1]) > 0 for param in params
+                           if param.strip().startswith("q="))
+            except (ValueError, IndexError):
+                return False
+    return False
 
 
 def command(*args, timeout=20):
@@ -496,7 +531,7 @@ def scoped_response(identity,path,payload):
     metrics=dict(payload["metrics"])
     if allowed is not None:
         metrics.pop("host",None)
-    return dict(metrics=metrics,tunnels=[{k:r[k] for k in keys if k in r}
+    return dict(metrics=metrics,server_time=payload.get("server_time"),tunnels=[{k:r[k] for k in keys if k in r}
                                           for r in payload["tunnels"] if visible(r)])
 
 
@@ -916,7 +951,7 @@ class Monitor:
 
     def snapshot(self):
         with self.lock:
-            return {"metrics": self.metrics, "tunnels": self.tunnels}
+            return {"metrics": self.metrics, "tunnels": self.tunnels, "server_time": time.time()}
 
 
 class Job:
@@ -1674,14 +1709,23 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def reply(self, status, body, content_type="application/json; charset=utf-8", cookie=None, attachment=None):
+    def reply(self, status, body, content_type="application/json; charset=utf-8", cookie=None, attachment=None, *, asset=None):
         self.audit_status = status
         if isinstance(body, dict) or isinstance(body, list):
             body = json.dumps(finite_json(body), ensure_ascii=False, allow_nan=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
+        if status != 304:
+            self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "private, no-cache" if asset and asset[0] else "no-store")
+        if asset:
+            etag, encoding, varies = asset
+            if etag:
+                self.send_header("ETag", etag)
+            if encoding:
+                self.send_header("Content-Encoding", encoding)
+            if varies:
+                self.send_header("Vary", "Accept-Encoding")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "no-referrer")
@@ -1692,6 +1736,18 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Set-Cookie", cookie)
         self.end_headers()
         self.wfile.write(body)
+
+    def reply_asset(self, filename, content_type):
+        body, compressed, digest = asset_bytes(ROOT / "web", filename)
+        encoding = "gzip" if compressed is not None and accepts_gzip(self.headers.get("Accept-Encoding", "")) else None
+        # The HTML entry remains no-store so deployments cannot retain an old
+        # shell. Revalidate every other asset using a representation-specific tag.
+        etag = None if filename == "index.html" else f'"{digest}{"-gzip" if encoding else ""}"'
+        if etag and (etag in [v.strip() for v in self.headers.get("If-None-Match", "").split(",")] or self.headers.get("If-None-Match") == "*"):
+            self.reply(304, b"", content_type, asset=(etag, None, compressed is not None))
+        else:
+            self.reply(200, compressed if encoding else body, content_type,
+                       asset=(etag, encoding, compressed is not None))
 
     def session(self):
         morsels = cookies.SimpleCookie()
@@ -1725,15 +1781,13 @@ class Handler(BaseHTTPRequestHandler):
             self.audit_action = kerov_audit.action_for(path, write)
             if not write and path in ASSETS:
                 filename, content_type = ASSETS[path]
-                web = ROOT / "web"
-                body = panel_stylesheet(web) if path == "/style.css" else (web / filename).read_bytes()
-                self.reply(200, body, content_type)
+                self.reply_asset(filename, content_type)
                 return
             if not write and path[1:] in OPTIONAL_FONT_FILES:
                 font = ROOT / "web" / path[1:]
                 if not font.is_file():
                     raise APIError(404, "Font not installed.")
-                self.reply(200, font.read_bytes(), "font/woff2")
+                self.reply_asset(font.name, "font/woff2")
                 return
             if write and (self.headers.get("Origin") != f"https://{host}" or
                           self.headers.get("X-Kerov-Request") != "1"):

@@ -5040,3 +5040,83 @@ body #creation-dialog .enterprise-route-original-art{mask-image:linear-gradient(
  background:radial-gradient(ellipse at 12% 0%,#6b71760b,transparent 65%),linear-gradient(150deg,#111b24 0%,#0d161f 55%,#09121b 100%);
  border-color:#303d46;
 }
+
+/* Live instrumentation, not a second visual theme. Animate small optical
+   highlights only; never animate shadows/blur, whole cards, or page geometry.
+   A service lamp can breathe while idle; traveling traffic remains gated on
+   positive measured RX/TX (or current active load-balancer connections). */
+@keyframes ent-live-lamp{0%,100%{opacity:.68}50%{opacity:1}}
+@keyframes ent-live-reflection{0%,100%{opacity:.58}50%{opacity:1}}
+@keyframes ent-flow-light{0%,100%{opacity:.55}50%{opacity:1}}
+@keyframes ent-security-travel{to{stroke-dashoffset:-100}}
+@keyframes ent-draft-glint{0%,100%{opacity:.28}50%{opacity:.8}}
+#panel[data-live-motion=false] :is(.ent-fiber-arrow,.ent-floor-node-center){animation:none}
+#panel :is(.topo-links,.detail-route-links) .live-route-stream{
+  vector-effect:non-scaling-stroke;
+  stroke-width:2px;
+  stroke-dasharray:2 10.5 1 11.5;
+}
+#panel svg[data-route-tone] .live-route-stream{stroke-width:2.5px;stroke-dasharray:2 10.5 1 11.5}
+#panel .ent-fabric-stage .ent-ribbon-sparks{filter:none}
+#panel #overview .ent-fabric-stage .ent-fiber-arrow{filter:none}
+#panel .ent-route-groups .live-route-stream{pointer-events:none}
+@media(prefers-reduced-motion:no-preference){
+  :root:not([data-motion=true]) #panel[data-live-motion=true] :is(#traffic-flow,#fleet-tunnels,#overview-table,#tunnels,#tunnelDetail) .live-service>i,
+  :root:not([data-motion=true]) #panel[data-live-motion=true] :is(.topo-dot.active,.ent-route-labels[data-status=active] :is(.ent-route-caption,.ent-route-transport)>i){
+    animation:ent-live-lamp 1.9s ease-in-out infinite;
+  }
+  :root:not([data-motion=true]) #panel[data-live-motion=true] .ent-fabric-stage .live-topology-link.active .route-core{
+    animation:ent-live-reflection 3.2s ease-in-out infinite;
+  }
+  :root:not([data-motion=true]) #panel[data-live-motion=true] .ent-fabric-stage .ent-fiber-arrow{
+    animation:ent-flow-light 1.5s ease-in-out infinite;
+  }
+  :root:not([data-motion=true]) #panel[data-live-motion=true] .ent-fabric-stage .ent-ribbon-sparks:not(.sparks-1){
+    animation:none;
+  }
+  :root:not([data-motion=true]) #panel[data-live-motion=true] .ent-floor-projection .ent-floor-node-center{
+    animation:ent-live-lamp 2.4s ease-in-out infinite;
+  }
+  :root:not([data-motion=true]) #panel[data-live-motion=true] #balance-status[data-fresh=true] .adv-backend.good .tag>i{
+    animation:ent-live-lamp 2.1s ease-in-out infinite;
+  }
+  :root:not([data-motion=true]) #panel[data-live-motion=true] #speed-meter[data-running=true] .enterprise-result-dot,
+  :root:not([data-motion=true]) #panel[data-live-motion=true] #speed-meter[data-running=true] .enterprise-speed-direction{
+    animation:ent-live-lamp 1.25s ease-in-out infinite;
+  }
+  :root:not([data-motion=true]) #panel[data-live-motion=true] #bench .bench-live .enterprise-race-top{
+    animation:ent-flow-light 2s ease-in-out infinite;
+  }
+  /* Reflective glass accents are decorative, not a new successful check. */
+  :root:not([data-motion=true]) #panel[data-live-motion=true] #cores .enterprise-layer.good .ent-crystal-spec,
+  :root:not([data-motion=true]) #panel[data-live-motion=true] #tools .enterprise-layer.good .ent-crystal-spec{
+    animation:ent-live-reflection 3.8s ease-in-out infinite;
+  }
+  :root:not([data-motion=true]) #panel[data-live-motion=true] #tools:has(#doctor-run:disabled) .adv-run-zone .k-icon{
+    animation:ent-live-lamp 1.1s ease-in-out infinite;
+  }
+  :root:not([data-motion=true]) #panel[data-live-motion=true] #settings .ent-security-pedestal::before{
+    animation:ent-draft-glint 3s ease-in-out infinite;
+  }
+  :root:not([data-motion=true]) #panel[data-live-motion=true] #settings .enterprise-security-wires .ent-security-travel{
+    opacity:1;animation:ent-security-travel 4s linear infinite;
+  }
+  :root:not([data-motion=true]) body:has(#panel[data-live-motion=true]) #creation-dialog[open] .enterprise-route-scene[data-draft-ready=true] .enterprise-route-direction-arrow{
+    animation:ent-draft-glint 2.4s ease-in-out infinite;
+  }
+  :root:not([data-motion=true]) body:has(#panel[data-live-motion=true]) #creation-dialog[open] .enterprise-route-caption-item .provided{
+    animation:ent-live-lamp 2.4s ease-in-out infinite;
+  }
+}
+#panel #settings .ent-security-travel{opacity:0;stroke:#fff4d2;stroke-width:2;stroke-dasharray:3 22;pointer-events:none}
+@media(max-width:850px){
+  #panel :is(.topo-links,.detail-route-links) .live-route-stream,
+  #panel svg[data-route-tone] .live-route-stream{stroke-width:1.55px;filter:none}
+  #panel .ent-floor-projection .ent-floor-node-center,#panel .ent-fabric-stage .ent-ribbon-sparks{filter:none}
+}
+@media(prefers-reduced-motion:no-preference){
+  :root:not([data-motion=true]) #panel[data-live-motion=true] #statistics .enterprise-measured-bar .enterprise-bar-cap,
+  :root:not([data-motion=true]) #panel[data-live-motion=true] #statistics .enterprise-engine-state.good{
+    animation:ent-live-reflection 2.8s ease-in-out infinite;
+  }
+}

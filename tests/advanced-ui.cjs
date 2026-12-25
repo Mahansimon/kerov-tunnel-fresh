@@ -80,9 +80,25 @@ async function serve(route){
       if(motionOut){fs.mkdirSync(motionOut,{recursive:true});await page.locator("#traffic-flow .topo-stage").screenshot({path:path.join(motionOut,"flow-a-"+entry.replaceAll(":","-")+".png")});}
       await page.waitForTimeout(330);const b=await getPhase();assert.notEqual(a.offset,b.offset,"visible lights do not advance");
       if(motionOut)await page.locator("#traffic-flow .topo-stage").screenshot({path:path.join(motionOut,"flow-b-"+entry.replaceAll(":","-")+".png")});
-      assert(await page.evaluate(()=>{const svg=document.querySelector("#traffic-flow .topo-links");renderTrafficFlow(state.snapshot.tunnels);return svg===document.querySelector("#traffic-flow .topo-links");}),"same route SVG replaced on poll");
+      assert.deepEqual(await page.evaluate(()=>{
+        const svg=document.querySelector("#traffic-flow .topo-links"),lamp=document.querySelector("#traffic-flow .topo-node .topo-dot");
+        const original=enterpriseGlassGradient;let rebuilt=0;
+        enterpriseGlassGradient=(...args)=>{rebuilt++;return original(...args);};
+        try{renderTrafficFlow(state.snapshot.tunnels);}
+        finally{enterpriseGlassGradient=original;}
+        return {svg:svg===document.querySelector("#traffic-flow .topo-links"),lamp:lamp===document.querySelector("#traffic-flow .topo-node .topo-dot"),rebuilt};
+      }),{svg:true,lamp:true,rebuilt:0},"Stable geometry and lamps must survive telemetry updates");
+      // A server clock far from the browser's clock must not stop motion;
+      // a genuinely expired sample must stop even while a request is stalled.
+      await page.evaluate(()=>{const sample=Date.now()/1000-3600;state.snapshot.metrics.sample=sample;snapshotClock={sample,age:1,received:performance.now()};updateStatus();});
+      assert.equal((await getPhase()).opacity,"1","Clock skew incorrectly stopped live motion");
+      await page.evaluate(()=>{snapshotClock.age=19.95;updateStatus();});
+      await page.waitForFunction(()=>state.status==="stale",{},{timeout:2000});
+      assert.equal((await getPhase()).opacity,"0");
+      await page.evaluate(()=>{snapshotClock=null;state.snapshot.metrics.sample=Date.now()/1000;state.status="live";updateStatus();});
       await page.evaluate(()=>{const row=state.snapshot.tunnels[0];row.throughput=[0,null];renderTrafficFlow(state.snapshot.tunnels);});
       assert.equal(await page.locator('#traffic-flow [data-route-name="Backhaul-01"] .live-route-stream').count(),0,"zero/missing counters animate");
+      assert.equal(await page.locator('#traffic-flow [data-topo-node="Backhaul-01"] .topo-dot').evaluate(n=>getComputedStyle(n).animationName),"ent-live-lamp","Active idle service lamp must breathe without claiming traffic");
       assert.equal(await page.locator('#traffic-flow [data-route-name="Backhaul-01"] .ent-floor-projection').count(),0,"Unknown traffic must not light the projected floor");
       await page.evaluate(()=>{state.snapshot.tunnels[0].throughput=[1084.7,42];renderTrafficFlow(state.snapshot.tunnels);state.status="stale";updateStatus();});
       assert.equal((await getPhase()).opacity,"0","stale visualization still moving");

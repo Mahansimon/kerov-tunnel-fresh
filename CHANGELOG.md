@@ -1,5 +1,13 @@
 # Kerov Tunnel changelog
 
+## v6.6.2
+
+- Reduced initial web-page transfer size with gzip for public HTML, CSS and JavaScript; added content-based revalidation for static assets. Authenticated API responses remain uncompressed and no-store.
+- Kept 3D geometry and current status lamps connected across polling updates, avoided duplicate snapshot redraws, reused number formatters, and reduced repeating transfers of minute-resolution history.
+- Made active-service lights breathe even when idle, strengthened measured RX/TX highlights on mobile and desktop, and added live optical accents to tunnel details, statistics, benchmark, speed, routing, core/Doctor and settings views. Draft creation indicators are previews, not live traffic. No fake measurements.
+- Calculated freshness against server time and stopped motion automatically when actual samples expire, while respecting pause, hidden tabs and reduced-motion preferences.
+- Preserved the approved visual design, existing CLI (version only), tunnel engine binaries, root permissions, configuration and one-file offline installation.
+
 ## v6.6.1
 
 - Refined all ten desktop and mobile Enterprise web views against the approved design: calibrated warm charcoal surfaces, Inter typography, navigation, rounded optical glass, lighting, instrument gauges, measured charts, and compact responsive forms.
