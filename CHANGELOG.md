@@ -44,5 +44,7 @@
 
 ## Previous releases
 
-- [v6.0.0 · Direct-MultiTunnel](docs/Release-6.0.0-FA.md)
-- [v5.1.0](docs/Release-5.1.0-FA.md)
+- [v6.0.0 · Direct-MultiTunnel](https://github.com/Mahansimon/kerov-tunnel-fresh/blob/773cdab5ec670a3fffc87e61677b1cd23dd04077/docs/Release-6.0.0-FA.md)
+- [v5.1.0](https://github.com/Mahansimon/kerov-tunnel-fresh/blob/773cdab5ec670a3fffc87e61677b1cd23dd04077/docs/Release-5.1.0-FA.md)
+
+[Archived documentation before v6.5.1 cleanup](https://github.com/Mahansimon/kerov-tunnel-fresh/tree/773cdab5ec670a3fffc87e61677b1cd23dd04077/docs)
