@@ -110,7 +110,12 @@ const cases=(process.env.KEROV_WIZARD_CASES||"320x480:fa:dark,360x640:en:light,3
       };
       const next=p.locator("#wizard-form .wizard-footer button[type=submit]");
       await issues("destination");
+      const routeImage=await p.evaluate(async()=>{const im=document.querySelector("#enterprise-wizard-preview .enterprise-route-art");if(!im)return 0;await im.decode().catch(()=>{});return im.naturalWidth;});
+      assert(routeImage>0,"bundled transparent route illustration failed to load");
       await p.locator('#wizard-form input[name=name]').fill("wizard-test");
+      await p.locator('#wizard-engine-choice').selectOption("backhaul");
+      await p.locator('#wizard-transport-choice').selectOption("tun");
+      assert.deepEqual(await p.evaluate(()=>[state.create.draft.engine,state.create.draft.transport]),["backhaul","tun"],"Basics engine and transport must update the real draft");
       await next.click();await p.waitForFunction(()=>state.create.step===1);
       await issues("protocol");
       await p.getByRole("button",{name:"Backhaul Premium",exact:true}).click();

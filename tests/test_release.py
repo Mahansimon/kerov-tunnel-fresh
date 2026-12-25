@@ -213,7 +213,8 @@ class Release(unittest.TestCase):
                 # Every illustrated visual is bundled, served locally with its exact
                 # image type, and available without scripts or off-host requests.
                 self.assertIn(b'kerov-',fetch('/kerov-advanced.css'))
-                for visual in ("hero","node","shield","platform","exploded","router","mobile-hero","mobile-node","mobile-platform","roster-hero","roster-node","roster-platform"):
+                self.assertEqual(fetch('/inter-latin-wght-normal.woff2')[:4],b'wOF2')
+                for visual in ("hero","node","shield","platform","exploded","router","mobile-hero","mobile-node","mobile-platform","roster-hero","roster-node","roster-platform","route-draft"):
                     data=fetch(f"/kerov-{visual}.webp")
                     self.assertEqual(data[:4],b"RIFF")
                     self.assertEqual(data[8:12],b"WEBP")

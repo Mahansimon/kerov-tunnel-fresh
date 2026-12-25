@@ -219,7 +219,12 @@ async function serve(route){
           await row.locator(".roster-name").click();
           await p.waitForFunction(()=>state.page==="tunnels"&&topology.roster.selected==="the-longest-allowed-tunnel-name32");
           await scan("roster-selected");await row.locator(".roster-ellipsis").click();
-        }else await row.locator(".tunnel-main").click();
+        }else {
+          await row.locator(".tunnel-main").click();
+          await p.waitForFunction(()=>state.page==="tunnels"&&topology.roster.selected==="the-longest-allowed-tunnel-name32");
+          await scan("mobile-roster-selected");
+          await row.locator(".roster-more").click();
+        }
         await p.waitForFunction(()=>state.page==="tunnelDetail");
         await scan("tunnel-health");
         if(width<=850){

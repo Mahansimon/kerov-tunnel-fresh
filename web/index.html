@@ -47,7 +47,7 @@
           </div></details>
           <button type="button" class="nav-item" data-page="settings" data-text="settings">Settings</button>
         </nav>
-        <span id="live-badge" class="online"><i></i><span>—</span></span>
+        <button type="button" id="live-badge" class="online" data-act="pause" aria-pressed="false"><i></i><span>—</span></button>
         <button type="button" class="button ghost desktop-utility-toggle" id="desktop-utility-toggle" aria-expanded="false" aria-controls="header-utilities" data-aria="navControls" aria-label="Panel controls"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 22v-3a8 8 0 0 1 16 0v3"/></svg><span id="current-panel-account"></span><span class="utility-chevron" aria-hidden="true">⌄</span></button>
         <div class="header-controls" id="header-utilities">
           <button type="button" class="button icon-button" data-act="pause" id="live-toggle" data-aria="pauseLive" aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg></button>
@@ -66,15 +66,21 @@
         <div id="access-banner" class="tag" hidden data-text="viewerLabel"></div>
         <section id="overview" class="page">
           <div class="topology-headline enterprise-overview-head">
-            <h1 class="ent-mobile-overview-title" data-text="overview">Overview</h1>
+            <div class="ent-mobile-overview-title"><div><h1 data-text="overview">Overview</h1><p data-text="entFabric">Network fabric</p></div><div class="ent-mobile-overview-actions"><button type="button" class="button ghost ent-mobile-search" data-act="search" data-aria="jumpSearch"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.8"/><path d="m16 16 4 4"/></svg></button><button type="button" class="button ghost" id="ent-mobile-notices" data-aria="notifications"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 6-2 6-2 9h16c0-3-2-3-2-9m-8 12h4"/></svg><b id="ent-mobile-notice-count" hidden></b></button></div></div>
             <div class="topology-kpis enterprise-kpis">
               <div><span class="ent-kpi-symbol" data-ent-icon="tunnels"></span><span><small data-text="entActiveTunnels">Active tunnels</small><strong id="topo-online">—</strong><small class="ent-kpi-total"><span id="topo-total">—</span> <span data-text="tunnels">Tunnels</span></small></span></div>
-              <div><span class="ent-kpi-symbol" data-ent-icon="download"></span><span><small data-text="totalDownload">Total download</small><strong id="topo-down">—</strong></span></div>
-              <div><span class="ent-kpi-symbol" data-ent-icon="upload"></span><span><small data-text="totalUpload">Total upload</small><strong id="topo-up">—</strong></span></div>
+              <div><span class="ent-kpi-symbol" data-ent-icon="download"></span><span><small data-text="entRXTotal">Total RX (in)</small><strong id="topo-down">—</strong></span></div>
+              <div><span class="ent-kpi-symbol" data-ent-icon="upload"></span><span><small data-text="entTXTotal">Total TX (out)</small><strong id="topo-up">—</strong></span></div>
               <div><span class="ent-kpi-symbol" data-ent-icon="watchdog"></span><span><small data-text="entMedianRTT">Median RTT</small><strong id="ent-overview-rtt">—</strong></span></div>
               <div><span class="ent-kpi-symbol" data-ent-icon="failedTunnel"></span><span><small data-text="warnings">Warnings</small><strong id="ent-overview-issues">—</strong></span></div>
             </div>
-            <div class="enterprise-fabric-title"><h2 data-text="entFabric">Network fabric</h2><p data-text="entFabricHint">Live tunnel topology, measured traffic and service status</p></div>
+            <div class="enterprise-fabric-title"><div><h2 data-text="entFabric">Network fabric</h2><p data-text="entFabricHint">Live tunnel topology, measured traffic and service status</p></div>
+              <div class="ent-overview-controls">
+                <div class="ent-range-buttons" role="group" data-aria="trafficRange">
+                  <button type="button" class="button ghost" data-range="300">5m</button><button type="button" class="button ghost" data-range="900">15m</button><button type="button" class="button ghost" data-range="3600">1h</button><button type="button" class="button ghost" data-range="21600">6h</button><button type="button" class="button ghost" data-range="86400">24h</button>
+                </div>
+                <details class="ent-topology-menu"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="5" r="3"/><circle cx="5" cy="17" r="3"/><circle cx="19" cy="17" r="3"/><path d="m10 8-3 6m7-6 3 6m-9 3h8"/></svg><span data-text="entTopology">Topology</span><span aria-hidden="true">⌄</span></summary><div><button class="button ghost" type="button" data-act="search" data-text="jumpSearch">Search</button><button class="button ghost" type="button" data-page="tunnels" data-text="tunnels">Tunnels</button><label class="ent-range-more"><span data-text="trafficRange">Traffic range</span><select id="overview-range" data-aria="trafficRange"><option value="30">30s</option><option value="60">60s</option><option value="120">120s</option><option value="300" selected>5 min</option><option value="900">15 min</option><option value="3600">1 h</option><option value="21600">6 h</option><option value="86400">24 h</option></select></label></div></details>
+              </div></div>
           </div>
 
           <div id="ops" hidden class="card report-panel"></div>
@@ -84,17 +90,12 @@
           <div class="overview-grid" id="gauges"></div>
           <div class="dashboard-grid">
             <article id="tile-traffic" class="card network">
-              <div class="card-heading"><div><h2><span class="desktop-overview-label" data-text="bandwidth">Bandwidth</span><span class="mobile-overview-label" data-text="bandwidthFlow">Bandwidth Flow</span></h2><p id="traffic-range-label" class="muted"></p></div>
-                <div class="chart-ranges" role="group" aria-label="Traffic time range" data-aria="trafficRange">
-                  <select id="overview-range" data-aria="trafficRange"><option value="30">30s</option><option value="60">60s</option><option value="120">120s</option><option value="300" selected>5 min</option></select>
-                  <button class="button ghost range" type="button" data-range="30" aria-pressed="false"></button>
-                  <button class="button ghost range" type="button" data-range="60" aria-pressed="false"></button>
-                  <button class="button ghost range" type="button" data-range="120" aria-pressed="true"></button>
-                </div>
+              <div class="card-heading"><div><h2 data-text="entTrafficRTT">Traffic &amp; RTT</h2><p id="traffic-range-label" class="muted"></p></div>
+
               </div>
               <div class="chart-stats">
                 <span class="receive"><span data-text="rx">Download</span><strong id="rate-rx" dir="ltr">—</strong><small>Mbps</small></span>
-                <span class="transmit"><span data-text="tx">Upload</span><strong id="rate-tx" dir="ltr">—</strong><small>Mbps</small></span>
+                <span class="transmit"><span data-text="tx">Upload</span><strong id="rate-tx" dir="ltr">—</strong><small>Mbps</small></span><span class="ent-current-rtt"><i></i><span data-text="entLatestRTT">Latest RTT</span><strong id="ent-traffic-rtt">—</strong></span>
               </div>
               <canvas id="traffic-chart" role="img" aria-label="Server throughput chart" data-aria="traffic"></canvas>
             </article>
@@ -146,11 +147,10 @@
           <article class="tunnel-topology card"><div id="tunnel-map"></div></article>
           <article class="tunnel-list"><div class="card-heading roster-heading"><h2 data-text="serviceRoster">Service roster</h2><button class="button primary roster-create" type="button" data-page="create" data-text="createShort">Create</button></div>
             <div class="tunnel-toolbar">
-              <input id="tunnel-search" class="search" type="search" data-placeholder="search" data-aria="search">
-              <select id="status-filter" data-aria="filterStatus"></select>
-              <select id="engine-filter" data-aria="filterEngine"></select>
-            </div>
-            <details class="roster-filters"><summary data-text="options">Options</summary><div class="group-tools">
+              <div class="ent-search-field"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.8"/><path d="m16 16 4 4"/></svg><input id="tunnel-search" class="search" type="search" data-placeholder="search" data-aria="search"></div>
+              <select id="ent-status-shortcut" data-aria="filterStatus"></select>
+              <details class="roster-filters"><summary data-aria="options"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2" fill="currentColor"/><circle cx="15" cy="12" r="2" fill="currentColor"/><circle cx="7" cy="18" r="2" fill="currentColor"/></svg><span class="ent-filter-a11y" data-text="options">Options</span></summary><div class="group-tools">
+              <select id="status-filter" data-aria="filterStatus"></select><select id="engine-filter" data-aria="filterEngine"></select>
               <select id="sort-by" data-aria="sortBy"><option value="name" data-text="sortName"></option><option value="rate" data-text="sortTraffic"></option><option value="failed" data-text="sortFailed"></option></select>
               <button type="button" id="select-visible" class="button ghost" data-text="pickVisible"></button>
               <span id="pick-count" role="status"></span>
@@ -158,7 +158,7 @@
                 <button class="button ghost" data-batch="start" data-text="start"></button><button class="button ghost" data-batch="restart" data-text="restart"></button><button class="button danger" data-batch="stop" data-text="stop"></button><button id="unpick" class="button ghost" data-text="clearPicked"></button>
               </div>
             </div>
-            </details><div id="batch-result" role="status"></div>
+              </details></div><div id="batch-result" role="status"></div>
             <div id="tunnel-pages" class="op-row" hidden>
               <button class="button ghost" id="tunnel-prev" data-text="pagePrev"></button>
               <span id="tunnel-page-number" dir="ltr" aria-live="polite"></span>
@@ -169,7 +169,7 @@
           <section id="tunnelDetail" class="page" hidden><div id="tunnel-detail"></div></section>
         </section>
         <section id="statistics" class="page" hidden>
-          <div class="enterprise-stat-actions"><button class="button ghost" type="button" id="report-pdf" data-text="printPDF"></button></div>
+          <div class="enterprise-stat-actions"><button class="button ghost" type="button" id="report-pdf" data-text="enterpriseExportPDF"></button></div>
           <div class="enterprise-stat-kpis" id="enterprise-stat-kpis"></div>
           <div class="enterprise-stat-distribution">
             <article class="card chart-panel enterprise-engine-chart">
@@ -178,11 +178,14 @@
             </article>
             <article class="card enterprise-engine-table"><div class="card-heading"><h2 data-text="enterprisePerEngine">Per-engine traffic</h2></div><div id="enterprise-engine-rows"></div></article>
           </div>
+          <div class="enterprise-stat-timeline-grid">
           <article class="card chart-panel enterprise-timeline">
-            <div class="card-heading"><div><h2 data-text="traffic">Network traffic</h2><p id="stats-description" data-text="statsWindow"></p></div><select id="stats-period" data-aria="trafficRange"><option value="120" data-text="windowLive"></option><option value="3600" data-text="windowHour"></option><option value="21600" data-text="windowSix"></option><option value="86400" data-text="windowDay"></option></select></div>
+            <div class="card-heading"><div><h2 data-text="enterpriseTimeline">Totals timeline</h2><p id="stats-description" data-text="statsWindow"></p></div><select id="stats-period" data-aria="trafficRange"><option value="120" data-text="windowLive"></option><option value="3600" data-text="windowHour"></option><option value="21600" data-text="windowSix"></option><option value="86400" data-text="windowDay"></option></select></div>
             <div class="chart-stats"><span class="receive"><span data-text="rx">Download</span><strong id="stats-rx">—</strong><small>Mbps</small></span><span class="transmit"><span data-text="tx">Upload</span><strong id="stats-tx">—</strong><small>Mbps</small></span></div>
             <canvas id="stats-network" role="img" data-aria="traffic"></canvas>
           </article>
+          <article class="card enterprise-traffic-summary"><div class="card-heading"><h2 data-text="enterpriseTrafficSummary">Traffic summary</h2></div><div id="enterprise-traffic-summary"></div></article>
+          </div>
           <div class="statistics-grid">
             <article class="card chart-panel"><div class="card-heading"><h2 data-text="cpu">CPU</h2></div><canvas id="stats-cpu" role="img" data-aria="cpu"></canvas></article>
             <article class="card chart-panel"><div class="card-heading"><h2 data-text="ram">Memory</h2></div><canvas id="stats-ram" role="img" data-aria="ram"></canvas></article>
@@ -201,37 +204,35 @@
         <section id="speed" class="page" hidden>
           <div class="speed-layout">
             <div class="speed-tools">
-              <article class="card form-card speed-launcher">
-                <h2 data-text="measureSettings">Measurement</h2>
+              <article class="card form-card speed-launcher enterprise-speed-config">
+                <h2 data-text="enterpriseSpeedConfig">Test configuration</h2>
+                <label class="form-field enterprise-speed-target"><span data-text="managed">Test a managed tunnel</span><select id="speed-tunnel" data-aria="balTunnel"></select></label>
                 <form id="speed-settings">
+                  <label class="form-field"><span data-text="measureMode">Test mode</span>
+                    <select id="measure-mode"><option value="timed" data-text="measureTimed">Timed test</option><option value="classic" data-text="measureClassic">Classic peer-compatible test</option></select></label>
                   <div class="field-grid">
                     <label class="form-field"><span data-text="measureDuration">Duration per direction</span>
                       <select id="measure-duration" dir="ltr"><option value="5">5 s</option><option value="10" selected>10 s</option><option value="20">20 s</option><option value="30">30 s</option></select></label>
                     <label class="form-field"><span data-text="measureStreams">Concurrent TCP connections</span>
                       <select id="measure-streams" dir="ltr"><option>1</option><option>4</option><option selected>8</option><option>16</option><option>32</option></select></label>
                   </div>
-                  <label class="form-field"><span data-text="measureMode">Test mode</span>
-                    <select id="measure-mode"><option value="timed" data-text="measureTimed">Timed test</option><option value="classic" data-text="measureClassic">Classic peer-compatible test</option></select></label>
-                  <p data-text="measureHint">Timed tests exclude the first quarter of each direction (up to 3 seconds). Update both peers first.</p>
+                  <details class="enterprise-speed-help"><summary data-text="enterpriseMeasurementNotes">Measurement notes</summary><p data-text="measureHint">Timed tests exclude the first quarter of each direction (up to 3 seconds). Update both peers first.</p><p data-text="managedDesc">Measure a managed tunnel.</p></details>
                 </form>
+                <button type="button" class="button primary" id="speed-start" data-flow="managed" data-text="startSpeed">Run speed test</button>
+                <button type="button" class="button ghost enterprise-speed-peer" data-flow="speed-peer" data-text="speed-peer">Speed test peer</button>
               </article>
-              <article class="card form-card speed-launcher">
-                <h2 data-text="managed">Test a managed tunnel</h2>
-                <p data-text="managedDesc">Measure a managed tunnel.</p>
-                <div class="speed-select-row"><select id="speed-tunnel" data-aria="balTunnel"></select><button type="button" class="button primary" id="speed-start" data-flow="managed" data-text="startSpeed">Run speed test</button></div>
-                <div class="inline-actions"><button type="button" class="button ghost" data-flow="speed-peer" data-text="speed-peer">Speed test peer</button></div>
-              </article>
-              <div id="speed-workflow"></div>
             </div>
             <article class="card speed-meter" id="speed-meter"></article>
+            <div id="enterprise-speed-traces" class="enterprise-speed-traces"></div>
+            <div id="speed-workflow"></div>
           </div>
           <article class="card table-card enterprise-speed-history"><div class="card-heading"><h2 data-text="enterpriseSpeedHistory">Recent speed tests</h2><button class="button ghost" type="button" data-page="bench" data-text="history"></button></div><div id="enterprise-speed-history"></div></article>
         </section>
         <section id="bench" class="page" hidden>
           <div class="enterprise-benchmark-layout">
             <div id="last-bench"></div>
-            <aside class="card enterprise-bench-controls"><div class="card-heading"><h2 data-text="enterpriseRunConfig">Run configuration</h2></div><div class="tool-grid" id="benchmark-actions"></div></aside>
-          </div><div id="benchmark-workflow"></div>
+            <aside class="card enterprise-bench-controls"><div class="card-heading"><h2 data-text="enterpriseRunConfig">Run configuration</h2></div><div class="tool-grid" id="benchmark-actions"></div><div id="enterprise-bench-live"></div></aside>
+          </div><div id="enterprise-bench-report-grid" class="enterprise-bench-report-grid"></div><div id="benchmark-workflow"></div>
           <article class="card table-card"><div class="card-heading"><div><h2 data-text="history">Benchmark history</h2><p data-text="historyHint">Latest measured results and winning transports</p></div></div><div class="group-tools"><input id="history-search" type="search" data-placeholder="searchResults" data-aria="searchResults"><button id="download-history" class="button ghost" data-text="exportCSV"></button></div><div id="history-table"></div></article>
         </section>
         <section id="tools" class="page" hidden>
@@ -245,9 +246,9 @@
           </nav>
           <div class="adv-tools-content">
           <article class="card report-panel doctor-panel" id="doctor-card">
-            <div class="card-heading adv-doctor-heading"><div><small data-text="advDoctorPath"></small><h2 data-text="advServerDoctor"></h2><p data-text="doctorHint"></p></div></div>
+            <div class="card-heading adv-doctor-heading"><div><small data-text="advDoctorPath"></small><h2 data-text="doctor"></h2><p data-text="entDoctorSubtitle"></p></div></div>
             <div id="doctor-result" role="status" aria-live="polite"></div>
-            <div class="adv-run-zone"><button id="doctor-run" type="button" class="button primary" data-text="doctorRun"></button></div>
+            <div class="adv-run-zone"><span class="enterprise-last-run"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span id="enterprise-doctor-time">—</span></span><button id="doctor-run" type="button" class="button primary" data-text="doctorRun"></button></div>
             <div class="adv-doctor-placeholder">
               <div class="enterprise-glass-stack enterprise-placeholder-stack" aria-hidden="true">
                 <div class="enterprise-static-plate"><span data-text="doctorServices"></span></div>
@@ -325,12 +326,8 @@
             <h2 data-text="balGroup">TCP / UDP balancing group</h2>
             <p id="balance-read-error" class="error" role="status"></p>
             <div class="adv-balance-main"><div id="balance-status"></div><div class="pulse" id="route-counts"></div></div>
-            <aside class="adv-balance-actions"><h3 data-text="advConfiguration"></h3>
-            <button type="button" id="balance-automatic" class="button ghost" data-text="balAutomatic" hidden>Return to automatic selection</button>
-            <details class="balance-logs"><summary data-text="balLogs">Balancing logs</summary><div id="group-filters"></div><pre id="balance-logs" dir="ltr"></pre></details>
-            <details id="balance-running-actions" class="balance-controls" hidden>
-              <summary data-text="balRunningActions">Routing policy and group members</summary>
-            <h3 id="balance-custom-title" data-text="balCustomize">Customize routing</h3>
+            <aside class="adv-balance-actions"><h3 data-text="entRouteEditor"></h3>
+            <h3 id="balance-custom-title" class="enterprise-balance-custom-title" data-text="balCustomize">Customize routing</h3>
             <form id="balance-policy">
               <div class="balance-policy-grid">
                 <fieldset class="wizard-fieldset">
@@ -350,6 +347,8 @@
               </div>
               <button type="submit" class="button ghost" id="balance-policy-save" data-text="balApply">Apply policy live</button>
             </form>
+            <details id="balance-running-actions" class="balance-controls" hidden>
+              <summary data-text="balManageMembers">Group members</summary>
             <section id="balance-live-members">
               <h3 data-text="balManageMembers">Change live group members</h3>
               <p class="muted" data-text="balLiveHelp">Add a tunnel with compatible forwards. Drain the old path to leave its open connections running.</p>
@@ -357,6 +356,8 @@
               <button type="button" id="balance-create-member" class="button ghost" data-text="balCreateMember">Create member tunnel</button>
             </section>
             </details>
+            <button type="button" id="balance-automatic" class="button ghost" data-text="balAutomatic" hidden>Return to automatic selection</button>
+            <details class="balance-logs"><summary data-text="balLogs">Balancing logs</summary><div id="group-filters"></div><pre id="balance-logs" dir="ltr"></pre></details>
             <button type="button" class="button primary" id="balance-add" data-text="balanceManual">Use existing tunnels</button>
             <button type="button" class="button primary" id="balance-edit" data-text="editBalance" hidden>Edit group and members</button>
             <details id="balance-rebind" class="balance-controls" hidden>
@@ -391,18 +392,17 @@
         <section id="settings" class="page" hidden>
           <article class="card settings-card enterprise-security-hero" aria-labelledby="security-posture-title">
             <section class="enterprise-security-map" aria-hidden="true">
-              <div class="enterprise-security-plane"><span class="enterprise-security-icon">◎</span><strong data-text="entIdentity"></strong><small data-text="accountTitle"></small></div>
-              <div class="enterprise-security-plane"><span class="enterprise-security-icon">▱</span><strong data-text="entPermissions"></strong><small data-text="scopeTitle"></small></div>
-              <div class="enterprise-security-plane"><span class="enterprise-security-icon">✓</span><strong data-text="entSecurity"></strong><small data-text="entSecuritySubtitle"></small></div>
+              <div class="enterprise-security-plane"><svg class="enterprise-security-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="7" r="3.5"/><path d="M4.5 21v-2a7.5 7.5 0 0 1 15 0v2M19 4a3 3 0 0 1 1 6M22 18v-1a5 5 0 0 0-3-4"/></svg><strong data-text="entIdentity"></strong><small data-text="accountTitle"></small></div>
+              <div class="enterprise-security-plane"><svg class="enterprise-security-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 2 10 5-10 5L2 7l10-5ZM2 12l10 5 10-5M2 17l10 5 10-5"/></svg><strong data-text="entPermissions"></strong><small data-text="scopeTitle"></small></div>
+              <div class="enterprise-security-plane"><svg class="enterprise-security-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l9 4.5V12c0 5-4 8.3-9 10-5-1.7-9-5-9-10V6.5L12 2Z"/><path d="m8 12 3 3 5-6"/></svg><strong data-text="entSecurity"></strong><small data-text="entSecuritySubtitle"></small></div>
             </section>
             <div class="enterprise-security-summary">
-              <h2 id="security-posture-title" data-text="entSecurityPosture"></h2>
-              <p class="muted" data-text="entSecurityHint"></p>
-              <div class="enterprise-security-status"><div><small data-text="entRoot"></small><strong data-text="entRootPreserved"></strong></div><div><small>2FA</small><strong data-text="entPerAccount"></strong></div><div><small data-text="auditTitle"></small><strong data-text="entLocal"></strong></div></div>
+              <div class="enterprise-security-heading"><svg class="enterprise-settings-symbol" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l9 4.5V12c0 5-4 8.3-9 10-5-1.7-9-5-9-10V6.5L12 2Z"/><path d="m8 12 3 3 5-6"/></svg><div><h2 id="security-posture-title" data-text="entSecurityPosture"></h2><p class="muted" data-text="entSecurityHint"></p></div></div>
+              <div class="enterprise-security-status"><div><svg class="enterprise-settings-symbol" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="7" r="3.5"/><path d="M4.5 21v-2a7.5 7.5 0 0 1 15 0v2M19 4a3 3 0 0 1 1 6M22 18v-1a5 5 0 0 0-3-4"/></svg><strong id="enterprise-settings-accounts">—</strong><small data-text="entAccounts"></small></div><div><svg class="enterprise-settings-symbol" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 2 10 5-10 5L2 7l10-5ZM2 12l10 5 10-5M2 17l10 5 10-5"/></svg><strong id="enterprise-settings-roles">—</strong><small data-text="entRoles"></small></div><div><svg class="enterprise-settings-symbol" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5"/><path d="M12 12l9 9m-6-6 3-3m0 6 3-3"/></svg><strong id="enterprise-settings-otp">—</strong><small data-text="entTOTPDesc"></small></div><div><svg class="enterprise-settings-symbol" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="2" width="18" height="20" rx="3"/><path d="M7 7h10M7 11h10M7 15h8M7 19h6"/></svg><strong id="enterprise-settings-audit">—</strong><small data-text="entAuditEvents"></small></div></div>
             </div>
           </article>
-          <details id="scope-panel" class="card form-card settings-card enterprise-setting-details" hidden open><summary class="enterprise-setting-summary"><h2 data-text="scopeTitle"></h2></summary><div class="enterprise-setting-body"><div id="scope-body"></div></div></details>
-          <details class="card form-card settings-card enterprise-setting-details preferences" open><summary class="enterprise-setting-summary"><h2 data-text="displayTitle"></h2></summary><div class="enterprise-setting-body"><p data-text="localDisplay"></p>
+          <details id="scope-panel" class="card form-card settings-card enterprise-setting-details" hidden open><summary class="enterprise-setting-summary"><svg class="enterprise-settings-symbol" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="7" r="3.5"/><path d="M4.5 21v-2a7.5 7.5 0 0 1 15 0v2M19 4a3 3 0 0 1 1 6M22 18v-1a5 5 0 0 0-3-4"/></svg><div class="enterprise-setting-label"><h2 data-text="entUsers"></h2><small id="enterprise-users-summary" data-text="entUsersHint"></small></div></summary><div class="enterprise-setting-body"><div id="scope-body"></div></div></details>
+          <details class="card form-card settings-card enterprise-setting-details preferences" open><summary class="enterprise-setting-summary"><svg class="enterprise-settings-symbol" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 2 6 0 .4 3 2 .9 2.4-1.5 2.9 5-2.7 1.8v2.4l2.7 1.8-2.9 5-2.4-1.5-2 .9-.4 3H9l-.4-3-2-.9-2.4 1.5-2.9-5L4 13.6v-2.4L1.3 9.4l2.9-5 2.4 1.5 2-.9L9 2Z"/><circle cx="12" cy="12" r="3.2"/></svg><div class="enterprise-setting-label"><h2 data-text="displayTitle"></h2><small data-text="localDisplay"></small></div></summary><div class="enterprise-setting-body"><p data-text="localDisplay"></p>
             <div class="prefs-grid">
               <label class="form-field"><span data-text="accentLabel"></span><select id="pref-accent">
                 <option value="teal" data-text="teal">Ember &amp; ice blue</option><option value="copper" data-text="copper"></option><option value="wine" data-text="wine"></option>
@@ -418,11 +418,11 @@
               <label><input id="pref-motion" type="checkbox"><span data-text="motionLabel"></span></label>
             </div>
             <button class="button ghost" type="button" id="reset-display" data-text="resetDisplay"></button></div></details>
-          <details class="card form-card settings-card enterprise-setting-details access-hint" open><summary class="enterprise-setting-summary"><h2 data-text="accountTitle"></h2></summary><div class="enterprise-setting-body"><p data-text="accountHint"></p><div id="otp-account-status"></div></div></details>
-          <details id="audit-card" class="card form-card settings-card enterprise-setting-details audit-panel" open><summary class="enterprise-setting-summary"><h2 data-text="auditTitle"></h2></summary><div class="enterprise-setting-body"><p class="audit-hint muted" data-text="auditHint"></p>
+          <details class="card form-card settings-card enterprise-setting-details access-hint" open><summary class="enterprise-setting-summary"><svg class="enterprise-settings-symbol" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l9 4.5V12c0 5-4 8.3-9 10-5-1.7-9-5-9-10V6.5L12 2Z"/><path d="m8 12 3 3 5-6"/></svg><div class="enterprise-setting-label"><h2 data-text="entTOTP"></h2><small id="enterprise-totp-summary" data-text="entTOTPDesc"></small></div></summary><div class="enterprise-setting-body"><p data-text="accountHint"></p><div id="otp-account-status"></div></div></details>
+          <details id="audit-card" class="card form-card settings-card enterprise-setting-details audit-panel" open><summary class="enterprise-setting-summary"><svg class="enterprise-settings-symbol" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="2" width="18" height="20" rx="3"/><path d="M7 7h10M7 11h10M7 15h8M7 19h6"/></svg><div class="enterprise-setting-label"><h2 data-text="auditTitle"></h2><small id="enterprise-audit-summary" data-text="entAuditDesc"></small></div></summary><div class="enterprise-setting-body"><p class="audit-hint muted" data-text="auditHint"></p>
             <button type="button" class="button ghost" id="audit-refresh" data-text="logRefresh"></button>
             <div id="audit-result" role="status" aria-live="polite"></div></div></details>
-          <details class="card form-card settings-card enterprise-setting-details" open><summary class="enterprise-setting-summary"><div class="settings-heading"><span class="node-icon" aria-hidden="true">⌘</span><h2 data-text="changePassword">Change password</h2></div></summary><div class="enterprise-setting-body"><form id="password-settings">
+          <details class="card form-card settings-card enterprise-setting-details enterprise-general-card"><summary class="enterprise-setting-summary"><svg class="enterprise-settings-symbol" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 2 6 0 .4 3 2 .9 2.4-1.5 2.9 5-2.7 1.8v2.4l2.7 1.8-2.9 5-2.4-1.5-2 .9-.4 3H9l-.4-3-2-.9-2.4 1.5-2.9-5L4 13.6v-2.4L1.3 9.4l2.9-5 2.4 1.5 2-.9L9 2Z"/><circle cx="12" cy="12" r="3.2"/></svg><div class="enterprise-setting-label"><h2 data-text="entGeneral"></h2><small data-text="entGeneralHint"></small></div></summary><div class="enterprise-setting-body"><div class="enterprise-settings-row"><span data-text="entRoot"></span><strong data-text="entRootPreserved"></strong></div><h3 data-text="changePassword"></h3><form id="password-settings">
               <label class="form-field"><span data-text="currentPassword">Current password</span><input name="currentPassword" type="password" dir="ltr" autocomplete="current-password" maxlength="256" required></label>
               <label class="form-field"><span data-text="newPassword">New password</span><input name="newPassword" type="password" dir="ltr" autocomplete="new-password" maxlength="256" required aria-describedby="password-rules"></label>
               <label class="form-field"><span data-text="confirmPassword">Confirm new password</span><input name="confirmation" type="password" dir="ltr" autocomplete="new-password" maxlength="256" required></label>
@@ -430,9 +430,9 @@
               <p id="password-message" role="status" aria-live="polite"></p>
               <button id="save-password" type="submit" class="button primary" data-text="savePassword">Save password</button>
             </form></div></details>
-          <details class="card form-card settings-card enterprise-setting-details enterprise-settings-backup" open><summary class="enterprise-setting-summary"><h2 data-text="entBackupRestore"></h2></summary><div class="enterprise-setting-body"><p data-text="backupDesc"></p>
+          <details class="card form-card settings-card enterprise-setting-details enterprise-settings-backup" open><summary class="enterprise-setting-summary"><svg class="enterprise-settings-symbol" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.7 4 3 9 3s9-1.3 9-3V5M3 12c0 1.7 4 3 9 3s9-1.3 9-3"/></svg><div class="enterprise-setting-label"><h2 data-text="entBackupRestore"></h2><small data-text="entBackupHint"></small></div></summary><div class="enterprise-setting-body"><p data-text="backupDesc"></p>
             <div class="inline-actions"><button class="button primary" type="button" data-flow="backup" data-text="backup"></button><button class="button ghost" type="button" data-flow="restore" data-text="restore"></button></div></div></details>
-          <details class="card form-card settings-card enterprise-setting-details enterprise-settings-update" open><summary class="enterprise-setting-summary"><h2 data-text="entUpdates"></h2></summary><div class="enterprise-setting-body"><p data-text="entUpdateHint"></p>
+          <details class="card form-card settings-card enterprise-setting-details enterprise-settings-update" open><summary class="enterprise-setting-summary"><svg class="enterprise-settings-symbol" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 8a8.6 8.6 0 0 0-15-2L2 9m0-7v7h7M4 16a8.6 8.6 0 0 0 15 2l3-3m0 7v-7h-7"/></svg><div class="enterprise-setting-label"><h2 data-text="entUpdates"></h2><small data-text="entUpdateShort"></small></div></summary><div class="enterprise-setting-body"><div class="enterprise-settings-row"><span data-text="entCurrentVersion"></span><strong id="enterprise-settings-version" dir="ltr">—</strong></div><p data-text="entUpdateHint"></p>
             <button type="button" class="button ghost" data-page="cores" data-text="cores"></button></div></details>
         </section>
       </main>

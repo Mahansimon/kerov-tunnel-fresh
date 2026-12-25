@@ -153,3 +153,7 @@ License: OFL-1.1
 
 License: GPL-3+
 License-Reference: /usr/share/common-licenses/GPL-3
+
+Inter Latin variable font (Inter Project Authors; SIL Open Font License 1.1).
+Bundled from the pinned Fontsource package @fontsource-variable/inter@5.2.8.
+See LICENSE-inter.txt for the license text.

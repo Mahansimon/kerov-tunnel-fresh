@@ -230,18 +230,21 @@ Object.assign(translations,{
   rateHint:["Shown rates are samples. Missing counters are marked with a dash.","اعداد، نمونه‌های ثبت‌شده هستند. خط تیره یعنی داده‌ای در دسترس نیست."]
 });
 Object.assign(translations,{
-  referenceThroughput:["Throughput","توان عملیاتی"],referenceLatency:["Latency","تأخیر"],referenceTunnel:["Tunnel","تونل"],referenceDetails:["Details","جزئیات"],referencePort:["Port","پورت"],totalDownload:["Total download","مجموع دانلود"],totalUpload:["Total upload","مجموع آپلود"],mobileOverviewHint:["Tunnels, traffic and network health at a glance","تونل‌ها، ترافیک و سلامت شبکه در یک نگاه"],bandwidth:["Bandwidth","پهنای باند"],networkCapacity:["Network","شبکه"],capacityUnavailable:["Capacity not reported","ظرفیت گزارش نشده"],navControls:["Panel controls","کنترل‌های پنل"],rosterRoute:["Route","مسیر"],rosterTraffic:["Traffic","ترافیک"],rosterTitle:["Tunnel Management","مدیریت تونل"],rosterHint:["Connected services & routing fabric","سرویس‌های متصل و مسیرهای شبکه"],brandCaption:["Tunnel Manager","مدیریت تونل"],mobileBrandCaption:["Network Tunnel Manager","مدیریت تونل شبکه"],navTests:["Tests","تست‌ها"],navTools:["Tools","ابزارها"],
+  referenceThroughput:["Throughput","توان عملیاتی"],referenceLatency:["Latency","تأخیر"],referenceTunnel:["Tunnel","تونل"],referenceDetails:["Details","جزئیات"],referencePort:["Port","پورت"],totalDownload:["Total download","مجموع دانلود"],totalUpload:["Total upload","مجموع آپلود"],mobileOverviewHint:["Tunnels, traffic and network health at a glance","تونل‌ها، ترافیک و سلامت شبکه در یک نگاه"],bandwidth:["Bandwidth","پهنای باند"],networkCapacity:["Network","شبکه"],capacityUnavailable:["Capacity not reported","ظرفیت گزارش نشده"],navControls:["Panel controls","کنترل‌های پنل"],rosterRoute:["Route","مسیر"],rosterTraffic:["Traffic","ترافیک"],rosterTitle:["Tunnels","تونل‌ها"],rosterHint:["Create, manage, and monitor secure network tunnels.","ساخت، مدیریت و نظارت بر تونل‌های امن شبکه"],brandCaption:["Tunnel Manager","مدیریت تونل"],mobileBrandCaption:["Network Tunnel Manager","مدیریت تونل شبکه"],navTests:["Tests","تست‌ها"],navTools:["Tools","ابزارها"],
   tunnelDetailsTitle:["Tunnel Details","جزئیات تونل"],createShort:["Create","ایجاد"],reportsShort:["Reports","گزارش‌ها"],networkOverview:["Network Overview","نمای کلی شبکه"],
   liveTopology:["Live tunnel topology","توپولوژی زنده تونل‌ها"],nodesOnline:["Nodes online","گره‌های متصل"],issues:["Issues","ایرادات"],
   bandwidthFlow:["Bandwidth Flow","جریان پهنای باند"],serverCapacity:["Server Capacity","ظرفیت سرور"],
   topologySearch:["Search a tunnel or page…","جستجوی تونل یا صفحه…"],serviceRoster:["Service roster","فهرست سرویس‌ها"],
+  entRXTotal:["Total RX (in)","کل دریافت"],entTXTotal:["Total TX (out)","کل ارسال"],entTrafficRTT:["Traffic & RTT","ترافیک و تأخیر"],entLatestRTT:["Latest RTT","آخرین تأخیر"],entTopology:["Topology","نقشهٔ شبکه"],
+  entManageTunnel:["Manage","مدیریت"],entTestRoute:["Test route","تست مسیر"],
+  entAverageRTT:["Avg. RTT","میانگین تأخیر"],entLiveBandwidth:["Bandwidth (live)","پهنای باند زنده"],entLastChange:["Last change","آخرین تغییر"],entTunnelDetails:["Tunnel details","جزئیات تونل"],entEndpointsPorts:["Endpoints & ports","مقصدها و پورت‌ها"],
   entFabric:["Network fabric","نمای شبکه"],entFabricHint:["Live tunnel topology, measured traffic and service status","نقشهٔ زندهٔ تونل‌ها، ترافیک اندازه‌گیری‌شده و وضعیت سرویس"],
   entActiveTunnels:["Active tunnels","تونل‌های فعال"],entMedianRTT:["Median RTT","میانهٔ تأخیر"],entRecentEvents:["Recent events","رویدادهای اخیر"],
   entLocal:["Local host","سرور محلی"],entEngines:["Tunnel engines","موتورهای تونل"],entEndpoints:["Endpoints","مقصدها"],entEndpoint:["Remote endpoint","آدرس مقصد"],entLinkLayer:["Transport","ترنسپورت"],
   entRouteView:["Route visualization","نمای مسیر"],entSelected:["Selected","انتخاب‌شده"],entMeasured:["Measured traffic","ترافیک اندازه‌گیری‌شده"],
   entOpenDetails:["Open details","نمایش جزئیات"],entLocalPort:["Listen port","پورت شنود"],entHealth:["Service health","سلامت سرویس"],
   topologyCore:["KEROV Core","هستهٔ KEROV"],routeOnline:["Route online","مسیر متصل"],remoteSite:["Remote site","مقصد"],
-  createFourSteps:["Set up a network tunnel in four steps","راه‌اندازی تونل در چهار مرحله"],
+  createFourSteps:["Set up a secure network tunnel for traffic forwarding, access, or service exposure.","راه‌اندازی تونل امن شبکه برای فوروارد ترافیک، دسترسی یا ارائهٔ سرویس."],
   serviceChanged:["This tunnel changed. Review the current status before using service controls.","این تونل تغییر کرده است. قبل از کنترل سرویس وضعیت فعلی را بررسی کنید."]
 });
 const viewerPages=["overview","statistics","settings"];
@@ -288,7 +291,7 @@ function renderAlerts(){
 }
 let lastNotice=0;
 async function readTimeline(){
-  const full=state.page==="statistics";
+  const full=state.page==="statistics"||(state.page==="overview"&&state.range>300);
   if(fetchingTimeline || Date.now()-(full?lastTimeline:lastNotice)<12000 || $("panel").hidden )return;
   fetchingTimeline=true;
   const revision=state.authRevision;
@@ -296,7 +299,7 @@ async function readTimeline(){
     const next=await api(full?"/api/timeline":"/api/notices");
     if(revision!==state.authRevision)return;
     timeline=full?next:{...timeline,events:next.events||[]};lastNotice=Date.now();if(full)lastTimeline=lastNotice;showNotices();
-    if(state.page==="overview")renderEnterpriseEvents();
+    if(state.page==="overview"){renderEnterpriseEvents();if(full)updateChartRange();}
     if(state.page==="statistics")renderStatistics();
   }catch(error){if(revision===state.authRevision){lastNotice=Date.now();if(full)lastTimeline=lastNotice;toast(tr(error.message),true);}}
   finally{fetchingTimeline=false;}
@@ -568,6 +571,7 @@ function syncLiveMotion() {
   const panel=$("panel");
   const age=Date.now()/1000-state.snapshot?.metrics?.sample;
   panel.dataset.liveMotion=String(!panel.hidden&&state.live&&state.status==="live"&&Number.isFinite(age)&&age>=-20&&age<20&&!document.hidden);
+  panel.dataset.routeFresh=String(state.status==="live"&&Number.isFinite(age)&&age>=-20&&age<20);
   for(const label of panel.querySelectorAll(".topo-core-label>small"))label.textContent=t(state.live?state.status:"livePaused");
 }
 
@@ -577,7 +581,7 @@ function updateStatus() {
   badge.classList.toggle("offline", state.status === "stale" || !state.live);
   const statusLabel=t(state.live ? state.status : "livePaused");
   badge.querySelector("span").textContent = statusLabel;
-  badge.setAttribute("aria-label",statusLabel);badge.dataset.short=state.live&&state.status==="live"?(state.lang==="fa"?"زنده":"Live"):statusLabel;
+  badge.setAttribute("aria-label",statusLabel+" · "+t(state.live?"pauseLive":"resumeLive"));badge.title=t(state.live?"pauseLive":"resumeLive");badge.setAttribute("aria-pressed",String(!state.live));badge.dataset.short=state.live&&state.status==="live"?(state.lang==="fa"?"زنده":"Live"):statusLabel;
   const liveToggle = $("live-toggle");
   liveToggle.setAttribute("aria-label",t(state.live ? "pauseLive" : "resumeLive"));
   liveToggle.setAttribute("aria-pressed",String(!state.live));
@@ -589,9 +593,11 @@ function showLogin() {
   state.authRevision++;
   state.auditData=state.doctorData=state.otpData=null;state.doctorCheckedAt=null;
   for(const id of ["doctor-result","audit-result","otp-account-status"])$(id).replaceChildren();
+  for(const id of ["enterprise-settings-accounts","enterprise-settings-roles","enterprise-settings-otp","enterprise-settings-audit","enterprise-settings-version","enterprise-users-summary","enterprise-audit-summary","enterprise-totp-summary","enterprise-doctor-time"]){const n=$(id);if(n)n.textContent="—";}
 
   $("scope-body").replaceChildren();state.inventory={};groupLog.raw="";groupLog.filter="";groupLog.level="any";
-  for(const id of ["notice-count","core-grid","core-info","balance-logs","group-filters","watch-report","route-counts","last-bench","print-sheet","modal-body"])$(id).replaceChildren();
+  for(const id of ["notice-count","ent-mobile-notice-count","core-grid","core-info","balance-logs","group-filters","watch-report","route-counts","last-bench","print-sheet","modal-body"])$(id).replaceChildren();
+  $("ent-mobile-notice-count").hidden=true;
   if($("modal").open)$("modal").close();
   document.querySelectorAll(".chart-readout").forEach(n=>n.textContent="");
   document.querySelectorAll("canvas").forEach(n=>{if(n.chart4){n.chart4.source=[];n.chart4.visible=[];}});
@@ -604,7 +610,7 @@ function showLogin() {
   timeline={samples:[],events:[]};lastNotice=lastTimeline=0;chosen.clear();
   $("login-code").value="";
   for(const id of ["history-search","tunnel-search","engine-filter","status-filter"])$(id).value="";
-  for(const id of ["changes","history-table","volume-report","batch-result","tunnel-detail","alerts","enterprise-stat-kpis","enterprise-engine-bars","enterprise-engine-rows"])$(id).replaceChildren();
+  for(const id of ["changes","history-table","volume-report","batch-result","tunnel-detail","alerts","enterprise-stat-kpis","enterprise-engine-bars","enterprise-engine-rows","enterprise-traffic-summary","enterprise-bench-live","enterprise-bench-report-grid"])$(id).replaceChildren();
   balanceRevision++;balanceView=null;balanceStatusKey="";
   for(const id of ["balance-key","balance-probe-key"])$(id).value="";
   for(const id of ["balance-status","balance-routes","overview-table","fleet-tunnels","traffic-flow","tunnels-table","tunnel-map","roster-inspector","enterprise-events-list"])$(id).replaceChildren();
@@ -864,7 +870,7 @@ function drawChart(canvas = $("traffic-chart"), samples = overviewSamples(), spa
   for (const key of keys) {
     const color = shade(key === "tx" ? "--chart-tx" : "--chart-rx");
     const detailChart=canvas.id==="tunnel-chart"||canvas.id==="tunnel-upload-chart";
-    const fill = color + (canvas.id==="traffic-chart"||detailChart?"90":"28");
+    const fill = color + (canvas.id==="traffic-chart"?"5e":detailChart?"90":"28");
     const points = visible.filter(sample => Number.isFinite(sample[key])).map(sample => [
       right - (right - left) * (last - sample.sample) / span,
       bottom - (bottom - top) * sample[key] / max
@@ -873,25 +879,10 @@ function drawChart(canvas = $("traffic-chart"), samples = overviewSamples(), spa
     ctx.beginPath();
     const gap=(right-left)*(full>86400?125000:full>120?95:15)/span;
     points.forEach(([x,y],i)=>{if(!i||x-points[i-1][0]>gap){ctx.moveTo(x,y);return;}const [px,py]=points[i-1],mid=(x-px)*.44;if(canvas.id==="traffic-chart"||detailChart)ctx.bezierCurveTo(px+mid,py,x-mid,y,x,y);else ctx.lineTo(x,y);});
-    if(canvas.id==="traffic-chart"&&rect.width>=480){
-      // Low depth, perspective-style ribbon from each pair of actual measurements.
-      // Break at missing readings rather than joining unrelated samples.
-      const depthX=8,depthY=9;
-      const mesh=ctx.createLinearGradient(0,top,0,bottom);
-      mesh.addColorStop(0,color+"75");mesh.addColorStop(1,color+"08");
-      for(let i=1;i<points.length;i++){
-        const [x0,y0]=points[i-1],[x1,y1]=points[i];if(x1-x0>gap)continue;
-        ctx.beginPath();ctx.moveTo(x0,y0);ctx.lineTo(x1,y1);ctx.lineTo(x1+depthX,y1-depthY);ctx.lineTo(x0+depthX,y0-depthY);ctx.closePath();
-        ctx.fillStyle=mesh;ctx.fill();
-        ctx.strokeStyle=color+"55";ctx.lineWidth=.6;ctx.stroke();
-        ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x1,bottom);ctx.strokeStyle=color+"20";ctx.stroke();
-      }
-      ctx.beginPath();points.forEach(([x,y],i)=>i&&x-points[i-1][0]<=gap?ctx.lineTo(x,y):ctx.moveTo(x,y));
-    }
     ctx.strokeStyle = color;
     ctx.lineWidth = 2;
     ctx.shadowColor = color;
-    ctx.shadowBlur = canvas.id==="traffic-chart"||detailChart ? 8 : 0;
+    ctx.shadowBlur = canvas.id==="traffic-chart" ? 4 : detailChart ? 8 : 0;
     ctx.stroke();
     ctx.shadowBlur = 0;
     if((full>120&&canvas.id!=="traffic-chart")||points.some(([x],i)=>i&&x-points[i-1][0]>gap)){
@@ -1048,6 +1039,7 @@ function renderOverview() {
   const measuredPings=rows.filter(r=>r.status==="active"&&r.peer).map(r=>state.tunnelPings.get(r.name)?.latency).filter(Number.isFinite).sort((a,b)=>a-b);
   const mid=Math.floor(measuredPings.length/2),median=measuredPings.length?(measuredPings.length%2?measuredPings[mid]:(measuredPings[mid-1]+measuredPings[mid])/2):null;
   setText("ent-overview-rtt",Number.isFinite(median)?displayNumber(median)+" ms":"—");
+  setText("ent-traffic-rtt",Number.isFinite(median)?displayNumber(median)+" ms":"—");
   setText("ent-overview-issues",num(rows.filter(r=>["failed","unknown"].includes(r.status)).length));
   document.querySelectorAll("[data-ent-icon]").forEach(node=>{if(!node.children.length)node.replaceChildren(glyph(node.dataset.entIcon));});
   setText("fleet-total",num(rows.length));
@@ -1083,15 +1075,17 @@ function renderEnterpriseEvents(){
 }
 function headlineRate(v){return Number.isFinite(v)&&v>=1000?displayNumber(v/1000,2)+" Gb/s":Number.isFinite(v)?displayNumber(v,1)+" Mb/s":"—";}
 function overviewSamples(){const merged=new Map();for(const point of timeline.samples||[])if(Number.isFinite(point.sample))merged.set(point.sample,point);for(const point of state.samples||[])if(Number.isFinite(point.sample))merged.set(point.sample,point);return [...merged.values()].sort((a,b)=>a.sample-b.sample);}
+function entRangeLabel(value,short=false){
+  const n=value>=3600?value/3600:value>=60?value/60:value,key=value>=3600?"hours":value>=60?"mins":"secondsUnit";
+  if(short&&state.lang!=="fa")return num(n)+(value>=3600?"h":value>=60?"m":"s");
+  return num(n)+(short?" ":" ")+t(key);
+}
 function updateChartRange() {
-  const caption = state.lang==="fa"?"جریان زنده · "+num(state.range>=60?state.range/60:state.range)+" "+t(state.range>=60?"mins":"secondsUnit"):"Live flow (last "+(state.range>=60?num(state.range/60)+" min":num(state.range)+" s")+")";
-  setText("traffic-range-label",caption);
+  setText("traffic-range-label",state.lang==="fa"?"جریان زنده · "+entRangeLabel(state.range):"Live flow (last "+entRangeLabel(state.range)+")");
   $("overview-range").value=String(state.range);
-  for(const opt of $("overview-range").options){const v=Number(opt.value);opt.textContent=v>=60?num(v/60)+" "+t("mins"):num(v)+t("secondsUnit");}
+  for(const opt of $("overview-range").options)opt.textContent=entRangeLabel(Number(opt.value));
   document.querySelectorAll("[data-range]").forEach(control => {
-    const value = Number(control.dataset.range);
-    control.textContent = num(value) + t("secondsUnit");
-    control.setAttribute("aria-pressed",String(state.range === value));
+    const value=Number(control.dataset.range);control.textContent=entRangeLabel(value,true);control.setAttribute("aria-pressed",String(state.range===value));
   });
   drawChart($("traffic-chart"),overviewSamples(),state.range);
 }
@@ -1149,17 +1143,20 @@ function actualListenPort(row){
   return Number.isInteger(port)&&port>=1&&port<=65535?String(port):"—";
 }
 function rosterRate(v){return Number.isFinite(v)?num(v,1):"—";}
+function entLastChange(name){
+  const event=(timeline.events||[]).filter(e=>e.name===name&&Number.isFinite(e.at)).sort((a,b)=>b.at-a.at)[0];
+  return event?eventClock(event.at):"—";
+}
 function rosterTable(rows){
-  const headers=["",t("name"),t("engine"),t("status"),t("endpoint"),"RX (Mbps)","TX (Mbps)",t("referencePort"),""];
+  const headers=["",t("name"),t("engine"),t("status"),t("endpoint"),t("entLiveBandwidth"),t("entLastChange"),""];
   return make("div",{className:"table-scroll v7-roster-wrap"},make("table",{className:"v7-roster"},
     make("thead",{},make("tr",{},headers.map(h=>make("th",{scope:"col"},h)))),
     make("tbody",{},rows.map(row=>make("tr",{"data-roster-row":row.name},
       make("td",{},row.engine==="manual-ip"?null:make("input",{type:"checkbox","data-pick":row.name,"aria-label":row.name,onchange:event=>{if(event.target.checked)chosen.add(row.name);else chosen.delete(row.name);updateBatch();}})),
-      make("td",{},button(ltr(row.name),{className:"button roster-name","aria-label":t("inspect")+" "+row.name,onclick:()=>selectTopology(row.name,"roster")})),
+      make("td",{},button([glyph(engineIcon(row.engine)),ltr(row.name)],{className:"button roster-name","aria-label":t("inspect")+" "+row.name,onclick:()=>selectTopology(row.name,"roster")})),
       make("td",{},ltr(enterpriseEngineName(row.engine))),make("td",{},serviceStatus(row.status)),make("td",{className:"ent-roster-endpoint"},ltr(row.endpoint)),
-      make("td",{"data-roster-rx":""},rosterRate(row.throughput?.[0])),
-      make("td",{"data-roster-tx":""},rosterRate(row.throughput?.[1])),
-      make("td",{},ltr(actualListenPort(row))),
+      make("td",{className:"ent-roster-bandwidth"},make("div",{},glyph("download"),make("span",{"data-roster-rx":""},headlineRate(row.throughput?.[0]))),make("div",{},glyph("upload"),make("span",{"data-roster-tx":""},headlineRate(row.throughput?.[1])))),
+      make("td",{"data-roster-change":""},entLastChange(row.name)),
       make("td",{},button("⋯",{className:"button roster-ellipsis","aria-label":t("inspect")+" "+row.name,onclick:()=>openTunnel(row.name)}))
     )))));
 }
@@ -1169,10 +1166,12 @@ function renderTunnels(always = false) {
   const selectedStatus = status.value, selectedEngine = engine.value;
   const tunnels = state.snapshot.tunnels;
   const engines = [...new Set(tunnels.map(row => row.engine))].sort();
+  const pings=tunnels.filter(row=>row.status==="active"&&row.peer).map(row=>state.tunnelPings.get(row.name)?.latency).filter(Number.isFinite);
+  const average=pings.length?pings.reduce((a,b)=>a+b,0)/pings.length:null;
   const stats = [
-    ["total",num(tunnels.length),"◫"],["runningTunnel",num(tunnels.filter(row => row.status === "active").length),"↗"],
-    ["totalDownload",headlineRate(state.snapshot.metrics.rx),"↓"],["totalUpload",headlineRate(state.snapshot.metrics.tx),"↑"],
-    ["failedTunnel",num(tunnels.filter(row => row.status === "failed").length),"!"]
+    ["tunnels",num(tunnels.length),"tunnels"],["active",num(tunnels.filter(row => row.status === "active").length),"runningTunnel"],
+    ["entTXTotal",headlineRate(state.snapshot.metrics.tx),"upload"],["entRXTotal",headlineRate(state.snapshot.metrics.rx),"download"],
+    ["entAverageRTT",Number.isFinite(average)?displayNumber(average)+" ms":"—","watchdog"]
   ];
   const tally = $("tunnel-stats");
   const tallyKey = JSON.stringify([state.lang,stats]);
@@ -1180,7 +1179,7 @@ function renderTunnels(always = false) {
     tally.dataset.key = tallyKey;
     tally.replaceChildren(...stats.map(([label,count,icon]) =>
     make("article",{className:"card metric tally"},make("div",{className:"metric-info"},
-      make("span",{},t(label)),make("strong",{},count)),make("span",{className:"node-icon","aria-hidden":"true"},glyph(label==="totalDownload"?"download":label==="totalUpload"?"upload":label)))));
+      make("span",{},t(label)),make("strong",{},count)),make("span",{className:"node-icon","aria-hidden":"true"},glyph(icon)))));
   }
   const filterKey = JSON.stringify([state.lang,engines]);
   if (filterKey !== state.filterKey) {
@@ -1189,8 +1188,10 @@ function renderTunnels(always = false) {
       .map(([id,label]) => make("option",{value:id},t(label))));
     engine.replaceChildren(make("option",{value:""},t("filterEngine")),...engines.map(id => make("option",{value:id},id)));
     status.value = selectedStatus;
+    $("ent-status-shortcut").replaceChildren(...Array.from(status.options).map(option=>option.cloneNode(true)));
     engine.value = engines.includes(selectedEngine) ? selectedEngine : "";
   }
+  $("ent-status-shortcut").value=status.value;
   let rows = tunnels.filter(row => [row.name,row.engine,row.transport,row.endpoint].join(" ").toLowerCase().includes(query)
     && (!status.value || status.value === row.status) && (!engine.value || engine.value === row.engine));
   const sorting=$("sort-by").value;
@@ -1223,12 +1224,12 @@ function renderTunnels(always = false) {
   $("tunnels-table").querySelectorAll("[data-tunnel-card]").forEach((card,index) => {
     const row = rows[index];
     if (!row) return;
-    card.querySelector('[data-live="rx"]').textContent = metricRate(row.throughput?.[0]);
-    card.querySelector('[data-live="tx"]').textContent = metricRate(row.throughput?.[1]);
+    card.querySelector('[data-live="rx"]').textContent = headlineRate(row.throughput?.[0]);
+    card.querySelector('[data-live="tx"]').textContent = headlineRate(row.throughput?.[1]);
     card.querySelector('[data-live="today"]').textContent = volume(sumTraffic(row.traffic?.today));
     card.querySelector('[data-live="ping"]').textContent = pingLabel(row);
   });
-  for(const tr of $("tunnels-table").querySelectorAll("[data-roster-row]")){const row=rows.find(r=>r.name===tr.dataset.rosterRow);if(!row)continue;tr.querySelector("[data-roster-rx]").textContent=rosterRate(row.throughput?.[0]);tr.querySelector("[data-roster-tx]").textContent=rosterRate(row.throughput?.[1]);}
+  for(const tr of $("tunnels-table").querySelectorAll("[data-roster-row]")){const row=rows.find(r=>r.name===tr.dataset.rosterRow);if(!row)continue;tr.querySelector("[data-roster-rx]").textContent=headlineRate(row.throughput?.[0]);tr.querySelector("[data-roster-tx]").textContent=headlineRate(row.throughput?.[1]);tr.querySelector("[data-roster-change]").textContent=entLastChange(row.name);}
   renderRosterTopology();
 }
 
@@ -1242,6 +1243,9 @@ function renderActions() {
       make("span",{className:"node-icon","aria-hidden":"true"},glyph(key)), make("h2",{},t(key)),make("p",{},t(key + "Desc")),
       button(t(key==="coordinator"?"enterpriseRunBenchmark":"toolOpen"),{onclick:() => key === "speed" ? navigate("speed") : key === "tailscale" ? openTailscale() : key === "direct-multi" ? openDirect() : openFlow(key)},key==="coordinator"?"primary":"ghost"))));
   }
+  const actionRoot=$("benchmark-actions"),secondary=[...actionRoot.querySelectorAll(".tool-card")].slice(1);
+  if(secondary.length)actionRoot.append(make("details",{className:"enterprise-bench-extra"},
+    make("summary",{},t("enterpriseExtraBenchModes")),make("div",{},secondary)));
 }
 
 async function openDirect() {
@@ -1436,39 +1440,99 @@ Object.assign(translations,{
   entBackends:["Backends","مسیرهای خروجی"],
   entDiagnosticWarnings:["Reported warnings","هشدارهای گزارش‌شده"],
   entFilePath:["Binary path","مسیر فایل اجرایی"],
-  entVersion:["Version","نسخه"]
+  entVersion:["Version","نسخه"],
+  entEngineBinaries:["Engine binaries","فایل‌های اجرایی موتورها"],entHost:["Host","میزبان"],entRequiredMissing:["Required missing","ضروریِ مفقود"],entOptionalMissing:["Optional missing","اختیاریِ مفقود"],
+  entCheckedServices:["Checked services","سرویس‌های بررسی‌شده"],entInstalled:["Present","موجود"],entNotReady:["Not ready","آماده نیست"],entReports:["Reported","گزارش‌شده"],
+  entPanelVersion:["Panel version","نسخهٔ پنل"],entCoreHealth:["Binary health","سلامت فایل‌های اجرایی"],entModified:["Last modified","آخرین تغییر"],entSize:["File size","حجم فایل"],
+  entAccounts:["Accounts","حساب‌ها"],entRoles:["Roles","نقش‌ها"],entAuditEvents:["Recent events","رویدادهای اخیر"],
+  entGeneral:["Account security","امنیت حساب"],entUsers:["Users & permissions","کاربران و مجوزها"],entTOTP:["Two-factor authentication (2FA)","احراز هویت دومرحله‌ای (۲FA)"],
+  entGeneralHint:["Root access preserved · change password","دسترسی روت محفوظ · تغییر رمز"],entUsersHint:["Review scoped panel accounts","بررسی حساب‌های پنل و سطح دسترسی"],entTOTPDesc:["Per-account TOTP","رمز یکبارمصرف هر حساب"],entAuditDesc:["Review administrative activity","بررسی فعالیت مدیریتی"],entBackupHint:["Signed backups & recovery","پشتیبان امضاشده و بازیابی"],entUpdateShort:["Installed version & CLI updates","نسخهٔ نصب‌شده و به‌روزرسانی CLI"],
+  entDoctorSubtitle:["Deep diagnostic for system health, software layers and services.","بررسی جامع سلامت سیستم، لایه‌های نرم‌افزار و سرویس‌ها."],
+  entLayerSubtitle:["Application stack and runtime health","لایه‌های برنامه و سلامت اجرایی"],
+  entDistribution:["Current distribution","توزیع کنونی"],entCurrentVersion:["Current version","نسخهٔ فعلی"],entNotAvailable:["Not available","دردسترس نیست"],entBalanceLabel:["Load Balancer","توزیع‌کنندهٔ بار"],
+  entCheckCount:["Checks","بررسی"],entHealthyCount:["Healthy","سالم"],entIssuesCount:["Issues","ایرادات"]
 });
 let enterpriseGlassSerial=0,enterpriseCoreSelection=null;
 if(typeof matchMedia==="function"){
   const settingsNarrow=matchMedia("(max-width:850px)");
-  const setSettingsDrawers=()=>document.querySelectorAll("#settings .enterprise-setting-details").forEach(d=>{d.open=!settingsNarrow.matches;});
+  const setSettingsDrawers=()=>document.querySelectorAll("#settings .enterprise-setting-details").forEach(d=>{d.open=!settingsNarrow.matches&&(d.classList.contains("enterprise-settings-backup")||d.classList.contains("enterprise-settings-update"));});
   setSettingsDrawers();settingsNarrow.addEventListener?.("change",setSettingsDrawers);
 }
-function enterpriseGlassArt(tone="unknown") {
-  const id="ent-glass-"+(++enterpriseGlassSerial);
-  const svg=advancedSVG("svg",{class:"enterprise-glass-art "+tone,viewBox:"0 0 640 100",preserveAspectRatio:"none","aria-hidden":"true"});
-  const defs=advancedSVG("defs"),gradient=(suffix,stops)=>{
-    const g=advancedSVG("linearGradient",{id:id+suffix,x1:"0",y1:"0",x2:"0.12",y2:"1"});
+// The glass is drawn as four distinct curved surfaces, not a flat card or
+// baked screenshot. Labels remain real HTML and carry only observed values.
+function enterpriseGlassArt(tone="unknown",variant="stack") {
+  const id="ent-crystal-"+(++enterpriseGlassSerial);
+  const wide=variant==="doctor",base=variant==="base";
+  const svg=advancedSVG("svg",{class:"enterprise-glass-art "+tone,viewBox:"0 0 640 144",preserveAspectRatio:"none","aria-hidden":"true"});
+  const defs=advancedSVG("defs");
+  const linear=(key,x1,y1,x2,y2,stops)=>{
+    const g=advancedSVG("linearGradient",{id:id+key,x1,y1,x2,y2});
     for(const [offset,cls] of stops)g.append(advancedSVG("stop",{offset,class:cls}));
     defs.append(g);
   };
-  gradient("-top",[["0%","ent-glass-tip"],["50%","ent-glass-clear"],["100%","ent-glass-middle"]]);
-  gradient("-front",[["0%","ent-glass-middle"],["65%","ent-glass-clear"],["100%","ent-glass-tip"]]);
+  linear("-top","0%","0%","100%","100%",[["0%","ent-crystal-white"],["12%","ent-crystal-bright"],["35%","ent-crystal-dark"],["67%","ent-crystal-mid"],["90%","ent-crystal-bright"],["100%","ent-crystal-clear"]]);
+  linear("-front","0%","0%","0%","100%",[["0%","ent-crystal-bright"],["14%","ent-crystal-mid"],["40%","ent-crystal-dark"],["72%","ent-crystal-clear"],["93%","ent-crystal-mid"],["100%","ent-crystal-bright"]]);
+  linear("-side","0%","0%","100%","100%",[["0%","ent-crystal-dark"],["42%","ent-crystal-mid"],["87%","ent-crystal-clear"],["100%","ent-crystal-bright"]]);
+  linear("-edge","0%","0%","100%","0%",[["0%","ent-crystal-white"],["26%","ent-crystal-bright"],["48%","ent-crystal-white"],["72%","ent-crystal-mid"],["100%","ent-crystal-white"]]);
+  const top=wide
+    ?"M 23 51 Q 8 54 16 62 L 195 104 Q 213 108 243 106 L 613 77 Q 629 75 625 68 L 458 12 Q 447 8 429 10 Z"
+    :"M 24 48 Q 9 51 18 59 L 296 111 Q 320 115 344 111 L 616 62 Q 632 58 620 49 L 345 8 Q 320 4 296 8 Z";
+  const front=wide
+    ?"M 16 61 L 195 103 Q 213 108 243 106 L 616 77 Q 627 75 627 70 L 627 110 Q 627 117 615 119 L 243 139 Q 212 142 193 137 L 18 101 Q 10 99 10 93 L 10 59 Z"
+    :"M 17 58 L 296 111 Q 320 116 344 111 L 620 60 L 622 93 Q 622 102 611 105 L 347 136 Q 320 142 293 136 L 26 104 Q 13 102 13 95 L 13 55 Z";
+  const side=wide
+    ?"M 16 61 L 195 103 Q 213 108 243 106 L 243 139 Q 212 142 193 137 L 18 101 Q 10 99 10 93 L 10 59 Z"
+    :"M 17 58 L 296 111 Q 320 116 321 114 L 321 140 Q 305 140 293 136 L 26 104 Q 13 102 13 95 L 13 55 Z";
+  const edge=wide
+    ?"M 16 61 L 195 103 Q 213 108 243 106 L 616 77"
+    :"M 17 58 L 296 111 Q 320 116 344 111 L 620 60";
+  const bottom=wide
+    ?"M 18 101 L 193 137 Q 212 142 243 139 L 615 119"
+    :"M 26 104 L 293 136 Q 320 142 347 136 L 611 105";
+  const clip=advancedSVG("clipPath",{id:id+"-clip"},[advancedSVG("path",{d:top})]);defs.append(clip);
+  const streaks=advancedSVG("g",{class:"ent-crystal-reflection","clip-path":"url(#"+id+"-clip)"});
+  for(let i=0;i<8;i++)streaks.append(advancedSVG("path",{d:`M ${12+i*48} 5 L ${125+i*52} 145`}));
   svg.append(defs,
-    advancedSVG("path",{class:"enterprise-glass-bottom",d:"M 9 60 L 313 98 Q 320 99 327 98 L 631 60 L 631 89 L 327 100 L 313 100 L 9 89 Z"}),
-    advancedSVG("path",{class:"enterprise-glass-face",d:"M 9 45 L 314 5 Q 320 4 326 5 L 631 45 Q 637 46 637 52 L 637 72 Q 637 79 631 80 L 326 99 Q 320 100 314 99 L 9 80 Q 3 79 3 72 L 3 52 Q 3 46 9 45 Z",fill:"url(#"+id+"-front)"}),
-    advancedSVG("path",{class:"enterprise-glass-surface",d:"M 9 45 L 314 5 Q 320 4 326 5 L 631 45 Q 642 50 631 54 L 326 79 Q 320 80 314 79 L 9 54 Q -2 50 9 45 Z",fill:"url(#"+id+"-top)"}),
-    advancedSVG("path",{class:"enterprise-glass-highlight",d:"M 9 45 L 314 5 Q 320 4 326 5 L 631 45 M 9 80 L 314 99 Q 320 100 326 99 L 631 80"}));
+    advancedSVG("path",{class:"ent-crystal-halo",d:front}),
+    advancedSVG("path",{class:"ent-crystal-body",d:front,fill:"url(#"+id+"-front)"}),
+    advancedSVG("path",{class:"ent-crystal-side",d:side,fill:"url(#"+id+"-side)"}),
+    advancedSVG("path",{class:"ent-crystal-face",d:top,fill:"url(#"+id+"-top)"}),streaks,
+    advancedSVG("path",{class:"ent-crystal-edge",d:edge,stroke:"url(#"+id+"-edge)"}),
+    advancedSVG("path",{class:"ent-crystal-bottom",d:bottom}),
+    advancedSVG("path",{class:"ent-crystal-spec",d:wide?"M 22 51 L 429 10 Q 447 8 458 12 L 613 68":"M 24 48 L 296 8 Q 320 4 345 8 L 620 49"}));
+  if(base)svg.classList.add("ent-crystal-base");
   return svg;
 }
-function enterpriseLayer(content,tone="unknown",extra="") {
-  return make("div",{className:"enterprise-layer "+tone+" "+extra},enterpriseGlassArt(tone),
+function enterpriseLayer(content,tone="unknown",extra="",variant="stack") {
+  return make("div",{className:"enterprise-layer "+tone+" "+extra},enterpriseGlassArt(tone,variant),
     make("div",{className:"enterprise-layer-content"},content));
 }
-function enterpriseResponsiveTable(headers,rows) {
+function enterprisePlatform(kind="core"){
+  const art=enterpriseGlassArt("good","base");
+  art.classList.remove("enterprise-glass-art");art.classList.add("enterprise-platform-art");
+  return make("div",{className:"enterprise-platform "+kind,"aria-hidden":"true"},
+    art,
+    kind==="doctor"?make("span",{className:"enterprise-platform-chip"},glyph("mark")):null);
+}
+function enterprisePortraitPane(kind="middle"){
+  // A rounded upright thick glass plate with inset specular reflection.
+  const svg=advancedSVG("svg",{class:"enterprise-portrait-pane "+kind,viewBox:"0 0 280 245",preserveAspectRatio:"none","aria-hidden":"true"});
+  const id="ent-pane-"+(++enterpriseGlassSerial),defs=advancedSVG("defs");
+  const glow=advancedSVG("radialGradient",{id:id+"-fill",cx:".2",cy:".04",r:"1.25"});
+  for(const [offset,cl] of [["0%","ent-pane-corner"],["22%","ent-pane-blue"],["55%","ent-pane-shadow"],["85%","ent-pane-clear"],["100%","ent-pane-blue"]])glow.append(advancedSVG("stop",{offset,class:cl}));
+  const edge=advancedSVG("linearGradient",{id:id+"-edge",x1:"0%",y1:"0%",x2:"100%",y2:"100%"});
+  for(const [offset,cl] of [["0%","ent-pane-rim"],["28%","ent-pane-edge"],["65%","ent-pane-dark-edge"],["100%","ent-pane-rim"]])edge.append(advancedSVG("stop",{offset,class:cl}));
+  defs.append(glow,edge);
+  const d=kind==="left"?"M 8 4 Q 2 4 2 12 L 2 232 Q 2 242 11 241 L 268 216 Q 276 215 276 205 L 276 36 Q 276 27 268 26 Z":
+    kind==="right"?"M 12 27 Q 4 27 4 36 L 4 205 Q 4 214 12 216 L 269 241 Q 278 242 278 232 L 278 12 Q 278 3 269 4 Z":
+      "M 10 8 Q 2 8 2 17 L 2 228 Q 2 237 11 237 L 268 237 Q 278 237 278 227 L 278 17 Q 278 8 268 8 Z";
+  svg.append(defs,advancedSVG("path",{class:"ent-portrait-depth",d,transform:"translate(1 2)"}),advancedSVG("path",{class:"ent-portrait-face",d,fill:"url(#"+id+"-fill)",stroke:"url(#"+id+"-edge)"}));
+  return svg;
+}
+function enterpriseResponsiveTable(headers,rows,compactLabels={}) {
   const wrapper=table(headers,rows);
   for(const row of wrapper.querySelectorAll("tbody tr"))
-    Array.from(row.children).forEach((cell,index)=>cell.dataset.label=headers[index]);
+    Array.from(row.children).forEach((cell,index)=>{cell.dataset.label=headers[index];if(compactLabels[index])cell.dataset.compactLabel=compactLabels[index];});
   wrapper.classList.add("enterprise-responsive-table");
   return wrapper;
 }
@@ -1479,9 +1543,10 @@ function renderCores() {
   const absentCount=entries.filter(([,ready])=>ready===false).length;
   const verified=entries.filter(([core])=>inventory[core]?.match===true).length;
   if(!entries.length){summary.replaceChildren();root.replaceChildren(message(t("loading")));enterpriseCoreSelection=null;return;}
+  const titleFor=name=>({backhaul:"Backhaul",rakhsh:"Rakhsh",overal:"Overal",ctunnel:"C-Tunnel",dagger:"DaggerConnect",brokennode:"BrokenNode",paqet:"paqet-plus",tailscale:"Tailscale"})[name]||name;
   summary.replaceChildren(make("div",{className:"enterprise-core-kpis"},
-    [["cores",entries.length,"cores"],["installed",readyCount,"runningTunnel"],["missing",absentCount,"failedTunnel"],["entVerified",verified,"watchdog"]].map(([label,n,icon])=>make("div",{},glyph(icon),make("div",{},make("small",{},t(label)),make("strong",{},num(n)))))));
-  const select=make("select",{"aria-label":t("entSelectCore")},entries.map(([key])=>make("option",{value:key},key)));
+    [["cores",num(entries.length),"cores"],["installed",num(readyCount),"runningTunnel"],["missing",num(absentCount),"failedTunnel"],["entVerified",num(verified),"watchdog"],["entPanelVersion",document.querySelector(".brand small")?.textContent||"—","layers"],["uptime",uptime(state.snapshot?.metrics?.uptime),"uptime"]].map(([label,n,icon])=>make("div",{},glyph(icon),make("div",{},make("small",{},t(label)),make("strong",{dir:"auto"},n))))));
+  const select=make("select",{"aria-label":t("entSelectCore")},entries.map(([key])=>make("option",{value:key},titleFor(key))));
   const stack=make("div",{className:"enterprise-glass-stack enterprise-core-stack"}), inspector=make("section",{className:"card enterprise-core-inspector"});
   const version=item=>item.version?String(item.version).replace(/^v?/i,"v"):t("unknownBuild");
   const isReady=ready=>ready===true?"good":ready===false?"bad":"unknown";
@@ -1493,28 +1558,32 @@ function renderCores() {
     stack.replaceChildren(...entries.slice(start,start+5).map(([name,value])=>{
       const selected=name===core,tone=isReady(value),entry=inventory[name]||{};
       return enterpriseLayer(make("button",{type:"button",className:"enterprise-core-select","data-enterprise-core":name,"aria-pressed":String(selected),onclick:()=>inspect(name,true)},
-        glyph("cores"),make("div",{},make("strong",{dir:"auto"},name),make("small",{},version(entry))),tag(label(value),tone)),
+        glyph("cores"),make("div",{},make("strong",{dir:"auto"},titleFor(name)),make("span",{className:"enterprise-core-meta"},make("small",{},version(entry)),tag(label(value),tone)))),
         selected?"selected":tone);
-    }));
+    }),enterprisePlatform("core"));
+    const readoutOpen=inspector.querySelector(".enterprise-core-readout")?.open??!mobileTopology();
     replace(inspector,
       make("h2",{},glyph("cores"),t("entCoreDetails")),
-      make("div",{className:"enterprise-core-title"},make("strong",{dir:"auto"},core),tag(label(ready),isReady(ready))),
+      make("details",{className:"enterprise-core-readout",open:readoutOpen?"":null},
+        make("summary",{className:"enterprise-core-title"},glyph("cores"),make("div",{},make("strong",{dir:"auto"},titleFor(core)),make("small",{},t("entEngineBinaries"))),tag(label(ready),isReady(ready))),
       make("dl",{className:"enterprise-core-details"},[
-        ["entVersion",version(item)],["status",label(ready)],["entFilePath",item.path||"—"],
-        ["entVerified",item.match==null?t("unknown"):t(item.match?"matched":"different")]
-      ].flatMap(([key,value])=>[make("dt",{},t(key)),make("dd",{dir:"auto"},value)])),
+        ["entVersion",version(item),"layers"],["status",label(ready),"watchdog"],["entFilePath",item.path||"—","cores"],
+        ["entVerified",item.match==null?t("unknown"):t(item.match?"matched":"different"),"watchdog"],
+        ["entSize",Number.isFinite(item.size)?volume(item.size):"—","disk"],
+        ["entModified",Number.isFinite(item.modified)?new Date(item.modified*1000).toLocaleString(state.lang==="fa"?"fa-IR":"en-GB"):"—","uptime"]
+      ].flatMap(([key,value,icon])=>[make("dt",{},glyph(icon),t(key)),make("dd",{dir:"auto"},value)])),
       item.sha256?make("details",{},make("summary",{},"SHA-256"),make("code",{dir:"ltr"},item.sha256)):null,
-      item.error?message(item.error):null);
+      item.error?message(item.error):null));
     if(focus)Array.from(stack.querySelectorAll("button")).find(node=>node.dataset.enterpriseCore===core)?.focus();
   }
   select.addEventListener("change",()=>inspect(select.value));
   inspect(enterpriseCoreSelection);
   const overview=make("div",{className:"enterprise-core-scene"},make("section",{className:"card enterprise-core-visual"},
-    make("div",{className:"card-heading"},make("h2",{},t("entStack")),select),stack),inspector);
+    make("div",{className:"card-heading"},make("label",{className:"enterprise-core-picker"},make("span",{},t("entSelectCore")),select)),stack),inspector);
   const list=make("section",{className:"card enterprise-core-table"},make("h2",{},t("entCoreInventory")),
     enterpriseResponsiveTable(["name","entVersion","status","entVerified","inspect"].map(t),entries.map(([core,ready])=>{
       const item=inventory[core]||{};
-      return [make("strong",{dir:"auto"},core),ltr(version(item)),tag(label(ready),isReady(ready)),
+      return [make("strong",{dir:"auto"},glyph("cores"),titleFor(core)),ltr(version(item)),tag(label(ready),isReady(ready)),
         item.match==null?"—":tag(t(item.match?"matched":"different"),item.match?"good":"warning"),
         button(t("referenceDetails"),{onclick:()=>{inspect(core);inspector.scrollIntoView({block:"nearest"});}})];
     })));
@@ -1611,10 +1680,10 @@ function tunnelCard(row) {
     row.engine==="manual-ip"?null:make("label",{className:"pick-box"},make("input",{type:"checkbox","data-pick":row.name,"aria-label":row.name,
       onchange:event=>{if(event.target.checked)chosen.add(row.name);else chosen.delete(row.name);updateBatch();}}),make("span",{},state.lang==="fa"?"انتخاب":"Select")),
     make("button",{type:"button",className:"tunnel-main","aria-expanded":String(expanded),"aria-controls":"tunnelDetail",
-      onclick:() => {if(!mobileTopology()&&state.page==="tunnels")selectTopology(row.name,"roster");else openTunnel(row.name,true);}},
+      onclick:() => {if(state.page==="tunnels")selectTopology(row.name,"roster");else openTunnel(row.name,true);}},
       make("div",{className:"card-top"},serviceStatus(row.status),
         make("span",{className:"muted",dir:"auto","data-live":"ping",title:t("lastProbe")},"—")),
-      make("div",{className:"tunnel-title-row"},make("bdi",{className:"tunnel-name"},row.name),
+      make("div",{className:"tunnel-title-row"},glyph(engineIcon(row.engine)),make("bdi",{className:"tunnel-name"},row.name),
         make("span",{className:"tunnel-subhead"},ltr(joined(" · ",row.engine,row.transport)))),
       make("div",{className:"tunnel-endpoint"},glyph("tunnels")," ",ltr(row.peer || row.endpoint || "—")),
       make("div",{className:"tunnel-metrics"},stat("rx","rx","accent-number"),stat("tx","tx"),stat("trafficToday","today")),
@@ -1643,13 +1712,20 @@ Object.assign(translations,{
   enterpriseMeasuredThroughput:["Measured throughput","سرعت اندازه‌گیری‌شده"],
   enterpriseMeasuredSubset:["Measured tunnels only · omitted unknown counters","فقط تونل‌های اندازه‌گیری‌شده · شمارنده‌های نامشخص حذف شدند"],
   enterpriseTotalVolume:["Recorded total volume","حجم کل ثبت‌شده"],
-  enterpriseTestReport:["Recorded results","نتایج ثبت‌شده"]
+  enterpriseTestReport:["Recorded results","نتایج ثبت‌شده"],
+  enterpriseTimeline:["Totals timeline","نمودار کل ترافیک"],enterpriseTrafficSummary:["Traffic summary","خلاصهٔ ترافیک"],
+  enterpriseTotalRX:["Total RX (in)","کل دریافت"],enterpriseTotalTX:["Total TX (out)","کل ارسال"],
+  enterpriseMedianRTT:["Median RTT","میانهٔ پینگ"],enterpriseAverageRX:["Average RX (in)","میانگین دریافت"],
+  enterpriseAverageTX:["Average TX (out)","میانگین ارسال"],enterprisePeakRX:["Peak RX","بیشترین دریافت"],enterprisePeakTX:["Peak TX","بیشترین ارسال"],
+  enterpriseSpeedConfig:["Test configuration","تنظیمات تست"],enterpriseMeasurementNotes:["Measurement notes","یادداشت اندازه‌گیری"],
+  enterpriseTestComplete:["Test complete","تست کامل شد"],enterpriseRunAgain:["Run again","اجرای مجدد"],enterpriseLiveProgress:["Live progress","پیشرفت زنده"],
+  enterpriseRunReport:["Run report","گزارش اجرا"],enterprisePriorRuns:["Prior runs","اجراهای قبلی"],enterpriseRunHistory:["View all runs","نمایش همهٔ اجراها"],enterpriseExtraBenchModes:["More test modes","حالت‌های تست بیشتر"],enterpriseExportPDF:["Export PDF","خروجی PDF"]
 });
 function enterpriseEngineMetrics(rows) {
   const groups=new Map();
   for(const row of rows){
     const engine=typeof row.engine==="string"&&row.engine?row.engine:"—";
-    const group=groups.get(engine)||{engine,rx:null,tx:null,bytes:null,partial:false,volumePartial:false};
+    const group=groups.get(engine)||{engine,rx:null,tx:null,bytes:null,partial:false,volumePartial:false,active:0,total:0};
     for(const [index,key] of ["rx","tx"].entries()){
       const value=row.throughput?.[index];
       if(Number.isFinite(value)&&value>=0)group[key]=(group[key]??0)+value;
@@ -1658,67 +1734,92 @@ function enterpriseEngineMetrics(rows) {
     const bytes=sumTraffic(row.traffic?.total);
     if(Number.isFinite(bytes)&&bytes>=0)group.bytes=(group.bytes??0)+bytes;
     else group.volumePartial=true;
+    group.total++;if(row.status==="active")group.active++;
     groups.set(engine,group);
   }
   return [...groups.values()].sort((a,b)=>(b.rx??0)+(b.tx??0)-(a.rx??0)-(a.tx??0));
 }
 function enterpriseStatisticsBars(rows,globalMax,groupIndex) {
-  // A genuine bar graph. Unknown readings do not get a zero-height bar.
-  // Show groups in batches of four on small screens so labels remain legible.
-  const svg=advancedSVG("svg",{viewBox:"0 0 760 280",class:"enterprise-stats-bars",role:"img","aria-label":t("enterpriseEngineDistribution")});
-  const defs=advancedSVG("defs");
-  const colors=["#54bbff","#ff7946"];
-  colors.forEach((color,index)=>{
-    defs.append(advancedSVG("linearGradient",{id:"enterprise-bar-"+groupIndex+"-"+index,x1:"0",y1:"1",x2:"1",y2:"0"},[
-      advancedSVG("stop",{offset:"0%","stop-color":color,"stop-opacity":".12"}),advancedSVG("stop",{offset:"65%","stop-color":color,"stop-opacity":".54"}),
-      advancedSVG("stop",{offset:"100%","stop-color":color,"stop-opacity":".92"})]));
-  });svg.append(defs);
-  const W=716,start=22,base=218,slot=W/Math.max(1,rows.length),max=globalMax;
-  const nominal=max/4,scale=10**Math.floor(Math.log10(nominal)),ceiling=([1,2,2.5,5,10].find(v=>v*scale>=nominal)||10)*scale*4;
+  // 3-D glass columns represent actual latest tunnel counters with one scale.
+  // Empty/unknown readings never become invented zero counters.
+  const svg=advancedSVG("svg",{viewBox:"0 0 760 324",class:"enterprise-stats-bars",role:"img","aria-label":t("enterpriseEngineDistribution")});
+  const defs=advancedSVG("defs"),id="ent-stat-"+groupIndex+"-",col=[{bright:"#92e7ff",main:"#43baff",dark:"#063968"},{bright:"#ffe1aa",main:"#ff8d4a",dark:"#883917"}];
+  const grad=(v,stops,xy={x1:"0",y1:"0",x2:"0",y2:"1"})=>advancedSVG("linearGradient",{id:id+v,...xy},stops.map(([offset,color,opacity])=>advancedSVG("stop",{offset,"stop-color":color,"stop-opacity":opacity??1})));
+  col.forEach((c,i)=>{
+    defs.append(grad("front-"+i,[[0,c.main,.60],[.10,c.bright,.22],[.20,c.main,.10],[.68,c.dark,.45],[.93,c.main,.40],[1,c.bright,.70]],{x1:"0",y1:"0",x2:"1",y2:".12"}),
+      grad("side-"+i,[[0,c.main,.50],[.28,c.dark,.55],[.75,c.dark,.18],[1,c.bright,.56]]),
+      grad("top-"+i,[[0,c.bright,.92],[.33,c.main,.75],[.78,c.main,.4],[1,c.bright,.7]],{x1:"0",y1:"0",x2:"1",y2:"1"}));
+  });
+  defs.append(grad("platform",[[0,"#2976a6",.28],[.15,"#123d5e",.65],[.55,"#0c2944",.9],[1,"#164f7b",.73]]),
+    grad("platform-edge",[[0,"#60c7ff",.85],[.50,"#0d365a",.8],[1,"#179cde",.7]]));
+  const glow=(name,color)=>advancedSVG("filter",{id:id+name,x:"-40%",y:"-40%",width:"180%",height:"180%"},[
+    advancedSVG("feGaussianBlur",{stdDeviation:3,in:"SourceGraphic",result:"blur"}),
+    advancedSVG("feColorMatrix",{in:"blur",type:"matrix",values:color==="orange"?"1 0 0 0 0  0 .55 0 0 0  0 0 .20 0 0  0 0 0 .8 0":"0 0 .3 0 0  0 .9 0 0 0  0 0 1 0 0  0 0 0 .8 0",result:"colored"}),
+    advancedSVG("feMerge",{},[advancedSVG("feMergeNode",{in:"colored"}),advancedSVG("feMergeNode",{in:"SourceGraphic"})])]);
+  defs.append(glow("blue","blue"),glow("orange","orange"));svg.append(defs);
+  const W=724,start=16,base=238,slot=W/Math.max(1,rows.length),ceiling=Math.max(.1,globalMax*1.13),maxHeight=203;
   const label=(x,y,text,attrs={})=>{const el=advancedSVG("text",{x,y,class:"enterprise-bar-label",...attrs});el.textContent=text;return el;};
   const line=(x1,y1,x2,y2,attrs={})=>advancedSVG("line",{x1,y1,x2,y2,class:"enterprise-bar-grid",...attrs});
-  svg.append(advancedSVG("polygon",{points:"10,218 727,218 751,245 34,245",class:"enterprise-bar-floor"}));
-  for(let i=0;i<rows.length;i++){const x=start+i*slot;svg.append(line(x,base,x+24,base+27));}
-  for(let i=0;i<=4;i++)svg.append(line(10,base-i*43,727,base-i*43));
+  const path=(d,attrs={})=>advancedSVG("path",{d,...attrs});
+  const floorTop="M42 216 Q47 212 54 212 H706 Q713 212 718 217 L752 270 Q757 277 751 283 L724 312 Q719 317 711 317 H49 Q41 317 36 311 L8 281 Q3 275 8 268Z";
+  const floorBottom="M8 273 L36 313 Q42 321 52 321 H709 Q719 321 725 313 L753 280 L753 287 L729 318 Q723 324 713 324 H47 Q38 324 32 317 L8 286Z";
+  svg.append(path(floorBottom,{fill:"url(#"+id+"platform-edge)",stroke:"#2092cf","stroke-opacity":".65","stroke-width":"1"}),path(floorTop,{fill:"url(#"+id+"platform)",stroke:"#55c6ff","stroke-width":"1.3",filter:"url(#"+id+"blue)",class:"enterprise-platform"}));
+  svg.append(path("M9 273 L39 310 Q44 315 53 315 H708 Q716 315 723 308 L751 276",{fill:"none",stroke:"#b6f3ff","stroke-opacity":".88","stroke-width":"1.5"}));
+  for(let i=0;i<rows.length;i++){const x=start+i*slot+slot*.5;svg.append(line(x,213,x,308,{stroke:"#6fbbdf","stroke-opacity":".14"}));}
   rows.forEach((row,i)=>{
-    const cx=start+slot*(i+.5),bw=Math.min(45,slot*.27),depth=Math.min(11,slot*.06);
+    const cx=start+slot*(i+.5),bw=Math.min(60,slot*.31),depth=Math.min(18,slot*.10);
     ["rx","tx"].forEach((key,index)=>{
-      const value=row[key],x=cx+(index?3:-bw-3);
-      if(!Number.isFinite(value)){
-        svg.append(label(x+bw/2,base-6,"—",{"text-anchor":"middle"}));return;
-      }
-      const h=172*value/ceiling,top=base-h,color=colors[index];
-      const rect=advancedSVG("rect",{x,y:top,width:bw,height:h,fill:"url(#enterprise-bar-"+groupIndex+"-"+index+")",stroke:color,class:"enterprise-bar-front"});
-      const side=advancedSVG("polygon",{points:`${x+bw},${top} ${x+bw+depth},${top-depth} ${x+bw+depth},${base-depth} ${x+bw},${base}`,fill:color,"fill-opacity":".14",stroke:color,class:"enterprise-bar-side"});
-      const cap=advancedSVG("polygon",{points:`${x},${top} ${x+depth},${top-depth} ${x+bw+depth},${top-depth} ${x+bw},${top}`,fill:color,"fill-opacity":".58",stroke:color,class:"enterprise-bar-cap"});
-      svg.append(side,rect,cap,label(x+bw/2,top-depth-7,rate(value),{"text-anchor":"middle",fill:color,class:"enterprise-bar-value"}));
+      const value=row[key],x=cx+(index?7:-bw-9),color=col[index];
+      if(!Number.isFinite(value)){svg.append(label(x+bw/2,base-6,"—",{"text-anchor":"middle"}));return;}
+      const h=maxHeight*value/ceiling,top=base-h,rx=3.4;
+      const front=advancedSVG("rect",{x,y:top,width:bw,height:h,rx,fill:"url(#"+id+"front-"+index+")",stroke:color.bright,"stroke-opacity":".87",class:"enterprise-bar-front"});
+      const side=path(`M${x+bw-rx} ${top} Q${x+bw} ${top} ${x+bw} ${top+rx} L${x+bw+depth-rx} ${top-depth+rx} Q${x+bw+depth} ${top-depth} ${x+bw+depth} ${top-depth+rx*2} L${x+bw+depth} ${base-depth} Q${x+bw+depth} ${base-depth+rx} ${x+bw+depth-rx} ${base-depth+rx*2} L${x+bw} ${base} L${x+bw} ${top+rx} Z`,{fill:"url(#"+id+"side-"+index+")",stroke:color.bright,"stroke-opacity":".65",class:"enterprise-bar-side"});
+      const cap=path(`M${x} ${top+rx} Q${x} ${top} ${x+rx} ${top-rx} L${x+depth} ${top-depth} Q${x+depth+rx} ${top-depth-rx} ${x+depth+2*rx} ${top-depth-rx} H${x+bw+depth-rx} Q${x+bw+depth+rx} ${top-depth-rx} ${x+bw+depth-rx} ${top-depth+rx} L${x+bw-rx} ${top+rx} Q${x+bw-2*rx} ${top+rx*2} ${x+bw-3*rx} ${top+rx*2} H${x+rx}Q${x} ${top+rx*2} ${x} ${top+rx}Z`,{fill:"url(#"+id+"top-"+index+")",stroke:color.bright,"stroke-width":"1.3",class:"enterprise-bar-cap"});
+      const footprint=advancedSVG("ellipse",{cx:x+bw*.6,cy:base-1,rx:bw*.72,ry:7,fill:color.main,"fill-opacity":".2",filter:"url(#"+id+(index?"orange":"blue")+")"});
+      const group=advancedSVG("g",{filter:"url(#"+id+(index?"orange":"blue")+")"});
+      group.append(side,front);
+      if(h>0)group.append(cap,path(`M${x+3} ${top+5}V${base-4}M${x+bw-3} ${top+6}V${base-4}`,{stroke:color.bright,"stroke-opacity":".55","stroke-width":".8",fill:"none"}),path(`M${x+3} ${base-2}H${x+bw-3}`,{fill:"none",stroke:color.bright,"stroke-width":"1.6","stroke-opacity":".9"}));
+      svg.append(footprint,group);
+      const text=rate(value),tx=x+bw/2+depth/3,ty=Math.max(16,top-depth-12),tagWidth=Math.min(slot/2+5,Math.max(53,text.length*9+12));
+      const badge=advancedSVG("rect",{x:tx-tagWidth/2,y:ty-17,width:tagWidth,height:24,rx:8,fill:color.dark,"fill-opacity":".84",stroke:color.main,"stroke-opacity":".9","stroke-width":"1"});
+      svg.append(badge,label(tx,ty,text,{"text-anchor":"middle",fill:"#fff",class:"enterprise-bar-value"}));
     });
-    const text=label(cx,257,enterpriseEngineName(row.engine),{"text-anchor":"middle"});
+    const text=label(cx,275,enterpriseEngineName(row.engine),{"text-anchor":"middle"});
     if(row.engine.length>15){text.setAttribute("textLength",String(Math.max(38,slot-7)));text.setAttribute("lengthAdjust","spacingAndGlyphs");}
     svg.append(text);
-    if(row.partial)svg.append(label(cx,274,"*",{"text-anchor":"middle"}));
+    const status=row.active>0?row.active+"/"+row.total+" "+t("active"):num(row.total)+" "+t("tunnels"),statusColor=row.active>0?"#51ed83":"#b9c9d4";
+    svg.append(label(cx,299,status+(row.partial?" *":""),{"text-anchor":"middle",class:"enterprise-bar-state",fill:statusColor}));
   });
   return svg;
 }
 function renderEnterpriseStats(){
   const rows=state.snapshot.tunnels,metrics=state.snapshot.metrics,engines=enterpriseEngineMetrics(rows);
-  const volumes=rows.map(row=>sumTraffic(row.traffic?.total)).filter(Number.isFinite);
+  const volumes=rows.map(row=>sumTraffic(row.traffic?.total)).filter(Number.isFinite),totalVolume=volumes.length?volume(volumes.reduce((a,b)=>a+b,0))+(volumes.length===rows.length?"":" *"):"—";
+  const delays=rows.filter(row=>row.status==="active"&&row.peer).map(row=>state.tunnelPings.get(row.name)?.latency).filter(Number.isFinite).sort((a,b)=>a-b);
+  const median=delays.length?(delays[Math.floor((delays.length-1)/2)]+delays[Math.ceil((delays.length-1)/2)])/2:null;
   const kpi=(title,value,icon)=>make("div",{},glyph(icon),make("div",{},make("small",{},t(title)),make("strong",{dir:"ltr"},value)));
   $("enterprise-stat-kpis").replaceChildren(
-    kpi("rx",metricRate(metrics.rx),"statistics"),kpi("tx",metricRate(metrics.tx),"statistics"),
-    kpi("enterpriseTotalVolume",volumes.length?volume(volumes.reduce((a,b)=>a+b,0))+(volumes.length===rows.length?"":" *"):"—","layers"),
-    kpi("active",num(rows.filter(r=>r.status==="active").length)+" / "+num(rows.length),"tunnels"),
+    kpi("enterpriseTotalRX",metricRate(metrics.rx),"download"),kpi("enterpriseTotalTX",metricRate(metrics.tx),"upload"),
+    kpi("enterpriseTotalVolume",totalVolume,"layers"),
+    kpi("enterpriseMedianRTT",Number.isFinite(median)?num(median,1)+" ms":"—","watchdog"),
     kpi("failed",num(rows.filter(r=>r.status==="failed").length),"watchdog"));
-  const chart=$("enterprise-engine-bars");
-  const groups=[];for(let i=0;i<engines.length;i+=4)groups.push(engines.slice(i,i+4));
+  const chart=$("enterprise-engine-bars"),groups=[];for(let i=0;i<engines.length;i+=4)groups.push(engines.slice(i,i+4));
   const globalMax=Math.max(.1,...engines.flatMap(row=>[row.rx,row.tx].filter(Number.isFinite)));
   replace(chart,make("div",{className:"enterprise-stat-legend"},
     make("span",{className:"enterprise-legend-rx"},t("rx")),make("span",{className:"enterprise-legend-tx"},t("tx"))),
     ...(groups.length?groups.map((group,index)=>enterpriseStatisticsBars(group,globalMax,index)):[message(t("noTunnels"))]),
-    engines.some(row=>row.partial||row.volumePartial)?make("small",{className:"muted"},"* "+t("enterpriseMeasuredSubset")):null);
+    engines.some(row=>row.partial||row.volumePartial)?make("small",{className:"muted enterprise-stat-note"},"* "+t("enterpriseMeasuredSubset")):null);
   $("enterprise-engine-rows").replaceChildren(engines.length?make("div",{className:"enterprise-engine-list"},
     make("div",{className:"enterprise-engine-row enterprise-engine-head"},make("span",{},t("engine")),make("span",{},"RX (Mbps)"),make("span",{},"TX (Mbps)"),make("span",{},t("trafficTotal"))),
-    engines.map(row=>make("div",{className:"enterprise-engine-row"},make("strong",{dir:"auto"},enterpriseEngineName(row.engine)),ltr(rate(row.rx)),ltr(rate(row.tx)),ltr(volume(row.bytes)+(row.volumePartial&&Number.isFinite(row.bytes)?" *":""))))):message(t("noTunnels")));
+    engines.map(row=>make("div",{className:"enterprise-engine-row"},make("strong",{dir:"auto"},glyph(engineIcon(row.engine)),make("i",{className:"enterprise-engine-state"+(row.active>0?" good":""),"aria-label":num(row.active)+"/"+num(row.total)+" "+t("active")}),enterpriseEngineName(row.engine)),ltr(rate(row.rx)),ltr(rate(row.tx)),ltr(volume(row.bytes)+(row.volumePartial&&Number.isFinite(row.bytes)?" *":""))))):message(t("noTunnels")));
+  const span=Number($("stats-period").value)||120,data=span===120?state.samples:timeline.samples,end=data.at(-1)?.sample;
+  const recent=data.filter(item=>item.sample>=end-span),rx=recent.map(item=>item.rx).filter(Number.isFinite),tx=recent.map(item=>item.tx).filter(Number.isFinite);
+  const avg=arr=>arr.length?arr.reduce((a,b)=>a+b,0)/arr.length:null,peak=arr=>arr.length?Math.max(...arr):null;
+  const summary=(key,value,icon)=>make("div",{className:"enterprise-traffic-summary-row"},glyph(icon),make("span",{},t(key)),make("strong",{dir:"ltr"},value));
+  $("enterprise-traffic-summary").replaceChildren(
+    summary("enterpriseAverageRX",metricRate(avg(rx)),"download"),summary("enterpriseAverageTX",metricRate(avg(tx)),"upload"),
+    summary("enterprisePeakRX",metricRate(peak(rx)),"statistics"),summary("enterprisePeakTX",metricRate(peak(tx)),"statistics"),
+    summary("enterpriseTotalVolume",totalVolume,"layers"));
 }
 
 function renderStatistics() {
@@ -1755,38 +1856,130 @@ function routeStream(d,direction,slot=0){
 function enterpriseEngineName(id){
   return ({backhaul:"Backhaul",rakhsh:"Rakhsh",overal:"Overal",ctunnel:"C-Tunnel",dagger:"DaggerConnect",brokennode:"BrokenNode",paqet:"Paqet",tailscale:"Tailscale","manual-ip":"Manual IP"})[id]||shown(id);
 }
+/* Natural Earth 1:110m land geometry, public domain (naturalearthdata.com).
+ * Source: https://github.com/nvkelso/natural-earth-vector/blob/master/geojson/ne_110m_land.geojson
+ * https://www.naturalearthdata.com/about/terms-of-use/
+ * The point mask is a decorative projected map; it is not IP geolocation. */
+const enterpriseLandDots = ["M368.7 353.0h.08M373.3 353.0h.08M377.9 353.0h.08M382.5 353.0h.08M387.1 353.0h.08M391.6 353.0h.08M396.2 353.0h.08M400.8 353.0h.08M405.4 353.0h.08M410.0 353.0h.08M423.7 353.0h.08M428.3 353.0h.08M432.9 353.0h.08M437.5 353.0h.08M442.1 353.0h.08M446.6 353.0h.08M451.2 353.0h.08M455.8 353.0h.08M460.4 353.0h.08M465.0 353.0h.08M469.6 353.0h.08M474.1 353.0h.08M478.7 353.0h.08M483.3 353.0h.08M487.9 353.0h.08M492.5 353.0h.08M497.1 353.0h.08M501.6 353.0h.08M506.2 353.0h.08M579.6 353.0h.08M584.1 353.0h.08M588.7 353.0h.08M717.1 353.0h.08M721.6 353.0h.08M334.7 354.6h.08M339.3 354.6h.08M380.9 354.6h.08M385.5 354.6h.08M390.2 354.6h.08M394.8 354.6h.08M413.2 354.6h.08M417.9 354.6h.08M422.5 354.6h.08M427.1 354.6h.08M431.7 354.6h.08M436.3 354.6h.08M441.0 354.6h.08M445.6 354.6h.08M450.2 354.6h.08M454.8 354.6h.08M459.4 354.6h.08M464.0 354.6h.08M468.7 354.6h.08M473.3 354.6h.08M477.9 354.6h.08M482.5 354.6h.08M487.1 354.6h.08M491.8 354.6h.08M496.4 354.6h.08M501.0 354.6h.08M505.6 354.6h.08M570.3 354.6h.08M574.9 354.6h.08M584.1 354.6h.08M328.1 356.3h.08M332.8 356.3h.08M342.1 356.3h.08M351.4 356.3h.08M356.1 356.3h.08M370.0 356.3h.08M374.7 356.3h.08M388.6 356.3h.08M435.2 356.3h.08M439.8 356.3h.08M444.5 356.3h.08M449.1 356.3h.08M453.8 356.3h.08M458.5 356.3h.08M463.1 356.3h.08M467.8 356.3h.08M472.4 356.3h.08M477.1 356.3h.08M481.7 356.3h.08M486.4 356.3h.08M491.0 356.3h.08M495.7 356.3h.08M500.3 356.3h.08M505.0 356.3h.08M653.9 356.3h.08M658.6 356.3h.08M719.1 356.3h.08M723.7 356.3h.08M728.4 356.3h.08M733.0 356.3h.08M737.7 356.3h.08M742.3 356.3h.08M747.0 356.3h.08M751.6 356.3h.08M798.2 356.3h.08M802.8 356.3h.08M807.5 356.3h.08M312.1 357.9h.08M316.8 357.9h.08M321.5 357.9h.08M354.3 357.9h.08M359.0 357.9h.08M363.7 357.9h.08M368.4 357.9h.08M387.1 357.9h.08M391.8 357.9h.08M438.7 357.9h.08M443.4 357.9h.08M448.1 357.9h.08M452.8 357.9h.08M457.5 357.9h.08M462.1 357.9h.08M466.8 357.9h.08M471.5 357.9h.08M476.2 357.9h.08M480.9 357.9h.08M485.6 357.9h.08M490.3 357.9h.08M495.0 357.9h.08M499.7 357.9h.08M645.0 357.9h.08M696.6 357.9h.08M701.3 357.9h.08M706.0 357.9h.08M710.7 357.9h.08M715.4 357.9h.08M720.1 357.9h.08M724.7 357.9h.08M729.4 357.9h.08M734.1 357.9h.08M738.8 357.9h.08M743.5 357.9h.08M748.2 357.9h.08M752.9 357.9h.08M757.6 357.9h.08M762.3 357.9h.08M809.1 357.9h.08M310.0 359.6h.08M319.5 359.6h.08M324.2 359.6h.08M328.9 359.6h.08M333.6 359.6h.08M338.4 359.6h.08M343.1 359.6h.08M357.2 359.6h.08M362.0 359.6h.08M376.1 359.6h.08M380.9 359.6h.08M385.6 359.6h.08M390.3 359.6h.08M395.0 359.6h.08M399.8 359.6h.08M404.5 359.6h.08M437.6 359.6h.08M442.3 359.6h.08M447.0 359.6h.08M451.7 359.6h.08M456.5 359.6h.08M461.2 359.6h.08M465.9 359.6h.08M470.6 359.6h.08M475.4 359.6h.08M480.1 359.6h.08M484.8 359.6h.08M489.5 359.6h.08M494.3 359.6h.08M499.0 359.6h.08M640.7 359.6h.08M645.4 359.6h.08M673.8 359.6h.08M683.2 359.6h.08M688.0 359.6h.08M692.7 359.6h.08M697.4 359.6h.08M702.1 359.6h.08M706.9 359.6h.08M711.6 359.6h.08M716.3 359.6h.08M721.0 359.6h.08M725.7 359.6h.08M730.5 359.6h.08M735.2 359.6h.08M739.9 359.6h.08M744.6 359.6h.08M749.4 359.6h.08M754.1 359.6h.08M758.8 359.6h.08M763.5 359.6h.08M768.3 359.6h.08M773.0 359.6h.08M777.7 359.6h.08M782.4 359.6h.08M791.9 359.6h.08M796.6 359.6h.08M806.1 359.6h.08M810.8 359.6h.08M815.5 359.6h.08M820.2 359.6h.08M825.0 359.6h.08M231.7 361.3h.08M236.5 361.3h.08M241.3 361.3h.08M246.0 361.3h.08M250.8 361.3h.08M255.5 361.3h.08M260.3 361.3h.08M265.1 361.3h.08M269.8 361.3h.08M274.6 361.3h.08M284.1 361.3h.08M288.9 361.3h.08M293.6 361.3h.08M298.4 361.3h.08M303.1 361.3h.08M307.9 361.3h.08M322.2 361.3h.08M326.9 361.3h.08M331.7 361.3h.08M336.5 361.3h.08M341.2 361.3h.08M355.5 361.3h.08M365.0 361.3h.08M379.3 361.3h.08M384.1 361.3h.08M398.3 361.3h.08M403.1 361.3h.08M407.9 361.3h.08M412.6 361.3h.08M445.9 361.3h.08M450.7 361.3h.08M455.5 361.3h.08M460.2 361.3h.08M465.0 361.3h.08M469.7 361.3h.08M474.5 361.3h.08M479.2 361.3h.08M484.0 361.3h.08M488.8 361.3h.08M493.5 361.3h.08M579.2 361.3h.08M584.0 361.3h.08M588.7 361.3h.08M593.5 361.3h.08M598.2 361.3h.08M603.0 361.3h.08M660.1 361.3h.08M674.4 361.3h.08M679.2 361.3h.08M683.9 361.3h.08M688.7 361.3h.08M693.4 361.3h.08M698.2 361.3h.08M703.0 361.3h.08M707.7 361.3h.08M712.5 361.3h.08M717.2 361.3h.08M722.0 361.3h.08M726.7 361.3h.08M731.5 361.3h.08M736.3 361.3h.08M741.0 361.3h.08M745.8 361.3h.08M750.5 361.3h.08M755.3 361.3h.08M760.1 361.3h.08M764.8 361.3h.08M769.6 361.3h.08M774.3 361.3h.08M779.1 361.3h.08M783.9 361.3h.08M788.6 361.3h.08M793.4 361.3h.08M798.1 361.3h.08M802.9 361.3h.08M807.7 361.3h.08M812.4 361.3h.08M817.2 361.3h.08M821.9 361.3h.08M826.7 361.3h.08M831.5 361.3h.08M836.2 361.3h.08M841.0 361.3h.08M845.7 361.3h.08M850.5 361.3h.08M855.3 361.3h.08M860.0 361.3h.08M869.5 361.3h.08M874.3 361.3h.08M879.1 361.3h.08M195.5 363.0h.08M200.3 363.0h.08M229.1 363.0h.08M233.9 363.0h.08M238.7 363.0h.08M243.5 363.0h.08M248.3 363.0h.08M253.0 363.0h.08M257.8 363.0h.08M262.6 363.0h.08M267.4 363.0h.08M272.2 363.0h.08M277.0 363.0h.08M281.8 363.0h.08M286.6 363.0h.08M291.4 363.0h.08M296.2 363.0h.08M301.0 363.0h.08M305.8 363.0h.08M310.6 363.0h.08M315.4 363.0h.08M320.2 363.0h.08M325.0 363.0h.08M329.8 363.0h.08M334.6 363.0h.08M339.4 363.0h.08M344.1 363.0h.08M348.9 363.0h.08M353.7 363.0h.08M358.5 363.0h.08M363.3 363.0h.08M368.1 363.0h.08M372.9 363.0h.08M377.7 363.0h.08M382.5 363.0h.08M401.7 363.0h.08M406.5 363.0h.08M411.3 363.0h.08M416.1 363.0h.08M440.0 363.0h.08M444.8 363.0h.08M449.6 363.0h.08M454.4 363.0h.08M459.2 363.0h.08M464.0 363.0h.08M468.8 363.0h.08M473.6 363.0h.08M569.5 363.0h.08M574.3 363.0h.08M579.1 363.0h.08M583.9 363.0h.08M588.7 363.0h.08M593.5 363.0h.08M598.3 363.0h.08M603.1 363.0h.08M607.9 363.0h.08M612.7 363.0h.08M617.5 363.0h.08M627.0 363.0h.08M636.6 363.0h.08M641.4 363.0h.08M646.2 363.0h.08M651.0 363.0h.08M655.8 363.0h.08M660.6 363.0h.08M665.4 363.0h.08M670.2 363.0h.08M675.0 363.0h.08M679.8 363.0h.08M684.6 363.0h.08M689.4 363.0h.08M694.2 363.0h.08M699.0 363.0h.08M703.8 363.0h.08M708.6 363.0h.08M713.4 363.0h.08M718.1 363.0h.08M722.9 363.0h.08M727.7 363.0h.08M732.5 363.0h.08M737.3 363.0h.08M742.1 363.0h.08M746.9 363.0h.08M751.7 363.0h.08M756.5 363.0h.08M761.3 363.0h.08M766.1 363.0h.08M770.9 363.0h.08M775.7 363.0h.08M780.5 363.0h.08M785.3 363.0h.08M790.1 363.0h.08M794.9 363.0h.08M799.7 363.0h.08M804.5 363.0h.08M809.3 363.0h.08M814.0 363.0h.08M818.8 363.0h.08M823.6 363.0h.08M828.4 363.0h.08M833.2 363.0h.08M838.0 363.0h.08M842.8 363.0h.08M847.6 363.0h.08M852.4 363.0h.08M857.2 363.0h.08M862.0 363.0h.08M866.8 363.0h.08M871.6 363.0h.08M876.4 363.0h.08M881.2 363.0h.08M192.6 364.7h.08M202.2 364.7h.08M221.6 364.7h.08M226.4 364.7h.08M231.2 364.7h.08M236.0 364.7h.08M240.9 364.7h.08M245.7 364.7h.08M250.5 364.7h.08M255.4 364.7h.08M260.2 364.7h.08M265.0 364.7h.08M269.9 364.7h.08M274.7 364.7h.08M279.5 364.7h.08M284.3 364.7h.08M289.2 364.7h.08M294.0 364.7h.08M298.8 364.7h.08M303.7 364.7h.08M308.5 364.7h.08M313.3 364.7h.08M318.2 364.7h.08M323.0 364.7h.08M327.8 364.7h.08M332.6 364.7h.08M337.5 364.7h.08M342.3 364.7h.08M347.1 364.7h.08M352.0 364.7h.08M356.8 364.7h.08M361.6 364.7h.08M366.5 364.7h.08M371.3 364.7h.08M376.1 364.7h.08M390.6 364.7h.08M395.4 364.7h.08M400.3 364.7h.08M405.1 364.7h.08M409.9 364.7h.08M443.7 364.7h.08M448.6 364.7h.08M453.4 364.7h.08M458.2 364.7h.08M501.7 364.7h.08M506.5 364.7h.08M511.4 364.7h.08M564.5 364.7h.08M569.3 364.7h.08M574.2 364.7h.08M579.0 364.7h.08M593.5 364.7h.08M598.3 364.7h.08M603.1 364.7h.08M622.5 364.7h.08M627.3 364.7h.08M632.1 364.7h.08M636.9 364.7h.08M641.8 364.7h.08M646.6 364.7h.08M651.4 364.7h.08M656.3 364.7h.08M661.1 364.7h.08M665.9 364.7h.08M670.8 364.7h.08M675.6 364.7h.08M680.4 364.7h.08M685.2 364.7h.08M690.1 364.7h.08M694.9 364.7h.08M699.7 364.7h.08M704.6 364.7h.08M709.4 364.7h.08M714.2 364.7h.08M719.1 364.7h.08M723.9 364.7h.08M728.7 364.7h.08M733.5 364.7h.08M738.4 364.7h.08M743.2 364.7h.08M748.0 364.7h.08M752.9 364.7h.08M757.7 364.7h.08M762.5 364.7h.08M767.4 364.7h.08M772.2 364.7h.08M777.0 364.7h.08M781.8 364.7h.08M786.7 364.7h.08M791.5 364.7h.08M796.3 364.7h.08M801.2 364.7h.08M806.0 364.7h.08M810.8 364.7h.08M815.7 364.7h.08M820.5 364.7h.08M825.3 364.7h.08M830.1 364.7h.08M835.0 364.7h.08M839.8 364.7h.08M844.6 364.7h.08M849.5 364.7h.08M854.3 364.7h.08M859.1 364.7h.08M864.0 364.7h.08M868.8 364.7h.08M873.6 364.7h.08M878.5 364.7h.08M883.3 364.7h.08M223.7 366.5h.08M228.6 366.5h.08M233.4 366.5h.08M238.3 366.5h.08M243.1 366.5h.08M248.0 366.5h.08M252.9 366.5h.08M257.7 366.5h.08M262.6 366.5h.08M267.5 366.5h.08M272.3 366.5h.08M277.2 366.5h.08M282.1 366.5h.08M286.9 366.5h.08M291.8 366.5h.08M296.7 366.5h.08M301.5 366.5h.08M306.4 366.5h.08M311.3 366.5h.08M316.1 366.5h.08M321.0 366.5h.08M325.9 366.5h.08M330.7 366.5h.08M335.6 366.5h.08M340.5 366.5h.08M345.3 366.5h.08M350.2 366.5h.08M355.1 366.5h.08M359.9 366.5h.08M403.7 366.5h.08M413.4 366.5h.08M442.6 366.5h.08M447.5 366.5h.08M452.4 366.5h.08M457.2 366.5h.08M554.5 366.5h.08M559.4 366.5h.08M564.3 366.5h.08M569.1 366.5h.08M574.0 366.5h.08M583.7 366.5h.08M588.6 366.5h.08M593.5 366.5h.08M598.3 366.5h.08M603.2 366.5h.08M608.1 366.5h.08M612.9 366.5h.08M617.8 366.5h.08M622.6 366.5h.08M627.5 366.5h.08M632.4 366.5h.08M637.2 366.5h.08M642.1 366.5h.08M647.0 366.5h.08M651.8 366.5h.08M656.7 366.5h.08M661.6 366.5h.08M666.4 366.5h.08M671.3 366.5h.08M676.2 366.5h.08M681.0 366.5h.08M685.9 366.5h.08M690.8 366.5h.08M695.6 366.5h.08M700.5 366.5h.08M705.4 366.5h.08M710.2 366.5h.08M715.1 366.5h.08M720.0 366.5h.08M724.8 366.5h.08M729.7 366.5h.08M734.6 366.5h.08M739.4 366.5h.08M744.3 366.5h.08M749.1 366.5h.08M754.0 366.5h.08M758.9 366.5h.08M763.7 366.5h.08M768.6 366.5h.08M773.5 366.5h.08M778.3 366.5h.08M783.2 366.5h.08M788.1 366.5h.08M792.9 366.5h.08M797.8 366.5h.08M802.7 366.5h.08M807.5 366.5h.08M812.4 366.5h.08M817.3 366.5h.08M822.1 366.5h.08M827.0 366.5h.08M831.9 366.5h.08M836.7 366.5h.08M841.6 366.5h.08M846.5 366.5h.08M851.3 366.5h.08M856.2 366.5h.08M861.1 366.5h.08M865.9 366.5h.08M870.8 366.5h.08M875.6 366.5h.08M880.5 366.5h.08M885.4 366.5h.08M216.1 368.2h.08M221.0 368.2h.08M225.9 368.2h.08M230.8 368.2h.08M235.7 368.2h.08M240.6 368.2h.08M245.5 368.2h.08M250.4 368.2h.08M255.3 368.2h.08M260.2 368.2h.08M265.1 368.2h.08M270.0 368.2h.08M274.9 368.2h.08M279.8 368.2h.08M284.7 368.2h.08M289.6 368.2h.08M294.5 368.2h.08M299.4 368.2h.08M304.3 368.2h.08M309.2 368.2h.08M314.1 368.2h.08M319.0 368.2h.08M323.9 368.2h.08M328.8 368.2h.08M333.7 368.2h.08M338.6 368.2h.08M343.5 368.2h.08M348.4 368.2h.08M353.3 368.2h.08M387.6 368.2h.08M392.5 368.2h.08M397.4 368.2h.08M402.3 368.2h.08M446.4 368.2h.08M451.3 368.2h.08M554.2 368.2h.08M559.1 368.2h.08M564.0 368.2h.08M568.9 368.2h.08M573.8 368.2h.08M583.6 368.2h.08M588.5 368.2h.08M593.4 368.2h.08M598.3 368.2h.08M603.2 368.2h.08M608.1 368.2h.08M613.0 368.2h.08M617.9 368.2h.08M622.8 368.2h.08M627.7 368.2h.08M632.6 368.2h.08M637.5 368.2h.08M642.4 368.2h.08M647.3 368.2h.08M652.2 368.2h.08M657.1 368.2h.08M662.0 368.2h.08M666.9 368.2h.08M671.8 368.2h.08M676.7 368.2h.08M681.6 368.2h.08M686.5 368.2h.08M691.4 368.2h.08M696.3 368.2h.08M701.2 368.2h.08M706.1 368.2h.08M711.0 368.2h.08M715.9 368.2h.08M720.8 368.2h.08M725.7 368.2h.08M730.6 368.2h.08M735.5 368.2h.08M740.4 368.2h.08M745.3 368.2h.08M750.2 368.2h.08M755.1 368.2h.08M760.0 368.2h.08M764.9 368.2h.08M769.8 368.2h.08M774.7 368.2h.08M779.7 368.2h.08M784.6 368.2h.08M789.5 368.2h.08M794.4 368.2h.08M799.3 368.2h.08M804.2 368.2h.08M809.1 368.2h.08M814.0 368.2h.08M818.9 368.2h.08M823.8 368.2h.08M828.7 368.2h.08M833.6 368.2h.08M838.5 368.2h.08M843.4 368.2h.08M853.2 368.2h.08M863.0 368.2h.08M867.9 368.2h.08M872.8 368.2h.08M223.2 370.0h.08M228.1 370.0h.08M233.1 370.0h.08M267.6 370.0h.08M272.6 370.0h.08M277.5 370.0h.08M282.4 370.0h.08M287.4 370.0h.08M292.3 370.0h.08M297.2 370.0h.08M302.2 370.0h.08M307.1 370.0h.08M312.0 370.0h.08M317.0 370.0h.08M321.9 370.0h.08M326.8 370.0h.08M331.8 370.0h.08M336.7 370.0h.08M341.7 370.0h.08M346.6 370.0h.08M351.5 370.0h.08M386.1 370.0h.08M391.0 370.0h.08M396.0 370.0h.08M400.9 370.0h.08M410.8 370.0h.08M553.9 370.0h.08M563.8 370.0h.08M568.7 370.0h.08M588.5 370.0h.08M593.4 370.0h.08M598.3 370.0h.08M603.3 370.0h.08M608.2 370.0h.08M613.1 370.0h.08M618.1 370.0h.08M623.0 370.0h.08M627.9 370.0h.08M632.9 370.0h.08M637.8 370.0h.08M642.7 370.0h.08M647.7 370.0h.08M652.6 370.0h.08M657.6 370.0h.08M662.5 370.0h.08M667.4 370.0h.08M672.4 370.0h.08M677.3 370.0h.08M682.2 370.0h.08M687.2 370.0h.08M692.1 370.0h.08M697.0 370.0h.08M702.0 370.0h.08M706.9 370.0h.08M711.8 370.0h.08M716.8 370.0h.08M721.7 370.0h.08M726.7 370.0h.08M731.6 370.0h.08M736.5 370.0h.08M741.5 370.0h.08M746.4 370.0h.08M751.3 370.0h.08M756.3 370.0h.08M761.2 370.0h.08M766.1 370.0h.08M771.1 370.0h.08M776.0 370.0h.08M781.0 370.0h.08M785.9 370.0h.08M790.8 370.0h.08M795.8 370.0h.08M800.7 370.0h.08M805.6 370.0h.08M810.6 370.0h.08M815.5 370.0h.08M855.0 370.0h.08M859.9 370.0h.08M225.5 371.8h.08M275.2 371.8h.08M280.2 371.8h.08M285.1 371.8h.08M290.1 371.8h.08M295.1 371.8h.08M300.0 371.8h.08M305.0 371.8h.08M310.0 371.8h.08M315.0 371.8h.08M319.9 371.8h.08M324.9 371.8h.08M329.9 371.8h.08M334.8 371.8h.08M339.8 371.8h.08M344.8 371.8h.08M349.8 371.8h.08M354.7 371.8h.08M359.7 371.8h.08M389.5 371.8h.08M394.5 371.8h.08M399.5 371.8h.08M404.4 371.8h.08M409.4 371.8h.08M414.4 371.8h.08M528.7 371.8h.08M533.7 371.8h.08M558.5 371.8h.08M563.5 371.8h.08M568.5 371.8h.08M583.4 371.8h.08M588.4 371.8h.08M593.3 371.8h.08M598.3 371.8h.08M603.3 371.8h.08M608.3 371.8h.08M613.2 371.8h.08M618.2 371.8h.08M623.2 371.8h.08M628.1 371.8h.08M633.1 371.8h.08M638.1 371.8h.08M643.0 371.8h.08M648.0 371.8h.08M653.0 371.8h.08M658.0 371.8h.08M662.9 371.8h.08M667.9 371.8h.08M672.9 371.8h.08M677.8 371.8h.08M682.8 371.8h.08M687.8 371.8h.08M692.8 371.8h.08M697.7 371.8h.08M702.7 371.8h.08M707.7 371.8h.08M712.6 371.8h.08M717.6 371.8h.08M722.6 371.8h.08M727.6 371.8h.08M732.5 371.8h.08M737.5 371.8h.08M742.5 371.8h.08M747.4 371.8h.08M752.4 371.8h.08M757.4 371.8h.08M762.4 371.8h.08M767.3 371.8h.08M772.3 371.8h.08M777.3 371.8h.08M782.2 371.8h.08M787.2 371.8h.08M792.2 371.8h.08M797.2 371.8h.08M802.1 371.8h.08M807.1 371.8h.08M812.1 371.8h.08M851.8 371.8h.08M856.8 371.8h.08M861.8 371.8h.08M277.9 373.6h.08M282.9 373.6h.08M287.9 373.6h.08M292.9 373.6h.08M297.9 373.6h.08M302.9 373.6h.08M307.9 373.6h.08M312.9 373.6h.08M317.9 373.6h.08M322.9 373.6h.08M327.9 373.6h.08M332.9 373.6h.08M338.0 373.6h.08M343.0 373.6h.08M348.0 373.6h.08M353.0 373.6h.08M358.0 373.6h.08M363.0 373.6h.08M368.0 373.6h.08M373.0 373.6h.08M383.0 373.6h.08M388.0 373.6h.08M393.0 373.6h.08M398.0 373.6h.08M403.0 373.6h.08M408.0 373.6h.08M413.0 373.6h.08M418.1 373.6h.08M423.1 373.6h.08M523.2 373.6h.08M533.2 373.6h.08M558.2 373.6h.08M573.3 373.6h.08M578.3 373.6h.08M583.3 373.6h.08M588.3 373.6h.08M593.3 373.6h.08M598.3 373.6h.08M603.3 373.6h.08M608.3 373.6h.08M613.3 373.6h.08M618.3 373.6h.08M623.3 373.6h.08M628.3 373.6h.08M633.3 373.6h.08M638.3 373.6h.08M643.3 373.6h.08M648.3 373.6h.08M653.4 373.6h.08M658.4 373.6h.08M663.4 373.6h.08M668.4 373.6h.08M673.4 373.6h.08M678.4 373.6h.08M683.4 373.6h.08M688.4 373.6h.08M693.4 373.6h.08M698.4 373.6h.08M703.4 373.6h.08M708.4 373.6h.08M713.4 373.6h.08M718.4 373.6h.08M723.4 373.6h.08M728.5 373.6h.08M733.5 373.6h.08M738.5 373.6h.08M743.5 373.6h.08M748.5 373.6h.08M753.5 373.6h.08M758.5 373.6h.08M763.5 373.6h.08M768.5 373.6h.08M773.5 373.6h.08M778.5 373.6h.08M783.5 373.6h.08M788.5 373.6h.08M793.5 373.6h.08M798.5 373.6h.08M803.5 373.6h.08M808.6 373.6h.08M853.6 373.6h.08M858.6 373.6h.08M280.6 375.4h.08M285.7 375.4h.08M290.7 375.4h.08M295.8 375.4h.08M300.8 375.4h.08M305.8 375.4h.08M310.9 375.4h.08M315.9 375.4h.08M321.0 375.4h.08M326.0 375.4h.08M331.0 375.4h.08M336.1 375.4h.08M341.1 375.4h.08M346.2 375.4h.08M351.2 375.4h.08M356.3 375.4h.08M361.3 375.4h.08M366.3 375.4h.08M371.4 375.4h.08M381.5 375.4h.08M386.5 375.4h.08M391.5 375.4h.08M396.6 375.4h.08M401.6 375.4h.08M406.7 375.4h.08M411.7 375.4h.08M416.8 375.4h.08M421.8 375.4h.08M522.6 375.4h.08M532.7 375.4h.08M537.8 375.4h.08M547.8 375.4h.08M552.9 375.4h.08M557.9 375.4h.08M563.0 375.4h.08M568.0 375.4h.08M573.0 375.4h.08M578.1 375.4h.08M583.1 375.4h.08M588.2 375.4h.08M593.2 375.4h.08M598.3 375.4h.08M603.3 375.4h.08M608.3 375.4h.08M613.4 375.4h.08M618.4 375.4h.08M623.5 375.4h.08M628.5 375.4h.08M633.5 375.4h.08M638.6 375.4h.08M643.6 375.4h.08M648.7 375.4h.08M653.7 375.4h.08M658.8 375.4h.08M663.8 375.4h.08M668.8 375.4h.08M673.9 375.4h.08M678.9 375.4h.08M684.0 375.4h.08M689.0 375.4h.08M694.0 375.4h.08M699.1 375.4h.08M704.1 375.4h.08M709.2 375.4h.08M714.2 375.4h.08M719.3 375.4h.08M724.3 375.4h.08M729.3 375.4h.08M734.4 375.4h.08M739.4 375.4h.08M744.5 375.4h.08M749.5 375.4h.08M754.5 375.4h.08M759.6 375.4h.08M764.6 375.4h.08M769.7 375.4h.08M774.7 375.4h.08M779.8 375.4h.08M784.8 375.4h.08M789.8 375.4h.08M794.9 375.4h.08M799.9 375.4h.08M805.0 375.4h.08M810.0 375.4h.08M815.0 375.4h.08M820.1 375.4h.08M825.1 375.4h.08M855.4 375.4h.08M278.4 377.2h.08M283.4 377.2h.08M288.5 377.2h.08M293.6 377.2h.08M298.7 377.2h.08M303.7 377.2h.08M308.8 377.2h.08M313.9 377.2h.08M319.0 377.2h.08M324.1 377.2h.08M329.1 377.2h.08M334.2 377.2h.08M339.3 377.2h.08M344.4 377.2h.08M349.4 377.2h.08M354.5 377.2h.08M359.6 377.2h.08M364.7 377.2h.08M369.7 377.2h.08M374.8 377.2h.08M379.9 377.2h.08M385.0 377.2h.08M390.1 377.2h.08M395.1 377.2h.08M400.2 377.2h.08M405.3 377.2h.08M410.4 377.2h.08M415.4 377.2h.08M420.5 377.2h.08M527.1 377.2h.08M542.4 377.2h.08M547.4 377.2h.08M552.5 377.2h.08M557.6 377.2h.08M562.7 377.2h.08M567.7 377.2h.08M572.8 377.2h.08M577.9 377.2h.08M583.0 377.2h.08M588.1 377.2h.08M593.1 377.2h.08M598.2 377.2h.08M603.3 377.2h.08M608.4 377.2h.08M613.4 377.2h.08M618.5 377.2h.08M623.6 377.2h.08M628.7 377.2h.08M633.7 377.2h.08M638.8 377.2h.08M643.9 377.2h.08M649.0 377.2h.08M654.1 377.2h.08M659.1 377.2h.08M664.2 377.2h.08M669.3 377.2h.08M674.4 377.2h.08M679.4 377.2h.08M684.5 377.2h.08M689.6 377.2h.08M694.7 377.2h.08M699.7 377.2h.08M704.8 377.2h.08M709.9 377.2h.08M715.0 377.2h.08M720.1 377.2h.08M725.1 377.2h.08M730.2 377.2h.08M735.3 377.2h.08M740.4 377.2h.08M745.4 377.2h.08M750.5 377.2h.08M755.6 377.2h.08M760.7 377.2h.08M765.7 377.2h.08M770.8 377.2h.08M775.9 377.2h.08M781.0 377.2h.08M786.1 377.2h.08M791.1 377.2h.08M796.2 377.2h.08M801.3 377.2h.08M806.4 377.2h.08M811.4 377.2h.08M816.5 377.2h.08M821.6 377.2h.08M826.7 377.2h.08M286.3 379.1h.08M291.4 379.1h.08M296.5 379.1h.08M301.6 379.1h.08M306.8 379.1h.08M311.9 379.1h.08M317.0 379.1h.08M322.1 379.1h.08M327.2 379.1h.08M332.3 379.1h.08M337.4 379.1h.08M342.5 379.1h.08M347.7 379.1h.08M352.8 379.1h.08M357.9 379.1h.08M363.0 379.1h.08M368.1 379.1h.08M373.2 379.1h.08M378.3 379.1h.08M383.4 379.1h.08M388.6 379.1h.08M393.7 379.1h.08M398.8 379.1h.08M403.9 379.1h.08M419.2 379.1h.08M424.3 379.1h.08M531.7 379.1h.08M536.8 379.1h.08M541.9 379.1h.08M547.0 379.1h.08M552.1 379.1h.08M557.3 379.1h.08M562.4 379.1h.08M567.5 379.1h.08M572.6 379.1h.08M577.7 379.1h.08M582.8 379.1h.08M587.9 379.1h.08M593.0 379.1h.08M598.2 379.1h.08M603.3 379.1h.08M608.4 379.1h.08M613.5 379.1h.08M618.6 379.1h.08M623.7 379.1h.08M628.8 379.1h.08M633.9 379.1h.08M639.1 379.1h.08M644.2 379.1h.08M649.3 379.1h.08M654.4 379.1h.08M659.5 379.1h.08M664.6 379.1h.08M669.7 379.1h.08M674.8 379.1h.08M679.9 379.1h.08M685.1 379.1h.08M690.2 379.1h.08M695.3 379.1h.08M700.4 379.1h.08M705.5 379.1h.08M710.6 379.1h.08M715.7 379.1h.08M720.8 379.1h.08M726.0 379.1h.08M731.1 379.1h.08M736.2 379.1h.08M741.3 379.1h.08M746.4 379.1h.08M751.5 379.1h.08M756.6 379.1h.08M761.7 379.1h.08M766.9 379.1h.08M772.0 379.1h.08M777.1 379.1h.08M782.2 379.1h.08M787.3 379.1h.08M792.4 379.1h.08M797.5 379.1h.08M802.6 379.1h.08M807.8 379.1h.08M812.9 379.1h.08M818.0 379.1h.08M828.2 379.1h.08M284.1 381.0h.08M289.2 381.0h.08M294.4 381.0h.08M299.5 381.0h.08M304.7 381.0h.08M309.8 381.0h.08M315.0 381.0h.08M320.1 381.0h.08M325.3 381.0h.08M330.4 381.0h.08M335.6 381.0h.08M340.7 381.0h.08M345.9 381.0h.08M351.0 381.0h.08M356.2 381.0h.08M361.3 381.0h.08M366.5 381.0h.08M371.6 381.0h.08M376.7 381.0h.08M381.9 381.0h.08M387.0 381.0h.08M392.2 381.0h.08M397.3 381.0h.08M402.5 381.0h.08M407.6 381.0h.08M536.3 381.0h.08M541.5 381.0h.08M546.6 381.0h.08M551.8 381.0h.08M556.9 381.0h.08M562.1 381.0h.08M567.2 381.0h.08M572.4 381.0h.08M577.5 381.0h.08M582.6 381.0h.08M587.8 381.0h.08M592.9 381.0h.08M598.1 381.0h.08M618.7 381.0h.08M623.8 381.0h.08M629.0 381.0h.08M634.1 381.0h.08M649.6 381.0h.08M654.7 381.0h.08M659.9 381.0h.08M665.0 381.0h.08M670.2 381.0h.08M675.3 381.0h.08M680.4 381.0h.08M685.6 381.0h.08M690.7 381.0h.08M695.9 381.0h.08M701.0 381.0h.08M706.2 381.0h.08M711.3 381.0h.08M716.5 381.0h.08M721.6 381.0h.08M726.8 381.0h.08M731.9 381.0h.08M737.1 381.0h.08M742.2 381.0h.08M747.4 381.0h.08M752.5 381.0h.08M757.7 381.0h.08M762.8 381.0h.08M768.0 381.0h.08M773.1 381.0h.08M778.2 381.0h.08M783.4 381.0h.08M788.5 381.0h.08M793.7 381.0h.08M798.8 381.0h.08M804.0 381.0h.08M809.1 381.0h.08M814.3 381.0h.08M819.4 381.0h.08","M281.9 382.9h.08M287.1 382.9h.08M292.2 382.9h.08M297.4 382.9h.08M302.6 382.9h.08M307.8 382.9h.08M313.0 382.9h.08M318.1 382.9h.08M323.3 382.9h.08M328.5 382.9h.08M333.7 382.9h.08M338.9 382.9h.08M344.1 382.9h.08M349.2 382.9h.08M354.4 382.9h.08M359.6 382.9h.08M364.8 382.9h.08M370.0 382.9h.08M375.2 382.9h.08M380.3 382.9h.08M385.5 382.9h.08M390.7 382.9h.08M401.1 382.9h.08M535.8 382.9h.08M541.0 382.9h.08M546.2 382.9h.08M551.4 382.9h.08M561.7 382.9h.08M572.1 382.9h.08M577.3 382.9h.08M582.5 382.9h.08M587.6 382.9h.08M592.8 382.9h.08M618.7 382.9h.08M623.9 382.9h.08M629.1 382.9h.08M644.7 382.9h.08M649.8 382.9h.08M655.0 382.9h.08M660.2 382.9h.08M665.4 382.9h.08M670.6 382.9h.08M675.8 382.9h.08M680.9 382.9h.08M686.1 382.9h.08M691.3 382.9h.08M696.5 382.9h.08M701.7 382.9h.08M706.9 382.9h.08M712.0 382.9h.08M717.2 382.9h.08M722.4 382.9h.08M727.6 382.9h.08M732.8 382.9h.08M737.9 382.9h.08M743.1 382.9h.08M748.3 382.9h.08M753.5 382.9h.08M758.7 382.9h.08M763.9 382.9h.08M769.0 382.9h.08M774.2 382.9h.08M779.4 382.9h.08M784.6 382.9h.08M789.8 382.9h.08M795.0 382.9h.08M800.1 382.9h.08M805.3 382.9h.08M810.5 382.9h.08M815.7 382.9h.08M831.2 382.9h.08M836.4 382.9h.08M279.6 384.8h.08M284.9 384.8h.08M290.1 384.8h.08M295.3 384.8h.08M300.5 384.8h.08M305.7 384.8h.08M310.9 384.8h.08M316.2 384.8h.08M321.4 384.8h.08M326.6 384.8h.08M331.8 384.8h.08M337.0 384.8h.08M342.3 384.8h.08M347.5 384.8h.08M352.7 384.8h.08M357.9 384.8h.08M363.1 384.8h.08M368.3 384.8h.08M373.6 384.8h.08M378.8 384.8h.08M384.0 384.8h.08M389.2 384.8h.08M519.7 384.8h.08M524.9 384.8h.08M530.1 384.8h.08M535.3 384.8h.08M540.5 384.8h.08M561.4 384.8h.08M566.6 384.8h.08M577.1 384.8h.08M582.3 384.8h.08M587.5 384.8h.08M592.7 384.8h.08M608.4 384.8h.08M624.0 384.8h.08M629.2 384.8h.08M634.5 384.8h.08M644.9 384.8h.08M650.1 384.8h.08M655.3 384.8h.08M660.5 384.8h.08M665.8 384.8h.08M671.0 384.8h.08M676.2 384.8h.08M681.4 384.8h.08M686.6 384.8h.08M691.9 384.8h.08M697.1 384.8h.08M702.3 384.8h.08M707.5 384.8h.08M712.7 384.8h.08M717.9 384.8h.08M723.2 384.8h.08M728.4 384.8h.08M733.6 384.8h.08M738.8 384.8h.08M744.0 384.8h.08M749.3 384.8h.08M754.5 384.8h.08M759.7 384.8h.08M764.9 384.8h.08M770.1 384.8h.08M775.3 384.8h.08M780.6 384.8h.08M785.8 384.8h.08M791.0 384.8h.08M796.2 384.8h.08M801.4 384.8h.08M827.5 384.8h.08M277.4 386.7h.08M282.6 386.7h.08M287.9 386.7h.08M293.1 386.7h.08M298.4 386.7h.08M303.7 386.7h.08M308.9 386.7h.08M314.2 386.7h.08M319.4 386.7h.08M324.7 386.7h.08M329.9 386.7h.08M335.2 386.7h.08M340.4 386.7h.08M345.7 386.7h.08M350.9 386.7h.08M356.2 386.7h.08M361.4 386.7h.08M366.7 386.7h.08M371.9 386.7h.08M377.2 386.7h.08M519.0 386.7h.08M524.3 386.7h.08M529.5 386.7h.08M576.8 386.7h.08M582.1 386.7h.08M592.6 386.7h.08M597.8 386.7h.08M603.1 386.7h.08M608.3 386.7h.08M613.6 386.7h.08M618.8 386.7h.08M624.1 386.7h.08M629.4 386.7h.08M634.6 386.7h.08M650.4 386.7h.08M655.6 386.7h.08M660.9 386.7h.08M666.1 386.7h.08M671.4 386.7h.08M676.6 386.7h.08M681.9 386.7h.08M687.1 386.7h.08M692.4 386.7h.08M697.6 386.7h.08M702.9 386.7h.08M708.2 386.7h.08M713.4 386.7h.08M718.7 386.7h.08M723.9 386.7h.08M729.2 386.7h.08M734.4 386.7h.08M739.7 386.7h.08M744.9 386.7h.08M750.2 386.7h.08M755.4 386.7h.08M760.7 386.7h.08M765.9 386.7h.08M771.2 386.7h.08M776.4 386.7h.08M781.7 386.7h.08M792.2 386.7h.08M797.5 386.7h.08M802.7 386.7h.08M275.1 388.6h.08M280.4 388.6h.08M285.7 388.6h.08M291.0 388.6h.08M296.3 388.6h.08M301.6 388.6h.08M306.9 388.6h.08M312.2 388.6h.08M317.4 388.6h.08M322.7 388.6h.08M328.0 388.6h.08M333.3 388.6h.08M338.6 388.6h.08M343.9 388.6h.08M349.2 388.6h.08M354.5 388.6h.08M359.8 388.6h.08M365.0 388.6h.08M370.3 388.6h.08M518.4 388.6h.08M523.7 388.6h.08M529.0 388.6h.08M560.7 388.6h.08M566.0 388.6h.08M581.9 388.6h.08M592.4 388.6h.08M597.7 388.6h.08M603.0 388.6h.08M608.3 388.6h.08M613.6 388.6h.08M618.9 388.6h.08M624.2 388.6h.08M629.5 388.6h.08M634.8 388.6h.08M650.6 388.6h.08M655.9 388.6h.08M661.2 388.6h.08M666.5 388.6h.08M671.8 388.6h.08M677.1 388.6h.08M682.3 388.6h.08M687.6 388.6h.08M692.9 388.6h.08M698.2 388.6h.08M703.5 388.6h.08M708.8 388.6h.08M714.1 388.6h.08M719.4 388.6h.08M724.7 388.6h.08M729.9 388.6h.08M735.2 388.6h.08M740.5 388.6h.08M745.8 388.6h.08M751.1 388.6h.08M756.4 388.6h.08M761.7 388.6h.08M767.0 388.6h.08M772.2 388.6h.08M777.5 388.6h.08M782.8 388.6h.08M804.0 388.6h.08M830.4 388.6h.08M278.2 390.6h.08M283.5 390.6h.08M288.8 390.6h.08M294.2 390.6h.08M299.5 390.6h.08M304.8 390.6h.08M310.1 390.6h.08M315.5 390.6h.08M320.8 390.6h.08M326.1 390.6h.08M331.4 390.6h.08M336.8 390.6h.08M342.1 390.6h.08M347.4 390.6h.08M352.7 390.6h.08M358.0 390.6h.08M363.4 390.6h.08M368.7 390.6h.08M523.1 390.6h.08M533.7 390.6h.08M539.1 390.6h.08M544.4 390.6h.08M549.7 390.6h.08M555.0 390.6h.08M613.6 390.6h.08M618.9 390.6h.08M624.2 390.6h.08M629.6 390.6h.08M634.9 390.6h.08M640.2 390.6h.08M645.5 390.6h.08M650.9 390.6h.08M656.2 390.6h.08M661.5 390.6h.08M666.8 390.6h.08M672.1 390.6h.08M677.5 390.6h.08M682.8 390.6h.08M688.1 390.6h.08M693.4 390.6h.08M698.8 390.6h.08M704.1 390.6h.08M709.4 390.6h.08M714.7 390.6h.08M720.1 390.6h.08M725.4 390.6h.08M730.7 390.6h.08M736.0 390.6h.08M741.4 390.6h.08M746.7 390.6h.08M752.0 390.6h.08M757.3 390.6h.08M762.7 390.6h.08M768.0 390.6h.08M773.3 390.6h.08M778.6 390.6h.08M783.9 390.6h.08M805.2 390.6h.08M821.2 390.6h.08M826.5 390.6h.08M831.9 390.6h.08M281.3 392.5h.08M286.7 392.5h.08M292.0 392.5h.08M297.4 392.5h.08M302.7 392.5h.08M308.1 392.5h.08M313.5 392.5h.08M318.8 392.5h.08M324.2 392.5h.08M329.5 392.5h.08M334.9 392.5h.08M340.3 392.5h.08M345.6 392.5h.08M351.0 392.5h.08M356.3 392.5h.08M361.7 392.5h.08M517.1 392.5h.08M522.5 392.5h.08M527.8 392.5h.08M533.2 392.5h.08M538.5 392.5h.08M543.9 392.5h.08M549.3 392.5h.08M554.6 392.5h.08M613.6 392.5h.08M618.9 392.5h.08M624.3 392.5h.08M629.6 392.5h.08M635.0 392.5h.08M640.4 392.5h.08M645.7 392.5h.08M651.1 392.5h.08M656.4 392.5h.08M661.8 392.5h.08M667.2 392.5h.08M672.5 392.5h.08M677.9 392.5h.08M683.2 392.5h.08M688.6 392.5h.08M694.0 392.5h.08M699.3 392.5h.08M704.7 392.5h.08M710.0 392.5h.08M715.4 392.5h.08M720.7 392.5h.08M726.1 392.5h.08M731.5 392.5h.08M736.8 392.5h.08M742.2 392.5h.08M747.5 392.5h.08M752.9 392.5h.08M758.3 392.5h.08M763.6 392.5h.08M769.0 392.5h.08M774.3 392.5h.08M779.7 392.5h.08M785.1 392.5h.08M790.4 392.5h.08M811.8 392.5h.08M817.2 392.5h.08M284.5 394.5h.08M289.9 394.5h.08M295.3 394.5h.08M300.7 394.5h.08M306.1 394.5h.08M311.5 394.5h.08M316.9 394.5h.08M322.2 394.5h.08M327.6 394.5h.08M333.0 394.5h.08M338.4 394.5h.08M343.8 394.5h.08M349.2 394.5h.08M354.6 394.5h.08M516.4 394.5h.08M521.8 394.5h.08M527.2 394.5h.08M532.6 394.5h.08M538.0 394.5h.08M543.4 394.5h.08M548.8 394.5h.08M554.2 394.5h.08M559.6 394.5h.08M565.0 394.5h.08M575.8 394.5h.08M581.2 394.5h.08M586.6 394.5h.08M592.0 394.5h.08M597.4 394.5h.08M608.1 394.5h.08M613.5 394.5h.08M618.9 394.5h.08M624.3 394.5h.08M629.7 394.5h.08M635.1 394.5h.08M640.5 394.5h.08M645.9 394.5h.08M651.3 394.5h.08M656.7 394.5h.08M662.1 394.5h.08M667.5 394.5h.08M672.9 394.5h.08M678.3 394.5h.08M683.7 394.5h.08M689.1 394.5h.08M694.5 394.5h.08M699.8 394.5h.08M705.2 394.5h.08M710.6 394.5h.08M716.0 394.5h.08M721.4 394.5h.08M726.8 394.5h.08M732.2 394.5h.08M737.6 394.5h.08M743.0 394.5h.08M748.4 394.5h.08M753.8 394.5h.08M759.2 394.5h.08M764.6 394.5h.08M770.0 394.5h.08M775.4 394.5h.08M780.8 394.5h.08M786.2 394.5h.08M791.5 394.5h.08M293.2 396.5h.08M298.6 396.5h.08M304.0 396.5h.08M309.4 396.5h.08M314.9 396.5h.08M320.3 396.5h.08M352.9 396.5h.08M510.3 396.5h.08M515.8 396.5h.08M521.2 396.5h.08M526.6 396.5h.08M532.1 396.5h.08M537.5 396.5h.08M542.9 396.5h.08M548.3 396.5h.08M553.8 396.5h.08M559.2 396.5h.08M564.6 396.5h.08M570.1 396.5h.08M575.5 396.5h.08M580.9 396.5h.08M586.4 396.5h.08M591.8 396.5h.08M597.2 396.5h.08M602.6 396.5h.08M608.1 396.5h.08M613.5 396.5h.08M618.9 396.5h.08M624.4 396.5h.08M629.8 396.5h.08M635.2 396.5h.08M646.1 396.5h.08M651.5 396.5h.08M656.9 396.5h.08M662.4 396.5h.08M667.8 396.5h.08M673.2 396.5h.08M678.7 396.5h.08M684.1 396.5h.08M689.5 396.5h.08M694.9 396.5h.08M700.4 396.5h.08M705.8 396.5h.08M711.2 396.5h.08M716.7 396.5h.08M722.1 396.5h.08M727.5 396.5h.08M732.9 396.5h.08M738.4 396.5h.08M743.8 396.5h.08M749.2 396.5h.08M754.7 396.5h.08M760.1 396.5h.08M765.5 396.5h.08M771.0 396.5h.08M776.4 396.5h.08M781.8 396.5h.08M787.2 396.5h.08M792.7 396.5h.08M285.6 398.6h.08M291.0 398.6h.08M296.5 398.6h.08M302.0 398.6h.08M307.4 398.6h.08M312.9 398.6h.08M318.4 398.6h.08M504.2 398.6h.08M509.6 398.6h.08M515.1 398.6h.08M520.5 398.6h.08M526.0 398.6h.08M531.5 398.6h.08M536.9 398.6h.08M542.4 398.6h.08M547.9 398.6h.08M553.3 398.6h.08M558.8 398.6h.08M564.3 398.6h.08M569.7 398.6h.08M575.2 398.6h.08M580.7 398.6h.08M586.1 398.6h.08M591.6 398.6h.08M597.1 398.6h.08M602.5 398.6h.08M613.4 398.6h.08M618.9 398.6h.08M624.4 398.6h.08M629.8 398.6h.08M635.3 398.6h.08M651.7 398.6h.08M657.2 398.6h.08M662.6 398.6h.08M668.1 398.6h.08M673.6 398.6h.08M679.0 398.6h.08M684.5 398.6h.08M690.0 398.6h.08M695.4 398.6h.08M700.9 398.6h.08M706.3 398.6h.08M711.8 398.6h.08M717.3 398.6h.08M722.7 398.6h.08M728.2 398.6h.08M733.7 398.6h.08M739.1 398.6h.08M744.6 398.6h.08M750.1 398.6h.08M755.5 398.6h.08M761.0 398.6h.08M766.5 398.6h.08M771.9 398.6h.08M777.4 398.6h.08M782.9 398.6h.08M788.3 398.6h.08M793.8 398.6h.08M294.4 400.6h.08M299.9 400.6h.08M305.4 400.6h.08M310.9 400.6h.08M503.4 400.6h.08M508.9 400.6h.08M514.4 400.6h.08M519.9 400.6h.08M525.4 400.6h.08M530.9 400.6h.08M536.4 400.6h.08M541.9 400.6h.08M547.4 400.6h.08M552.9 400.6h.08M558.4 400.6h.08M563.9 400.6h.08M569.4 400.6h.08M574.9 400.6h.08M580.4 400.6h.08M585.9 400.6h.08M591.4 400.6h.08M596.9 400.6h.08M602.4 400.6h.08M613.4 400.6h.08M618.9 400.6h.08M624.4 400.6h.08M629.9 400.6h.08M635.4 400.6h.08M640.9 400.6h.08M651.9 400.6h.08M679.4 400.6h.08M684.9 400.6h.08M690.4 400.6h.08M695.9 400.6h.08M701.4 400.6h.08M706.9 400.6h.08M712.4 400.6h.08M717.9 400.6h.08M723.4 400.6h.08M728.9 400.6h.08M734.4 400.6h.08M739.9 400.6h.08M745.4 400.6h.08M750.9 400.6h.08M756.4 400.6h.08M761.9 400.6h.08M767.4 400.6h.08M772.9 400.6h.08M778.4 400.6h.08M783.9 400.6h.08M789.4 400.6h.08M297.8 402.7h.08M303.3 402.7h.08M308.9 402.7h.08M347.6 402.7h.08M353.2 402.7h.08M497.1 402.7h.08M502.6 402.7h.08M508.1 402.7h.08M513.7 402.7h.08M519.2 402.7h.08M524.8 402.7h.08M530.3 402.7h.08M535.8 402.7h.08M541.4 402.7h.08M546.9 402.7h.08M552.4 402.7h.08M558.0 402.7h.08M563.5 402.7h.08M569.0 402.7h.08M574.6 402.7h.08M580.1 402.7h.08M585.6 402.7h.08M591.2 402.7h.08M596.7 402.7h.08M602.2 402.7h.08M607.8 402.7h.08M618.9 402.7h.08M624.4 402.7h.08M629.9 402.7h.08M635.5 402.7h.08M641.0 402.7h.08M646.5 402.7h.08M652.1 402.7h.08M657.6 402.7h.08M685.3 402.7h.08M690.8 402.7h.08M696.3 402.7h.08M701.9 402.7h.08M707.4 402.7h.08M713.0 402.7h.08M718.5 402.7h.08M724.0 402.7h.08M729.6 402.7h.08M735.1 402.7h.08M740.6 402.7h.08M746.2 402.7h.08M751.7 402.7h.08M757.2 402.7h.08M762.8 402.7h.08M768.3 402.7h.08M773.8 402.7h.08M779.4 402.7h.08M784.9 402.7h.08M295.7 404.7h.08M301.3 404.7h.08M306.9 404.7h.08M312.4 404.7h.08M329.1 404.7h.08M334.7 404.7h.08M362.6 404.7h.08M496.3 404.7h.08M501.8 404.7h.08M507.4 404.7h.08M513.0 404.7h.08M518.5 404.7h.08M524.1 404.7h.08M529.7 404.7h.08M535.3 404.7h.08M540.8 404.7h.08M546.4 404.7h.08M552.0 404.7h.08M557.5 404.7h.08M563.1 404.7h.08M568.7 404.7h.08M574.2 404.7h.08M579.8 404.7h.08M585.4 404.7h.08M591.0 404.7h.08M596.5 404.7h.08M602.1 404.7h.08M607.7 404.7h.08M618.8 404.7h.08M624.4 404.7h.08M629.9 404.7h.08M635.5 404.7h.08M641.1 404.7h.08M646.7 404.7h.08M652.2 404.7h.08M657.8 404.7h.08M696.8 404.7h.08M702.4 404.7h.08M707.9 404.7h.08M713.5 404.7h.08M719.1 404.7h.08M735.8 404.7h.08M741.4 404.7h.08M746.9 404.7h.08M752.5 404.7h.08M758.1 404.7h.08M763.6 404.7h.08M774.8 404.7h.08M299.2 406.8h.08M304.8 406.8h.08M310.4 406.8h.08M316.0 406.8h.08M321.6 406.8h.08M327.3 406.8h.08M366.5 406.8h.08M372.1 406.8h.08M495.4 406.8h.08M501.0 406.8h.08M506.6 406.8h.08M512.2 406.8h.08M517.8 406.8h.08M523.5 406.8h.08M529.1 406.8h.08M534.7 406.8h.08M540.3 406.8h.08M545.9 406.8h.08M551.5 406.8h.08M557.1 406.8h.08M562.7 406.8h.08M568.3 406.8h.08M573.9 406.8h.08M579.5 406.8h.08M585.1 406.8h.08M590.7 406.8h.08M596.3 406.8h.08M601.9 406.8h.08M607.5 406.8h.08M613.1 406.8h.08M624.4 406.8h.08M630.0 406.8h.08M635.6 406.8h.08M641.2 406.8h.08M646.8 406.8h.08M652.4 406.8h.08M697.2 406.8h.08M702.8 406.8h.08M708.4 406.8h.08M714.1 406.8h.08M742.1 406.8h.08M747.7 406.8h.08M753.3 406.8h.08M758.9 406.8h.08M764.5 406.8h.08M775.7 406.8h.08M308.4 408.9h.08M314.1 408.9h.08M319.7 408.9h.08M325.4 408.9h.08M494.6 408.9h.08M500.2 408.9h.08M505.9 408.9h.08M511.5 408.9h.08M517.1 408.9h.08M522.8 408.9h.08M528.4 408.9h.08M534.1 408.9h.08M539.7 408.9h.08M545.4 408.9h.08M551.0 408.9h.08M556.6 408.9h.08M562.3 408.9h.08M567.9 408.9h.08M573.6 408.9h.08M579.2 408.9h.08M584.8 408.9h.08M590.5 408.9h.08M596.1 408.9h.08M601.8 408.9h.08M607.4 408.9h.08M613.0 408.9h.08M630.0 408.9h.08M635.6 408.9h.08M641.3 408.9h.08M697.7 408.9h.08M703.3 408.9h.08M708.9 408.9h.08M742.8 408.9h.08M748.4 408.9h.08M754.1 408.9h.08M759.7 408.9h.08M765.4 408.9h.08M771.0 408.9h.08M323.4 411.0h.08M329.1 411.0h.08M334.8 411.0h.08M493.7 411.0h.08M499.4 411.0h.08M505.1 411.0h.08M510.8 411.0h.08M516.4 411.0h.08M522.1 411.0h.08M527.8 411.0h.08M533.5 411.0h.08M539.1 411.0h.08M544.8 411.0h.08M550.5 411.0h.08M556.2 411.0h.08M561.8 411.0h.08M567.5 411.0h.08M573.2 411.0h.08M578.9 411.0h.08M584.6 411.0h.08M590.2 411.0h.08M595.9 411.0h.08M601.6 411.0h.08M607.3 411.0h.08M612.9 411.0h.08M618.6 411.0h.08M630.0 411.0h.08M635.6 411.0h.08M698.1 411.0h.08M703.8 411.0h.08M709.4 411.0h.08M754.8 411.0h.08M760.5 411.0h.08M766.2 411.0h.08M771.9 411.0h.08M805.9 411.0h.08M332.9 413.2h.08M492.9 413.2h.08M498.6 413.2h.08M504.3 413.2h.08M510.0 413.2h.08M515.7 413.2h.08M521.4 413.2h.08M527.1 413.2h.08M532.9 413.2h.08M538.6 413.2h.08M544.3 413.2h.08M550.0 413.2h.08M555.7 413.2h.08M561.4 413.2h.08M567.1 413.2h.08M572.8 413.2h.08M578.5 413.2h.08M584.3 413.2h.08M590.0 413.2h.08M595.7 413.2h.08M601.4 413.2h.08M607.1 413.2h.08M612.8 413.2h.08M618.5 413.2h.08M624.2 413.2h.08M704.2 413.2h.08M767.0 413.2h.08M772.7 413.2h.08M812.7 413.2h.08","M331.1 415.3h.08M354.1 415.3h.08M359.8 415.3h.08M365.6 415.3h.08M371.3 415.3h.08M377.1 415.3h.08M382.8 415.3h.08M497.7 415.3h.08M503.5 415.3h.08M509.2 415.3h.08M515.0 415.3h.08M520.7 415.3h.08M526.5 415.3h.08M532.2 415.3h.08M538.0 415.3h.08M543.7 415.3h.08M549.5 415.3h.08M555.2 415.3h.08M561.0 415.3h.08M566.7 415.3h.08M572.5 415.3h.08M578.2 415.3h.08M583.9 415.3h.08M589.7 415.3h.08M595.4 415.3h.08M601.2 415.3h.08M606.9 415.3h.08M612.7 415.3h.08M618.4 415.3h.08M624.2 415.3h.08M629.9 415.3h.08M635.7 415.3h.08M641.4 415.3h.08M704.6 415.3h.08M767.8 415.3h.08M346.6 417.5h.08M352.3 417.5h.08M358.1 417.5h.08M363.9 417.5h.08M369.7 417.5h.08M375.5 417.5h.08M381.3 417.5h.08M387.0 417.5h.08M496.9 417.5h.08M502.7 417.5h.08M508.5 417.5h.08M514.2 417.5h.08M520.0 417.5h.08M525.8 417.5h.08M531.6 417.5h.08M537.4 417.5h.08M543.2 417.5h.08M548.9 417.5h.08M554.7 417.5h.08M560.5 417.5h.08M566.3 417.5h.08M572.1 417.5h.08M577.8 417.5h.08M583.6 417.5h.08M589.4 417.5h.08M595.2 417.5h.08M601.0 417.5h.08M606.8 417.5h.08M612.5 417.5h.08M618.3 417.5h.08M624.1 417.5h.08M629.9 417.5h.08M635.7 417.5h.08M710.8 417.5h.08M757.1 417.5h.08M809.1 417.5h.08M814.9 417.5h.08M350.6 419.7h.08M356.4 419.7h.08M362.2 419.7h.08M368.1 419.7h.08M373.9 419.7h.08M379.7 419.7h.08M385.5 419.7h.08M391.3 419.7h.08M397.1 419.7h.08M501.9 419.7h.08M507.7 419.7h.08M513.5 419.7h.08M519.3 419.7h.08M525.1 419.7h.08M536.8 419.7h.08M542.6 419.7h.08M548.4 419.7h.08M554.2 419.7h.08M560.0 419.7h.08M565.9 419.7h.08M571.7 419.7h.08M577.5 419.7h.08M583.3 419.7h.08M589.1 419.7h.08M594.9 419.7h.08M600.8 419.7h.08M606.6 419.7h.08M612.4 419.7h.08M618.2 419.7h.08M624.0 419.7h.08M629.8 419.7h.08M635.7 419.7h.08M763.6 419.7h.08M798.5 419.7h.08M816.0 419.7h.08M348.9 421.9h.08M354.7 421.9h.08M360.6 421.9h.08M366.4 421.9h.08M372.3 421.9h.08M378.1 421.9h.08M384.0 421.9h.08M389.8 421.9h.08M395.7 421.9h.08M401.5 421.9h.08M547.9 421.9h.08M553.7 421.9h.08M559.6 421.9h.08M565.4 421.9h.08M571.3 421.9h.08M577.1 421.9h.08M583.0 421.9h.08M588.8 421.9h.08M594.7 421.9h.08M600.5 421.9h.08M606.4 421.9h.08M612.2 421.9h.08M618.1 421.9h.08M623.9 421.9h.08M629.8 421.9h.08M752.7 421.9h.08M764.4 421.9h.08M793.7 421.9h.08M799.5 421.9h.08M341.2 424.1h.08M347.1 424.1h.08M353.0 424.1h.08M358.9 424.1h.08M364.8 424.1h.08M370.7 424.1h.08M376.5 424.1h.08M382.4 424.1h.08M388.3 424.1h.08M394.2 424.1h.08M400.1 424.1h.08M406.0 424.1h.08M547.3 424.1h.08M553.2 424.1h.08M559.1 424.1h.08M565.0 424.1h.08M570.8 424.1h.08M576.7 424.1h.08M582.6 424.1h.08M588.5 424.1h.08M594.4 424.1h.08M600.3 424.1h.08M606.2 424.1h.08M612.1 424.1h.08M617.9 424.1h.08M623.8 424.1h.08M759.3 424.1h.08M782.8 424.1h.08M788.7 424.1h.08M794.6 424.1h.08M800.5 424.1h.08M818.1 424.1h.08M333.5 426.3h.08M339.4 426.3h.08M345.3 426.3h.08M351.3 426.3h.08M357.2 426.3h.08M363.1 426.3h.08M369.0 426.3h.08M375.0 426.3h.08M380.9 426.3h.08M386.8 426.3h.08M392.7 426.3h.08M398.6 426.3h.08M404.6 426.3h.08M546.7 426.3h.08M552.6 426.3h.08M558.6 426.3h.08M564.5 426.3h.08M570.4 426.3h.08M576.3 426.3h.08M582.3 426.3h.08M588.2 426.3h.08M594.1 426.3h.08M600.0 426.3h.08M606.0 426.3h.08M611.9 426.3h.08M617.8 426.3h.08M765.9 426.3h.08M783.6 426.3h.08M789.6 426.3h.08M795.5 426.3h.08M801.4 426.3h.08M807.3 426.3h.08M837.0 426.3h.08M337.6 428.6h.08M343.6 428.6h.08M349.5 428.6h.08M355.5 428.6h.08M361.4 428.6h.08M367.4 428.6h.08M373.3 428.6h.08M379.3 428.6h.08M385.3 428.6h.08M391.2 428.6h.08M397.2 428.6h.08M403.1 428.6h.08M409.1 428.6h.08M415.1 428.6h.08M421.0 428.6h.08M546.1 428.6h.08M552.1 428.6h.08M558.1 428.6h.08M564.0 428.6h.08M570.0 428.6h.08M575.9 428.6h.08M581.9 428.6h.08M587.8 428.6h.08M593.8 428.6h.08M599.8 428.6h.08M605.7 428.6h.08M611.7 428.6h.08M617.6 428.6h.08M766.6 428.6h.08M772.6 428.6h.08M790.4 428.6h.08M796.4 428.6h.08M808.3 428.6h.08M838.1 428.6h.08M850.0 428.6h.08M856.0 428.6h.08M329.8 430.9h.08M335.8 430.9h.08M341.8 430.9h.08M347.8 430.9h.08M353.8 430.9h.08M359.8 430.9h.08M365.7 430.9h.08M371.7 430.9h.08M377.7 430.9h.08M383.7 430.9h.08M389.7 430.9h.08M395.7 430.9h.08M401.7 430.9h.08M407.7 430.9h.08M413.7 430.9h.08M419.7 430.9h.08M425.7 430.9h.08M431.7 430.9h.08M551.5 430.9h.08M557.5 430.9h.08M563.5 430.9h.08M569.5 430.9h.08M575.5 430.9h.08M581.5 430.9h.08M587.5 430.9h.08M593.5 430.9h.08M599.5 430.9h.08M605.5 430.9h.08M611.5 430.9h.08M773.3 430.9h.08M809.3 430.9h.08M851.2 430.9h.08M857.2 430.9h.08M863.2 430.9h.08M869.2 430.9h.08M327.9 433.2h.08M333.9 433.2h.08M340.0 433.2h.08M346.0 433.2h.08M352.0 433.2h.08M358.1 433.2h.08M364.1 433.2h.08M370.1 433.2h.08M376.1 433.2h.08M382.2 433.2h.08M388.2 433.2h.08M394.2 433.2h.08M400.3 433.2h.08M406.3 433.2h.08M412.3 433.2h.08M418.3 433.2h.08M424.4 433.2h.08M430.4 433.2h.08M436.4 433.2h.08M557.0 433.2h.08M563.0 433.2h.08M569.1 433.2h.08M575.1 433.2h.08M581.1 433.2h.08M587.2 433.2h.08M593.2 433.2h.08M599.2 433.2h.08M605.2 433.2h.08M611.3 433.2h.08M780.1 433.2h.08M786.1 433.2h.08M792.1 433.2h.08M858.5 433.2h.08M864.5 433.2h.08M870.5 433.2h.08M332.1 435.5h.08M338.2 435.5h.08M344.2 435.5h.08M350.3 435.5h.08M356.4 435.5h.08M362.4 435.5h.08M368.5 435.5h.08M374.5 435.5h.08M380.6 435.5h.08M386.7 435.5h.08M392.7 435.5h.08M398.8 435.5h.08M404.9 435.5h.08M410.9 435.5h.08M417.0 435.5h.08M423.1 435.5h.08M429.1 435.5h.08M556.5 435.5h.08M562.5 435.5h.08M568.6 435.5h.08M574.7 435.5h.08M580.7 435.5h.08M586.8 435.5h.08M592.9 435.5h.08M598.9 435.5h.08M605.0 435.5h.08M611.0 435.5h.08M823.3 435.5h.08M865.7 435.5h.08M877.9 435.5h.08M330.2 437.8h.08M336.3 437.8h.08M342.4 437.8h.08M348.5 437.8h.08M354.6 437.8h.08M360.7 437.8h.08M366.8 437.8h.08M372.9 437.8h.08M379.0 437.8h.08M385.1 437.8h.08M391.2 437.8h.08M397.3 437.8h.08M403.4 437.8h.08M409.5 437.8h.08M415.6 437.8h.08M421.7 437.8h.08M427.8 437.8h.08M555.9 437.8h.08M562.0 437.8h.08M568.1 437.8h.08M574.2 437.8h.08M580.3 437.8h.08M586.4 437.8h.08M592.5 437.8h.08M598.6 437.8h.08M604.7 437.8h.08M610.8 437.8h.08M616.9 437.8h.08M867.0 437.8h.08M334.5 440.1h.08M340.6 440.1h.08M346.8 440.1h.08M352.9 440.1h.08M359.1 440.1h.08M365.2 440.1h.08M371.3 440.1h.08M377.5 440.1h.08M383.6 440.1h.08M389.7 440.1h.08M395.9 440.1h.08M402.0 440.1h.08M408.1 440.1h.08M414.3 440.1h.08M420.4 440.1h.08M555.4 440.1h.08M561.5 440.1h.08M567.6 440.1h.08M573.8 440.1h.08M579.9 440.1h.08M586.0 440.1h.08M592.2 440.1h.08M598.3 440.1h.08M604.4 440.1h.08M610.6 440.1h.08M616.7 440.1h.08M843.7 440.1h.08M849.8 440.1h.08M868.2 440.1h.08M332.7 442.5h.08M338.8 442.5h.08M345.0 442.5h.08M351.2 442.5h.08M357.4 442.5h.08M363.5 442.5h.08M369.7 442.5h.08M375.9 442.5h.08M382.0 442.5h.08M388.2 442.5h.08M394.4 442.5h.08M400.5 442.5h.08M406.7 442.5h.08M412.9 442.5h.08M419.1 442.5h.08M548.6 442.5h.08M554.8 442.5h.08M561.0 442.5h.08M567.1 442.5h.08M573.3 442.5h.08M579.5 442.5h.08M585.6 442.5h.08M591.8 442.5h.08M598.0 442.5h.08M604.1 442.5h.08M610.3 442.5h.08M616.5 442.5h.08M635.0 442.5h.08M641.2 442.5h.08M826.3 442.5h.08M832.4 442.5h.08M838.6 442.5h.08M844.8 442.5h.08M850.9 442.5h.08M869.5 442.5h.08M875.6 442.5h.08M343.2 444.8h.08M349.4 444.8h.08M355.6 444.8h.08M361.8 444.8h.08M368.1 444.8h.08M374.3 444.8h.08M380.5 444.8h.08M386.7 444.8h.08M392.9 444.8h.08M399.1 444.8h.08M405.3 444.8h.08M411.5 444.8h.08M417.7 444.8h.08M548.0 444.8h.08M554.2 444.8h.08M560.4 444.8h.08M566.6 444.8h.08M572.8 444.8h.08M579.0 444.8h.08M585.2 444.8h.08M591.4 444.8h.08M597.6 444.8h.08M603.8 444.8h.08M610.1 444.8h.08M628.7 444.8h.08M634.9 444.8h.08M821.0 444.8h.08M827.2 444.8h.08M833.4 444.8h.08M839.6 444.8h.08M845.8 444.8h.08M852.1 444.8h.08M858.3 444.8h.08M870.7 444.8h.08M876.9 444.8h.08M341.4 447.2h.08M347.7 447.2h.08M353.9 447.2h.08M360.2 447.2h.08M366.4 447.2h.08M372.6 447.2h.08M378.9 447.2h.08M385.1 447.2h.08M391.4 447.2h.08M397.6 447.2h.08M403.8 447.2h.08M410.1 447.2h.08M416.3 447.2h.08M553.6 447.2h.08M559.9 447.2h.08M566.1 447.2h.08M572.3 447.2h.08M578.6 447.2h.08M584.8 447.2h.08M591.1 447.2h.08M597.3 447.2h.08M603.5 447.2h.08M628.5 447.2h.08M634.7 447.2h.08M822.0 447.2h.08M828.2 447.2h.08M834.4 447.2h.08M840.7 447.2h.08M846.9 447.2h.08M853.2 447.2h.08M859.4 447.2h.08M865.6 447.2h.08M871.9 447.2h.08M878.1 447.2h.08M884.4 447.2h.08M339.6 449.6h.08M345.9 449.6h.08M352.2 449.6h.08M358.5 449.6h.08M364.7 449.6h.08M371.0 449.6h.08M377.3 449.6h.08M383.6 449.6h.08M389.8 449.6h.08M396.1 449.6h.08M402.4 449.6h.08M408.7 449.6h.08M553.0 449.6h.08M559.3 449.6h.08M565.6 449.6h.08M571.8 449.6h.08M578.1 449.6h.08M584.4 449.6h.08M590.7 449.6h.08M596.9 449.6h.08M603.2 449.6h.08M628.3 449.6h.08M634.6 449.6h.08M804.0 449.6h.08M810.3 449.6h.08M816.6 449.6h.08M822.9 449.6h.08M829.1 449.6h.08M835.4 449.6h.08M841.7 449.6h.08M848.0 449.6h.08M854.2 449.6h.08M860.5 449.6h.08M866.8 449.6h.08M873.1 449.6h.08M879.3 449.6h.08M885.6 449.6h.08","M337.8 452.0h.08M344.1 452.0h.08M350.5 452.0h.08M356.8 452.0h.08M363.1 452.0h.08M369.4 452.0h.08M375.7 452.0h.08M382.0 452.0h.08M388.3 452.0h.08M394.6 452.0h.08M552.4 452.0h.08M558.7 452.0h.08M565.0 452.0h.08M571.3 452.0h.08M577.6 452.0h.08M584.0 452.0h.08M590.3 452.0h.08M596.6 452.0h.08M602.9 452.0h.08M628.1 452.0h.08M634.4 452.0h.08M804.8 452.0h.08M811.2 452.0h.08M817.5 452.0h.08M823.8 452.0h.08M830.1 452.0h.08M836.4 452.0h.08M842.7 452.0h.08M849.0 452.0h.08M855.3 452.0h.08M861.6 452.0h.08M868.0 452.0h.08M874.3 452.0h.08M880.6 452.0h.08M886.9 452.0h.08M893.2 452.0h.08M336.0 454.5h.08M342.4 454.5h.08M348.7 454.5h.08M355.1 454.5h.08M361.4 454.5h.08M367.7 454.5h.08M374.1 454.5h.08M380.4 454.5h.08M386.8 454.5h.08M551.8 454.5h.08M558.1 454.5h.08M564.5 454.5h.08M570.8 454.5h.08M577.2 454.5h.08M583.5 454.5h.08M589.9 454.5h.08M596.2 454.5h.08M805.6 454.5h.08M812.0 454.5h.08M818.3 454.5h.08M824.7 454.5h.08M831.0 454.5h.08M837.4 454.5h.08M843.7 454.5h.08M850.1 454.5h.08M856.4 454.5h.08M862.7 454.5h.08M869.1 454.5h.08M875.4 454.5h.08M881.8 454.5h.08M888.1 454.5h.08M894.5 454.5h.08M900.8 454.5h.08M334.2 456.9h.08M340.6 456.9h.08M346.9 456.9h.08M353.3 456.9h.08M359.7 456.9h.08M366.1 456.9h.08M372.5 456.9h.08M378.9 456.9h.08M385.2 456.9h.08M557.5 456.9h.08M563.9 456.9h.08M570.3 456.9h.08M576.7 456.9h.08M583.1 456.9h.08M589.4 456.9h.08M806.4 456.9h.08M812.8 456.9h.08M819.2 456.9h.08M825.6 456.9h.08M831.9 456.9h.08M838.3 456.9h.08M844.7 456.9h.08M851.1 456.9h.08M857.5 456.9h.08M863.8 456.9h.08M870.2 456.9h.08M876.6 456.9h.08M883.0 456.9h.08M889.4 456.9h.08M895.7 456.9h.08M902.1 456.9h.08M332.3 459.4h.08M338.8 459.4h.08M345.2 459.4h.08M351.6 459.4h.08M358.0 459.4h.08M364.4 459.4h.08M370.8 459.4h.08M377.3 459.4h.08M556.9 459.4h.08M563.3 459.4h.08M569.8 459.4h.08M576.2 459.4h.08M582.6 459.4h.08M589.0 459.4h.08M813.6 459.4h.08M820.0 459.4h.08M826.4 459.4h.08M832.8 459.4h.08M839.3 459.4h.08M845.7 459.4h.08M852.1 459.4h.08M858.5 459.4h.08M864.9 459.4h.08M871.3 459.4h.08M877.8 459.4h.08M884.2 459.4h.08M890.6 459.4h.08M897.0 459.4h.08M903.4 459.4h.08M330.5 461.9h.08M336.9 461.9h.08M343.4 461.9h.08M349.9 461.9h.08M356.3 461.9h.08M362.8 461.9h.08M369.2 461.9h.08M375.7 461.9h.08M562.8 461.9h.08M569.2 461.9h.08M575.7 461.9h.08M582.1 461.9h.08M814.4 461.9h.08M820.8 461.9h.08M827.3 461.9h.08M833.7 461.9h.08M859.6 461.9h.08M866.0 461.9h.08M872.5 461.9h.08M878.9 461.9h.08M885.4 461.9h.08M891.8 461.9h.08M898.3 461.9h.08M904.7 461.9h.08M328.6 464.4h.08M335.1 464.4h.08M341.6 464.4h.08M348.1 464.4h.08M354.6 464.4h.08M367.6 464.4h.08M562.2 464.4h.08M815.2 464.4h.08M867.1 464.4h.08M873.6 464.4h.08M880.0 464.4h.08M886.5 464.4h.08M893.0 464.4h.08M899.5 464.4h.08M320.2 466.9h.08M326.8 466.9h.08M333.3 466.9h.08M339.8 466.9h.08M346.3 466.9h.08M352.9 466.9h.08M359.4 466.9h.08M874.6 466.9h.08M881.2 466.9h.08M887.7 466.9h.08M894.2 466.9h.08M900.7 466.9h.08M318.3 469.4h.08M324.9 469.4h.08M331.4 469.4h.08M338.0 469.4h.08M344.6 469.4h.08M351.1 469.4h.08M967.5 469.4h.08M974.1 469.4h.08M316.4 472.0h.08M323.0 472.0h.08M329.6 472.0h.08M336.2 472.0h.08M342.8 472.0h.08M890.0 472.0h.08M962.5 472.0h.08M969.1 472.0h.08M314.5 474.6h.08M321.1 474.6h.08M327.7 474.6h.08M334.3 474.6h.08M897.7 474.6h.08M964.0 474.6h.08M312.5 477.1h.08M319.2 477.1h.08M325.8 477.1h.08M952.2 477.1h.08M958.9 477.1h.08M310.6 479.7h.08M317.3 479.7h.08M324.0 479.7h.08M301.9 482.4h.08M308.6 482.4h.08M315.3 482.4h.08M692.4 482.4h.08M299.8 485.0h.08M306.6 485.0h.08M313.4 485.0h.08M340.5 485.0h.08M311.4 487.6h.08"];
+
+function enterpriseWorldFloor(svg){
+  const floor=advancedSVG("g",{class:"ent-world-floor"});
+  // Perspective ground plane, not a map of configured endpoints.
+  floor.append(advancedSVG("path",{class:"ent-floor-plane",d:"M180 349 H820 L1000 500 H0Z"}));
+  const grid=advancedSVG("g",{class:"ent-floor-grid"});
+  for(let i=0;i<17;i++){const x=i*68-44;grid.append(advancedSVG("path",{d:"M"+x+" 500 L"+(x*.58+210)+" 349"}));}
+  for(const y of [349,360,374,390,409,434,465,499])grid.append(advancedSVG("path",{d:"M0 "+y+" H1000"}));
+  floor.append(grid);
+  const map=advancedSVG("g",{class:"ent-world-map"});
+  enterpriseLandDots.forEach((d,i)=>map.append(advancedSVG("path",{class:"ent-world-dots ent-world-depth-"+i,d})));
+  floor.append(map);svg.append(floor);
+}
 function enterpriseGlassGradient(kind){
-  return advancedSVG("defs",{},[advancedSVG("linearGradient",{id:"ent-glass-"+kind,x1:0,y1:0,x2:0,y2:1},[
-    advancedSVG("stop",{offset:"0%",class:"ent-glass-stop-bright"}),
-    advancedSVG("stop",{offset:"46%",class:"ent-glass-stop-dim"}),
-    advancedSVG("stop",{offset:"100%",class:"ent-glass-stop-bottom"})
-  ])]);
+  const defs=advancedSVG("defs");
+  const stops=(name,vector,items)=>{
+    const g=advancedSVG("linearGradient",{id:"ent-"+name+"-"+kind,...vector});
+    for(const [offset,cls] of items)g.append(advancedSVG("stop",{offset,class:cls}));
+    defs.append(g);
+  };
+  stops("glass",{x1:"0",y1:"0",x2:".2",y2:"1"},[["0%","ent-face-bright"],["18%","ent-face-blue"],["48%","ent-face-dark"],["78%","ent-face-dark"],["100%","ent-face-foot"]]);
+  stops("rim",{x1:"0",y1:"0",x2:"1",y2:"1"},[["0%","ent-rim-white"],["22%","ent-rim-blue"],["50%","ent-rim-dim"],["77%","ent-rim-blue"],["100%","ent-rim-white"]]);
+  stops("reflect",{x1:"0",y1:"0",x2:"1",y2:"1"},[["0%","ent-reflect-white"],["18%","ent-reflect-clear"],["65%","ent-reflect-clear"],["100%","ent-reflect-blue"]]);
+  stops("tube",{x1:"0",y1:"0",x2:"0",y2:"1"},[["0%","ent-tube-rim"],["18%","ent-tube-soft"],["52%","ent-tube-dim"],["87%","ent-tube-soft"],["100%","ent-tube-rim"]]);
+  stops("base",{x1:"0",y1:"0",x2:"0",y2:"1"},[["0%","ent-dock-shine"],["38%","ent-dock-side"],["100%","ent-dock-dark"]]);
+  const glow=advancedSVG("radialGradient",{id:"ent-dock-glow-"+kind},[
+    advancedSVG("stop",{offset:"0%","stop-color":"#ffdc81","stop-opacity":".88"}),
+    advancedSVG("stop",{offset:"18%","stop-color":"#ff842f","stop-opacity":".7"}),
+    advancedSVG("stop",{offset:"55%","stop-color":"#ff7829","stop-opacity":".23"}),
+    advancedSVG("stop",{offset:"100%","stop-color":"#ff7829","stop-opacity":"0"})]);
+  defs.append(glow);return defs;
 }
-function enterpriseGlassPane(svg,x1,x2,top,bottom,skew=0){
-  svg.append(advancedSVG("polygon",{points:[x1,top,x2,top+skew,x2,bottom+skew,x1,bottom].join(" "),class:"ent-glass-pane"}));
+function roundedQuad(points,r=10){
+  const near=(a,b)=>{const d=Math.hypot(b[0]-a[0],b[1]-a[1]),w=Math.min(.46,r/Math.max(1,d));return [a[0]+(b[0]-a[0])*w,a[1]+(b[1]-a[1])*w]};
+  let d="M"+near(points[0],points[3]).join(" ");
+  points.forEach((q,i)=>{const next=near(q,points[(i+1)%4]),prev=near(q,points[(i+3)%4]);if(i)d+=" L"+prev.join(" ");d+=" Q"+q.join(" ")+" "+next.join(" ");});
+  return d+"Z";
 }
-function enterpriseFloor(svg){
-  const grid=advancedSVG("g",{class:"ent-stage-grid"});
-  for(let i=0;i<15;i++){const x=i*100-200;grid.append(advancedSVG("path",{d:"M"+x+" 500 L"+(x*.48+260)+" 360"}));}
-  for(let i=0;i<8;i++){const y=365+i*i*2.7;grid.append(advancedSVG("path",{d:"M0 "+y+" H1000"}));}
-  svg.append(grid);
-  // A dotted terrestrial silhouette is purely illustrative, without assigning endpoints to locations.
-  const defs=advancedSVG("defs",{},[advancedSVG("pattern",{id:"ent-map-dots",width:7,height:7,patternUnits:"userSpaceOnUse"},[advancedSVG("circle",{cx:2.5,cy:2.5,r:1.55,class:"ent-map-dot"})])]);
-  svg.append(defs);
-  const map=advancedSVG("g",{class:"ent-map-shape",transform:"translate(115 384) scale(.8 .36)",fill:"url(#ent-map-dots)"});
-  const shapes=["M5 38 38 13 95 5 148 18 174 32 211 29 234 43 198 55 194 83 165 101 153 126 134 129 114 110 75 110 43 84 19 75Z","M156 126 191 119 229 138 243 166 221 221 193 259 169 213 161 173 139 142Z","M261 26 281 6 323 10 332 39 301 62 274 49Z","M399 49 439 24 478 27 502 48 529 36 576 16 620 17 664 4 720 26 778 26 825 48 913 36 964 60 932 86 886 82 862 103 814 112 800 144 765 142 725 110 697 145 671 147 652 112 624 105 603 81 553 91 522 79 494 94 470 78 432 85 405 67Z","M441 91 489 84 540 107 554 151 521 207 490 245 465 216 446 165 420 125Z","M783 190 823 158 876 166 911 198 903 236 864 249 816 234 788 217Z"];
-  for(const d of shapes)map.append(advancedSVG("path",{d}));svg.append(map);
+function enterpriseGlassPane(svg,kind,points,tone="blue"){
+  const face=roundedQuad(points,11);
+  const g=advancedSVG("g",{class:"ent-bevel-panel ent-bevel-"+tone});
+  g.append(advancedSVG("path",{class:"ent-pane-thickness",d:face,transform:"translate(3 5)"}));
+  g.append(advancedSVG("path",{class:"ent-pane-outer",d:face,fill:"url(#ent-glass-"+kind+")",stroke:"url(#ent-rim-"+kind+")"}));
+  g.append(advancedSVG("path",{class:"ent-pane-reflection",d:face,fill:"url(#ent-reflect-"+kind+")"}));
+  // Interior bevel follows each perspective corner.
+  const cx=points.reduce((s,p)=>s+p[0],0)/4,cy=points.reduce((s,p)=>s+p[1],0)/4;
+  const inner=points.map(([x,y])=>[cx+(x-cx)*.975,cy+(y-cy)*.982]);
+  g.append(advancedSVG("path",{class:"ent-pane-inset",d:roundedQuad(inner,8)}));
+  const [a,b,c,d]=points;
+  g.append(advancedSVG("path",{class:"ent-pane-leading-edge",d:"M"+(a[0]+3)+" "+(a[1]+85)+" V"+(a[1]+13)+" Q"+a.join(" ")+" "+(a[0]+15)+" "+(a[1]+2)+" L"+(a[0]+(b[0]-a[0])*.65)+" "+(a[1]+(b[1]-a[1])*.65)}));
+  g.append(advancedSVG("path",{class:"ent-pane-trailing-edge",d:"M"+(d[0]+13)+" "+(d[1]-3)+" L"+(c[0]-12)+" "+(c[1]-3)+" Q"+c.join(" ")+" "+(c[0]-2)+" "+(c[1]-15)+" L"+(c[0]-2)+" "+(c[1]-59)}));
+  svg.append(g);
 }
-function enterpriseRouteGlass(svg){
-  const floor=advancedSVG("g",{class:"ent-route-grid"});for(let i=0;i<14;i++){const x=75*i;floor.append(advancedSVG("path",{d:"M"+x+" 500 L"+(x*.55+225)+" 285"}));}for(let i=0;i<7;i++){const y=290+i*i*5.5;floor.append(advancedSVG("path",{d:"M0 "+y+" H1000"}));}svg.append(floor);
-  for(const [x,w,y] of [[255,126,126],[425,132,88],[590,140,110]]){
-    svg.append(advancedSVG("polygon",{class:"ent-route-plane",points:[x,y,x+w,y+35,x+w,365,x,335].join(" ")}));
-  }
+const entRouteShape=[[157,341],[208,312,252,338,326,327],[410,306,442,268,491,281],[567,300,619,299,687,254],[739,212,793,244,879,256]];
+function entRouteCurve(offset=0){
+  return "M"+entRouteShape[0][0]+" "+(entRouteShape[0][1]+offset)+entRouteShape.slice(1).map(s=>"C"+s.map((v,i)=>i%2?v+offset:v).join(" ")).join(" ");
+}
+function entTubeEnvelope(){
+  let d=entRouteCurve(-45),end=entRouteShape.at(-1);
+  d+=" L"+end[4]+" "+(end[5]+45);
+  for(let i=entRouteShape.length-1;i>=1;i--){
+    const s=entRouteShape[i],prev=entRouteShape[i-1],px=prev.length===2?prev[0]:prev[4],py=prev.at(-1);
+    d+=" C"+[s[2],s[3]+45,s[0],s[1]+45,px,py+45].join(" ");
+  }return d+"Z";
+}
+function enterpriseRouteGlassVector(svg,kind){
+  const floor=advancedSVG("g",{class:"ent-route-floor"});
+  floor.append(advancedSVG("path",{class:"ent-floor-plane",d:"M220 258 H780 L1000 500 H0Z"}));
+  const grid=advancedSVG("g",{class:"ent-route-grid-v2"});
+  for(let i=0;i<15;i++){const x=75*i-25;grid.append(advancedSVG("path",{d:"M"+x+" 500 L"+(x*.55+225)+" 258"}));}
+  for(const y of [260,274,292,315,344,379,424,477,500])grid.append(advancedSVG("path",{d:"M0 "+y+" H1000"}));
+  floor.append(grid);svg.append(floor);
   for(const cx of [112,888]){
-    svg.append(advancedSVG("ellipse",{class:"ent-route-base",cx,cy:326,rx:75,ry:27}));
-    svg.append(advancedSVG("ellipse",{class:"ent-route-dock",cx,cy:313,rx:54,ry:17}));
-    svg.append(advancedSVG("ellipse",{class:"ent-route-ring",cx,cy:310,rx:31,ry:9}));
+    const g=advancedSVG("g",{class:"ent-dock-unit"});
+    g.append(advancedSVG("ellipse",{class:"ent-dock-ground-light",cx,cy:343,rx:103,ry:45,fill:"url(#ent-dock-glow-"+kind+")"}));
+    g.append(advancedSVG("path",{class:"ent-dock-cylinder",d:"M"+(cx-54)+" 310 A54 18 0 0 1 "+(cx+54)+" 310 V337 A54 19 0 0 1 "+(cx-54)+" 337Z",fill:"url(#ent-base-"+kind+")"}));
+    g.append(advancedSVG("ellipse",{class:"ent-dock-top",cx,cy:309,rx:54,ry:18}));
+    g.append(advancedSVG("ellipse",{class:"ent-dock-lit-rim",cx,cy:309,rx:31,ry:10}));
+    g.append(advancedSVG("ellipse",{class:"ent-dock-hot-center",cx,cy:309,rx:21,ry:6}));
+    svg.append(g);
   }
+  enterpriseGlassPane(svg,kind,[[250,108],[382,153],[382,365],[250,320]],"cyan");
+  enterpriseGlassPane(svg,kind,[[430,90],[577,132],[577,378],[430,334]],"blue");
+  enterpriseGlassPane(svg,kind,[[597,80],[746,121],[746,359],[597,318]],"violet");
+  svg.append(advancedSVG("path",{class:"ent-route-envelope",d:entTubeEnvelope(),fill:"url(#ent-tube-"+kind+")"}));
+  // Faint transparent cross sections help convey the cutaway volume.
+  for(const [x,y,w] of [[255,284,12],[315,267,15],[382,258,17],[445,252,17],[510,261,17],[577,246,16],[640,225,17],[705,223,16],[746,235,14]]){
+    svg.append(advancedSVG("ellipse",{class:"ent-envelope-section",cx:x,cy:y,rx:w,ry:44}));
+  }
+}
+function enterpriseRouteGlass(svg,kind){
+  const fallback=advancedSVG("g",{class:"ent-route-vector-fallback"});
+  enterpriseRouteGlassVector(fallback,kind);svg.append(fallback);
+  const art=advancedSVG("image",{class:"ent-cutaway-img",href:"/kerov-route-draft.webp",x:0,y:87,width:1000,height:375,preserveAspectRatio:"none"});
+  art.addEventListener("error",()=>{svg.classList.add("ent-art-missing");});
+  svg.append(art);
+}
+function entFabricPath(i,offset=0){
+  // Permute the *actual* endpoints in their visual panes so the route crossings
+  // are real associations, not fake inferred multi-hop routing.
+  const left=[1,0,2,3],right=[0,2,3,1],y=j=>131+j*72+offset;
+  const a=y(left.indexOf(i)),m=y(i),z=y(right.indexOf(i));
+  return "M249 "+a+" C303 "+a+" 313 "+m+" 360 "+m+" M641 "+m+" C687 "+m+" 700 "+z+" 751 "+z;
+}
+function entPaintRibbon(row,kind,index,selected){
+  const path=offset=>kind==="overview"?entFabricPath(index,offset):entRouteCurve(offset);
+  const d=path(0),tone=nodeTone(row),directions=measuredDirections(row);
+  const link=advancedSVG("g",{class:"live-topology-link "+tone+(selected?" ent-selected-route":""),"data-route-name":row.name,"data-route-signature":JSON.stringify([row.name,index,kind,tone,directions,selected])});
+  for(const cls of ["route-glow","route-rail","route-inner","route-core"])link.append(advancedSVG("path",{class:cls+" "+tone,d}));
+  // Thin outer filaments and transparent middle volume make the ribbon read as
+  // a bundle of light fibers. They are static route schematic geometry.
+  for(const offset of (kind==="overview"?[-8,-4,4,8]:[-17,-10,-4,4,10,17]))
+    link.append(advancedSVG("path",{class:"ent-ribbon-filament "+(Math.abs(offset)>7?"outer":"inner"),d:path(offset)}));
+  if(directions.length)for(const [i,offset] of (kind==="overview"?[-4,4]:[-14,-8,0,8,14]).entries())
+    link.append(advancedSVG("path",{class:"ent-ribbon-sparks sparks-"+i,d:path(offset),pathLength:"100"}));
+  // Exactly one measured stream per direction. The inherited live/paused/stale
+  // and prefers-reduced-motion gates still apply through live-route-stream.
+  for(const direction of directions)link.append(routeStream(path(direction==="tx"?-3:3),direction,index));
+  return link;
 }
 function topologyLinks(items,kind){
   if(!document.createElementNS)return null;
@@ -1794,27 +1987,15 @@ function topologyLinks(items,kind){
   const svg=advancedSVG("svg",{class:"topo-links ent-"+kind+"-links",viewBox:"0 0 1000 500",preserveAspectRatio:"none","aria-hidden":"true"});
   svg.append(enterpriseGlassGradient(kind));
   if(kind==="overview"){
-    enterpriseFloor(svg);enterpriseGlassPane(svg,35,265,24,370,23);enterpriseGlassPane(svg,340,660,16,372,0);enterpriseGlassPane(svg,735,965,47,393,-23);
-  }else enterpriseRouteGlass(svg);
-  // The decoration is kept outside the per-link groups so polling never replaces it.
-  const routes=items.map((row,i)=>{
-    const y=131+i*72;
-    if(kind==="overview"){
-      const dy=i%2===0?-14:14;
-      return "M248 "+y+" C300 "+y+" 296 "+(y+dy)+" 357 "+y+" M643 "+y+" C703 "+y+" 700 "+(y-dy)+" 752 "+y;
-    }
-    const selectedLane=row.name===selected,offset=selectedLane?0:(i-1.5)*12;
-    return "M112 "+(310+offset)+" C229 "+(310+offset)+" 266 "+(231+offset)+" 365 "+(250+offset)+" S520 "+(315+offset)+" 620 "+(254+offset)+" S782 "+(250+offset)+" 888 "+(310+offset);
-  });
+    enterpriseWorldFloor(svg);
+    enterpriseGlassPane(svg,kind,[[34,24],[267,64],[267,365],[34,407]],"blue");
+    enterpriseGlassPane(svg,kind,[[339,15],[660,46],[660,379],[339,367]],"blue");
+    enterpriseGlassPane(svg,kind,[[735,59],[967,20],[967,407],[735,365]],"cyan");
+  }else enterpriseRouteGlass(svg,kind);
   const links=advancedSVG("g",{class:"ent-route-groups"});
-  svg.dataset.linkSignature=JSON.stringify([routes,selected,items.map(row=>[row.name,nodeTone(row),measuredDirections(row)])]);
-  items.forEach((row,i)=>{
-    const d=routes[i],em=row.name===selected?" ent-selected-route":"";
-    const link=advancedSVG("g",{class:"live-topology-link "+nodeTone(row)+em,"data-route-name":row.name,"data-route-signature":JSON.stringify([row.name,d,nodeTone(row),measuredDirections(row),em])});
-    for(const style of ["route-glow","route-rail","route-inner","route-core"])link.append(advancedSVG("path",{d,class:style+" "+nodeTone(row)}));
-    for(const direction of measuredDirections(row))link.append(routeStream(d,direction,i));
-    links.append(link);
-  });
+  svg.dataset.linkSignature=JSON.stringify([kind,selected,items.map(row=>[row.name,nodeTone(row),measuredDirections(row)])]);
+  if(kind!=="overview")svg.dataset.routeTone=items.length?nodeTone(items[0]):"other";
+  items.forEach((row,i)=>links.append(entPaintRibbon(row,kind,i,row.name===selected)));
   svg.append(links);return svg;
 }
 // Keep the actual SVG connected across refreshes. Updating labels/art must not
@@ -1835,7 +2016,7 @@ function refreshTopologyStage(host,next){
       else if(old.dataset.routeSignature!==group.dataset.routeSignature)old.replaceWith(group);
     }
     while(oldLinks.children.length>paths.length)oldLinks.lastElementChild.remove();
-    oldSvg.dataset.linkSignature=newSvg.dataset.linkSignature;
+    oldSvg.dataset.linkSignature=newSvg.dataset.linkSignature;if(newSvg.dataset.routeTone)oldSvg.dataset.routeTone=newSvg.dataset.routeTone;
   }
   for(const node of [...current.children])if(node!==oldSvg)node.remove();
   for(const node of children){
@@ -1844,20 +2025,52 @@ function refreshTopologyStage(host,next){
     else current.append(node);
   }
 }
+function drawEnterpriseDualSpark(canvas,samples){
+  const pts=samples.filter(p=>Number.isFinite(p.sample)&&[p.rx,p.tx].some(Number.isFinite));
+  canvas.width=280;canvas.height=86;const ctx=canvas.getContext("2d");
+  if(pts.length<2)return;
+  const max=Math.max(1,...pts.flatMap(p=>[p.rx,p.tx]).filter(Number.isFinite)),span=Math.max(1,pts.at(-1).sample-pts[0].sample);
+  ctx.strokeStyle=shade("--chart-grid");ctx.lineWidth=1;
+  for(let i=1;i<4;i++){const y=4+i*21;ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(280,y);ctx.stroke();}
+  for(const key of ["rx","tx"]){
+    const color=shade(key==="rx"?"--chart-rx":"--chart-tx");let group=[];
+    function drawGroup(){if(group.length<2)return;
+      ctx.beginPath();group.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.lineWidth=2.2;ctx.strokeStyle=color;ctx.shadowColor=color;ctx.shadowBlur=5;ctx.stroke();ctx.shadowBlur=0;
+      ctx.lineTo(group.at(-1)[0],85);ctx.lineTo(group[0][0],85);ctx.closePath();
+      const grad=ctx.createLinearGradient(0,0,0,86);grad.addColorStop(0,color+"60");grad.addColorStop(1,color+"00");ctx.fillStyle=grad;ctx.fill();
+    }
+    let previous=null;
+    for(const p of pts){if(!Number.isFinite(p[key])||(previous!==null&&p.sample-previous>30)){drawGroup();group=[];if(!Number.isFinite(p[key])){previous=null;continue;}}
+      group.push([2+276*(p.sample-pts[0].sample)/span,82-74*p[key]/max]);previous=p.sample;
+    }drawGroup();
+  }
+}
+function enterpriseOverviewInspector(row,detail,rx,tx,ping){
+  const chart=make("canvas",{className:"ent-overview-route-chart","aria-hidden":"true"});
+  drawEnterpriseDualSpark(chart,state.tunnelSeries.get(row.name)||[]);
+  const metrics=make("div",{className:"ent-overview-inspector-pair"},
+    make("div",{},make("small",{},t("referenceThroughput")),make("strong",{},ltr(headlineRate(flowRate(row))))),
+    make("div",{},make("small",{},t("referenceLatency")+" (RTT)"),make("strong",{},ltr(pingLabel(row)))));
+  return make("div",{className:"ent-inspector-body"},metrics,
+    make("section",{className:"ent-overview-route-traffic"},make("header",{},make("strong",{},t("referenceThroughput")),make("span",{className:"ent-mini-legend"},make("i",{className:"tx"}),"TX",make("i",{className:"rx"}),"RX")),chart,
+      make("div",{className:"ent-mini-values"},make("span",{},ltr("↑ "+tx)),make("span",{},ltr("↓ "+rx)))),
+    make("div",{className:"ent-inspector-ping"},make("small",{},glyph("watchdog"),t("lastProbe")),make("strong",{},ltr(pingLabel(row)))),
+    detail([[t("endpoint"),row.endpoint],[t("direction"),t(row.direction)],[t("transport"),row.transport],[t("routeInterface"),row.device],[t("referenceTunnel"),serviceStatus(row.status)],[t("uptime"),Number.isFinite(row.uptime)?uptime(row.uptime):"—"],[t("loss"),Number.isFinite(ping?.loss)?displayNumber(ping.loss)+"%":"—"]]));
+}
 function topologyPanel(row,kind){
   if(!row)return make("div",{className:"topo-inspector-empty"},message(t("noTunnels")));
   const m=topology[kind],tab=m.tab||"details";
   const detail=(pairs)=>make("dl",{className:"topo-inspector-list"},pairs.map(([label,value])=>make("div",{},make("dt",{},label),make("dd",{},value?.nodeType?value:ltr(value)))));
-  const rx=metricRate(row.throughput?.[0]),tx=metricRate(row.throughput?.[1]);
+  const rx=headlineRate(row.throughput?.[0]),tx=headlineRate(row.throughput?.[1]);
   const currentPing=row.status==="active"&&row.peer?state.tunnelPings.get(row.name):null;
   const rates=make("div",{className:"roster-rates ent-inspector-rates"},
-    ...["rx","tx"].map(key=>{const c=make("canvas",{className:"roster-rate-chart","aria-hidden":"true"});drawMetricSpark(c,key,state.tunnelSeries.get(row.name)||[],key==="rx"?"--chart-rx":"--chart-tx");return make("div",{},make("small",{},t(key)),make("strong",{},key==="rx"?rx:tx),c);}));
-  const details=kind==="overview"?make("div",{className:"ent-inspector-body"},rates,
-      make("div",{className:"ent-inspector-ping"},make("small",{},t("referenceLatency")),make("strong",{},ltr(pingLabel(row)))),
-      detail([[t("endpoint"),row.endpoint],[t("direction"),t(row.direction)],[t("transport"),row.transport],
-      [t("routeInterface"),row.device],[t("referenceTunnel"),serviceStatus(row.status)],[t("uptime"),Number.isFinite(row.uptime)?uptime(row.uptime):"—"],[t("loss"),Number.isFinite(currentPing?.loss)?displayNumber(currentPing.loss)+"%":"—"]])):
+    kind==="roster"?make("div",{className:"ent-rtt-stat"},make("small",{},glyph("watchdog"),"RTT"),make("strong",{},ltr(pingLabel(row)))):null,
+    ...["rx","tx"].map(key=>{const c=make("canvas",{className:"roster-rate-chart","aria-hidden":"true"});drawMetricSpark(c,key,state.tunnelSeries.get(row.name)||[],key==="rx"?(kind==="roster"?"--fleet-active":"--chart-rx"):"--chart-tx");return make("div",{},make("small",{},glyph(key==="rx"?"download":"upload"),t(key)),make("strong",{},key==="rx"?rx:tx),c);}));
+  const details=kind==="overview"?enterpriseOverviewInspector(row,detail,rx,tx,currentPing):
     make("div",{},rates,
-      detail([[t("engine"),joined(" / ",enterpriseEngineName(row.engine),row.transport)],[t("endpoint"),row.endpoint],[t("ports"),actualListenPort(row)],[t("lastProbe"),pingLabel(row)],[t("routeInterface"),row.device],[t("uptime"),Number.isFinite(row.uptime)?uptime(row.uptime):"—"]]));
+      make("div",{className:"ent-roster-detail-cols"},
+        make("section",{},make("h4",{},t("entTunnelDetails")),detail([[t("name"),row.name],[t("engine"),enterpriseEngineName(row.engine)],[t("status"),serviceStatus(row.status)],[t("uptime"),Number.isFinite(row.uptime)?uptime(row.uptime):"—"],[t("entLastChange"),entLastChange(row.name)],[t("transport"),row.transport]])),
+        make("section",{},make("h4",{},t("entEndpointsPorts")),detail([[t("entLocal"),state.snapshot.metrics.host],[t("entLocalPort"),actualListenPort(row)],[t("entEndpoint"),row.endpoint],[t("localEndpoint"),row.peer],[t("routeInterface"),row.device],[t("direction"),t(row.direction)]]))));
   const content=kind==="roster"&&tab==="route"?detail([[t("direction"),t(row.direction)],[t("localEndpoint"),row.peer],[t("endpoint"),row.endpoint],[t("routeInterface"),row.device]]):
     kind==="roster"&&tab==="traffic"?detail([[t("rx"),rx],[t("tx"),tx],[t("trafficToday"),volume(sumTraffic(row.traffic?.today))],[t("trafficMonth"),volume(sumTraffic(row.traffic?.thisMonth))]]):details;
   return make("div",{className:"topo-inspector-card","data-service-key":serviceControlKey(row)},
@@ -1872,7 +2085,7 @@ function topologyPanel(row,kind){
         button([glyph("edit"),t("edit")],{onclick:()=>{openTunnel(row.name);if(state.tunnel?.name===row.name)switchTunnelTab("edit");}}),button([glyph("restart"),t("restart")],{disabled:row.status!=="active"?"":null,onclick:e=>changeCardService(row,"restart",e.currentTarget)})]:
         [button(glyph(row.status==="active"?"stoppedTunnel":"runningTunnel"),{"aria-label":t(row.status==="active"?"stop":"start"),onclick:e=>changeCardService(row,row.status==="active"?"stop":"start",e.currentTarget)}),
         button(glyph("restart"),{"aria-label":t("restart"),disabled:row.status!=="active"?"":null,onclick:e=>changeCardService(row,"restart",e.currentTarget)})],
-      button([glyph("tunnels"),t("entOpenDetails")],{"aria-label":t("inspect")+" "+row.name,onclick:()=>openTunnel(row.name)},kind==="overview"?"primary":"ghost"),kind==="overview"&&managedSpeedCompatible(row)?button([glyph("speed"),t("speed")],{onclick:()=>startTunnelSpeed(row.name)}):null));
+      button([glyph("tunnels"),t(kind==="overview"?"entManageTunnel":"entOpenDetails")],{"aria-label":t("inspect")+" "+row.name,onclick:()=>openTunnel(row.name)},kind==="overview"?"primary":"ghost"),kind==="overview"&&managedSpeedCompatible(row)?button([glyph("speed"),t("entTestRoute")],{onclick:()=>startTunnelSpeed(row.name)}):null));
 }
 function selectTopology(name,kind){
   const m=topology[kind];m.selected=name;m.closed=false;m.tab="details";
@@ -1884,7 +2097,7 @@ function topologyScene(items,kind){
     return make("div",{className:"topo-stage topo-roster-stage ent-route-stage"},
       topologyLinks(selected?[selected]:[],kind),
       selected?make("div",{className:"ent-route-labels"},
-        make("header",{className:"ent-route-header"},glyph(engineIcon(selected.engine)),make("div",{},make("strong",{},ltr(selected.name)),make("small",{},joined(" · ",enterpriseEngineName(selected.engine),selected.transport))),serviceStatus(selected.status)),
+        make("header",{className:"ent-route-header"},glyph(engineIcon(selected.engine)),make("div",{},make("strong",{},ltr(selected.name)),make("small",{},t("engine")+": "+enterpriseEngineName(selected.engine)+"  |  "+t("uptime")+": "+(Number.isFinite(selected.uptime)?uptime(selected.uptime):"—"))),serviceStatus(selected.status),button("⋯",{className:"button ghost ent-inspect-more","aria-label":t("entOpenDetails"),onclick:()=>openTunnel(selected.name)})),
         make("div",{className:"ent-route-endpoint ent-route-local"},make("strong",{},t("entLocal")),make("small",{},ltr(metrics.host)),make("small",{},t("entLocalPort")+" ",ltr(actualListenPort(selected)))),
         make("div",{className:"ent-route-endpoint ent-route-remote"},make("strong",{},t("entEndpoint")),make("small",{},ltr(selected.endpoint))),
         make("div",{className:"ent-route-transport"},make("strong",{},t("entLinkLayer")),make("small",{},ltr(selected.transport))),
@@ -1893,14 +2106,14 @@ function topologyScene(items,kind){
   const slots=[0,1,2,3].map(i=>items[i]);
   const placeholder=()=>make("span",{className:"ent-fabric-placeholder","aria-hidden":"true"});
   const node=(row,i)=>button([glyph(engineIcon(row.engine)),make("span",{className:"topo-node-label"},make("strong",{},ltr(row.name)),make("small",{},ltr(enterpriseEngineName(row.engine))),make("small",{className:"topo-node-rate"},ltr(headlineRate(flowRate(row)))),make("small",{className:"ent-node-rtt"},ltr(pingLabel(row)))),make("i",{className:"topo-dot "+nodeTone(row),"aria-hidden":"true"})],
-    {className:"button topo-node node-"+i+" "+nodeTone(row)+(selected?.name===row.name&&!m.closed?" selected":""),"aria-pressed":String(selected?.name===row.name&&!m.closed),"data-topo-node":row.name,onclick:()=>selectTopology(row.name,kind)});
+    {className:"button topo-node node-"+i+" "+nodeTone(row)+(selected?.name===row.name?" selected":""),title:shown(row.name),"aria-label":shown(row.name),"aria-pressed":String(selected?.name===row.name&&!m.closed),"data-topo-node":row.name,onclick:()=>selectTopology(row.name,kind)});
   const column=(type,label,children)=>make("div",{className:"ent-fabric-column ent-fabric-"+type},make("h3",{},t(label)),...children);
   return make("div",{className:"topo-stage ent-fabric-stage"},
     topologyLinks(items,kind),
     make("div",{className:"ent-fabric-columns"},
-      column("local","entLocal",slots.map(row=>row?make("div",{className:"ent-fabric-endpoint"},glyph("cores"),make("span",{},make("strong",{},ltr(metrics.host)),make("small",{},ltr(row.device||row.direction))),make("small",{className:"ent-edge-traffic"},ltr(headlineRate(row.throughput?.[1])))):placeholder())),
+      column("local","entLocal",[slots[1],slots[0],slots[2],slots[3]].map(row=>row?make("div",{className:"ent-fabric-endpoint",title:shown(metrics.host)+" · "+shown(row.device||row.direction)},glyph("cores"),make("span",{},make("strong",{},ltr(metrics.host)),make("small",{},ltr(row.device||row.direction))),make("small",{className:"ent-edge-traffic"},ltr(headlineRate(row.throughput?.[1])))):placeholder())),
       column("engine","entEngines",slots.map((row,i)=>row?node(row,i):placeholder())),
-      column("remote","entEndpoints",slots.map(row=>row?make("div",{className:"ent-fabric-endpoint"},glyph("tunnels"),make("span",{},make("strong",{},ltr(row.endpoint)),make("small",{},ltr(row.peer))),make("i",{className:"topo-dot "+nodeTone(row)})):placeholder()))),
+      column("remote","entEndpoints",[slots[0],slots[2],slots[3],slots[1]].map(row=>row?make("div",{className:"ent-fabric-endpoint",title:shown(row.endpoint)+" · "+shown(row.peer)},glyph("tunnels"),make("span",{},make("strong",{},ltr(row.endpoint)),make("small",{},ltr(row.peer))),make("i",{className:"topo-dot "+nodeTone(row)})):placeholder()))),
     items.length?null:make("p",{className:"topo-empty"},t("noTunnels")));
 }
 function renderTrafficFlow(rows,force=false) {
@@ -1976,19 +2189,15 @@ function openTunnel(name, toggle = false) {
 
 function refreshDetailFlow(svg,tunnel){
   if(!svg)return;
-  const directions=measuredDirections(tunnel),key=directions.join(",");
+  const tone=nodeTone(tunnel),directions=measuredDirections(tunnel),key=JSON.stringify([tone,directions]);
   if(svg.dataset.flowKey===key)return;
-  svg.dataset.flowKey=key;
-  svg.querySelectorAll(".live-route-stream").forEach(node=>node.remove());
-  for(const direction of directions)svg.append(routeStream("M0 11H62Q79 11 89 26T115 35H185Q202 35 212 24T238 11H300",direction));
+  svg.dataset.flowKey=key;svg.dataset.routeTone=tone;
+  svg.querySelector(".ent-route-groups")?.replaceChildren(entPaintRibbon(tunnel,"detail",0,true));
 }
 function routeDetailLinks(tunnel){
-  const svg=advancedSVG("svg",{class:"detail-route-links",viewBox:"0 0 300 48",preserveAspectRatio:"none","aria-hidden":"true"});
-  const d="M0 11H62Q79 11 89 26T115 35H185Q202 35 212 24T238 11H300";
-  for(const cls of ["detail-route-glow","detail-route-rail","detail-route-inner","detail-route-core"])
-    svg.append(advancedSVG("path",{class:cls,d}));
-  refreshDetailFlow(svg,tunnel);
-  return svg;
+  const svg=advancedSVG("svg",{class:"detail-route-links ent-detail-links",viewBox:"0 0 1000 500",preserveAspectRatio:"none","aria-hidden":"true"});
+  svg.append(enterpriseGlassGradient("detail"));enterpriseRouteGlass(svg,"detail");
+  svg.append(advancedSVG("g",{class:"ent-route-groups"}));refreshDetailFlow(svg,tunnel);return svg;
 }
 function renderTunnelModal() {
   const view = state.tunnel;
@@ -2010,9 +2219,9 @@ function renderTunnelModal() {
       make("details",{className:"mobile-detail-menu"},make("summary",{"aria-label":t("options")},"⋯"),make("div",{},managedSpeedCompatible(tunnel)?button(t("speed"),{onclick:()=>startTunnelSpeed(tunnel.name)}):null,tunnel.peer&&tunnel.engine!=="manual-ip"?button(t("runPing"),{onclick:()=>tunnelRequest("ping")}):null,tunnel.engine!=="manual-ip"?button(t("restart"),{onclick:()=>tunnelRequest("restart")}):null,tunnel.engine!=="manual-ip"?button(t("edit"),{onclick:()=>switchTunnelTab("edit")}):null)),
       button(glyph("close"),{className:"button ghost icon-button","aria-label":t("close"),onclick:() => navigate("tunnels")})),
     make("div",{className:"tunnel-route-scene ent-detail-stage"},
-      make("div",{className:"route-site"},make("span",{className:"ent-detail-endpoint-icon"},glyph("cores")),make("strong",{},t("localEndpoint")),ltr(tunnel.peer)),
+      make("div",{className:"route-site"},make("strong",{},t("entLocal")),ltr(state.snapshot.metrics.host),make("small",{},t("entLocalPort")+" ",ltr(actualListenPort(tunnel)))),
       make("div",{className:"route-connection "+nodeTone(tunnel)},make("span",{id:"route-status"},serviceStatus(tunnel.status),make("small",{},pingLabel(tunnel))),routeDetailLinks(tunnel)),
-      make("div",{className:"route-site route-remote"},make("span",{className:"ent-detail-endpoint-icon"},glyph("tunnels")),make("strong",{},t("remoteSite")),ltr(tunnel.endpoint))),
+      make("div",{className:"route-site route-remote"},make("strong",{},t("entEndpoint")),ltr(tunnel.endpoint))),
     make("div",{className:"tunnel-expanded-tools"},
       managedSpeedCompatible(tunnel) ? button([glyph("speed"),t("speed")],{onclick:() => startTunnelSpeed(tunnel.name)}) : null,
       tunnel.peer && tunnel.engine !== "manual-ip" ? button([glyph("watchdog"),t("runPing")],{onclick:() => tunnelRequest("ping")}) : null,
@@ -2458,6 +2667,7 @@ function updateSpeedChoices(force = false) {
     if (!eligible.length) selector.append(make("option",{value:""},t("noSpeedTunnels")));
   }
   $("speed-start").disabled = !eligible.length || Boolean(state.launchingFlow);
+  if($("enterprise-speed-rerun"))$("enterprise-speed-rerun").disabled=$("speed-start").disabled;
 }
 
 function speedSettings() {
@@ -2895,88 +3105,93 @@ function advancedSVG(tag,attrs={},children=[]) {
   return node;
 }
 function advancedRaceCanvas(model) {
-  // Perspective is an orthographic projection of independent lanes. Vertical
-  // exaggeration uses a common throughput scale and the axis states that scale.
-  const svg=advancedSVG("svg",{viewBox:"0 0 800 312",class:"adv-race-graph",role:"img","aria-label":t("advRacePlot")});
+  // Perspective from a single common Mbps scale. The horizontal axis remains
+  // the measured record order; curves interpolate only adjacent real samples.
+  const svg=advancedSVG("svg",{viewBox:"0 0 760 310",class:"adv-race-graph",role:"img","aria-label":t("advRacePlot")});
   const label=(x,y,text,attrs={})=>{const el=advancedSVG("text",{x,y,...attrs});el.textContent=text;return el;};
   const line=(x1,y1,x2,y2,attrs={})=>advancedSVG("line",{x1,y1,x2,y2,...attrs});
-  const max=Math.max(1,...model.lanes.flatMap(l=>l.points.map(p=>p.mbps)));
-  const nominal=max/6,scale=10 ** Math.floor(Math.log10(nominal));
-  const tick=([1,2,2.5,5,10].find(v=>v*scale>=nominal)||10)*scale;
-  const top=tick*6;
+  const path=(d,attrs={})=>advancedSVG("path",{d,...attrs});
+  const colors=["#ff7946","#56bdff","#7189ed","#9adcf9"];
+  const max=Math.max(1,...model.lanes.flatMap(l=>l.points.map(p=>p.mbps))),nominal=max/6,scale=10**Math.floor(Math.log10(nominal));
+  const top=([1,2,2.5,5,10].find(v=>v*scale>=nominal)||10)*scale*6;
   const defs=advancedSVG("defs");
-  const laneColors=["#ff7946","#56bdff","#7189ed","#9adcf9"];
-  laneColors.forEach((color,index)=>defs.append(advancedSVG("linearGradient",{id:"adv-race-fill-"+index,x1:"0",y1:"0",x2:"0",y2:"1"},[
-    advancedSVG("stop",{offset:"0%","stop-color":color,"stop-opacity":".82"}),
-    advancedSVG("stop",{offset:"20%","stop-color":color,"stop-opacity":".55"}),
-    advancedSVG("stop",{offset:"70%","stop-color":color,"stop-opacity":".22"}),
-    advancedSVG("stop",{offset:"100%","stop-color":color,"stop-opacity":".055"})])));
+  colors.forEach((color,index)=>{
+    const stops=[[0,color,.75],[.19,color,.52],[.55,color,.22],[1,color,.035]];
+    defs.append(advancedSVG("linearGradient",{id:"adv-race-fill-"+index,x1:"0",y1:"0",x2:"0",y2:"1"},stops.map(([offset,c,opacity])=>advancedSVG("stop",{offset,"stop-color":c,"stop-opacity":opacity}))));
+    defs.append(advancedSVG("linearGradient",{id:"adv-race-edge-"+index,x1:"0",y1:"0",x2:"1",y2:"1"},[
+      advancedSVG("stop",{offset:"0%","stop-color":"#fff","stop-opacity":".70"}),
+      advancedSVG("stop",{offset:"30%","stop-color":color,"stop-opacity":".45"}),
+      advancedSVG("stop",{offset:"100%","stop-color":color,"stop-opacity":".12"})]));
+  });
   const floorGrad=advancedSVG("linearGradient",{id:"adv-race-floor",x1:"0",y1:"0",x2:"0",y2:"1"},[
-    advancedSVG("stop",{offset:"0%","stop-color":"var(--adv-surface)"}),advancedSVG("stop",{offset:"100%","stop-color":"var(--adv-deep)"})]);
-  defs.append(floorGrad);svg.append(defs);
-  const laneCount=model.lanes.length||4,laneGap=23,amplitude=166,base=279,w=573,shear=35;
-  const floor=(depth)=>({x:135-depth*24,y:base-depth*laneGap});
-  const first=floor(0),last=floor(laneCount-1);
-  svg.append(advancedSVG("polygon",{points:`${first.x},${first.y} ${first.x+w},${first.y-shear} ${last.x+w},${last.y-shear} ${last.x},${last.y}`,fill:"url(#adv-race-floor)",stroke:"currentColor",class:"adv-grid-floor"}));
-  for(let i=0;i<=24;i++)svg.append(line(first.x+i*w/24,first.y-i*shear/24,last.x+i*w/24,last.y-i*shear/24,{class:"adv-gridline"}));
-  for(let d=0;d<laneCount;d++){const p=floor(d);svg.append(line(p.x,p.y,p.x+w,p.y-shear,{class:"adv-gridline"}));}
+    advancedSVG("stop",{offset:"0%","stop-color":"#184062","stop-opacity":".25"}),advancedSVG("stop",{offset:"100%","stop-color":"#0b1725","stop-opacity":".75"})]);
+  const backGrad=advancedSVG("linearGradient",{id:"adv-race-back",x1:"0",y1:"0",x2:"0",y2:"1"},[
+    advancedSVG("stop",{offset:"0%","stop-color":"#183044","stop-opacity":".06"}),advancedSVG("stop",{offset:"100%","stop-color":"#17374b","stop-opacity":".45"})]);
+  defs.append(floorGrad,backGrad);svg.append(defs);
+  const amplitude=176,base=259,w=592,left=55,steps=4,dx=24,dy=12,shear=8;
+  const floor=(d)=>({x:left+d*dx,y:base-d*dy});
+  const plane=(d,h=0)=>{const p=floor(d);return [[p.x,p.y-h],[p.x+w,p.y+shear-h]];};
+  const [FL,FR]=plane(0),[BL,BR]=plane(steps),[TL,TR]=plane(steps,amplitude),[FTL,FTR]=plane(0,amplitude);
+  const polygon=(points,attrs)=>advancedSVG("polygon",{points:points.map(p=>p.join(",")).join(" "),...attrs});
+  svg.append(polygon([BL,BR,TR,TL],{fill:"url(#adv-race-back)",class:"enterprise-race-back"}),
+    polygon([FL,BL,TL,FTL],{fill:"url(#adv-race-back)",class:"enterprise-race-back"}),
+    polygon([FL,FR,BR,BL],{fill:"url(#adv-race-floor)",class:"adv-grid-floor"}));
   for(let n=0;n<=6;n++){
-    const yy=last.y-amplitude*n/6;
-    svg.append(line(54,yy,54,yy+1,{class:"adv-axis"}),line(54,yy,last.x+w,yy-shear,{class:"adv-gridline adv-grid-dash"}));
-    svg.append(label(48,yy+4,displayNumber(top*n/6,1),{"text-anchor":"end",class:"adv-axis-label"}));
+    const h=n*amplitude/6,[a,b]=plane(steps,h),[c,d]=plane(0,h);
+    svg.append(line(...c,...a,{class:"adv-gridline"}),line(...a,...b,{class:"adv-gridline"}));
+    svg.append(label(FL[0]-8,c[1]+4,displayNumber(top*n/6,1),{"text-anchor":"end",class:"adv-axis-label"}));
   }
-  svg.append(line(54,last.y-amplitude,54,last.y,{class:"adv-axis"}),label(8,15,"Mbps",{class:"adv-axis-label"}));
-  // Samples arrive irregularly and per-engine. Label the projected axis
-  // with record positions, not invented seconds or pause durations.
-  const longest=Math.max(1,...model.lanes.map(l=>l.points.length));
-  const tickCount=Math.min(5,longest-1);
-  svg.append(line(first.x,first.y,first.x+w,first.y-shear,{class:"adv-axis adv-axis-floor"}));
+  for(let i=0;i<=12;i++){
+    const f=i/12,front=[FL[0]+w*f,FL[1]+shear*f],back=[BL[0]+w*f,BL[1]+shear*f];
+    svg.append(line(...front,...back,{class:"adv-gridline"}),line(...back,back[0],back[1]-amplitude,{class:"adv-gridline"}));
+  }
+  for(let d=0;d<=steps;d++){const [a,b]=plane(d);svg.append(line(...a,...b,{class:"adv-gridline"}));}
+  svg.append(path(`M${FTL.join(",")}L${FL.join(",")}L${FR.join(",")}L${BR.join(",")}L${TR.join(",")}`,{class:"enterprise-race-frame",fill:"none"}),label(8,19,"Mbps",{class:"adv-axis-label"}));
+  const longest=Math.max(1,...model.lanes.map(l=>l.points.length)),tickCount=Math.min(8,longest-1);
   for(let i=0;i<=tickCount;i++){
-    const frac=tickCount?i/tickCount:0,x=first.x+frac*w,y=first.y-frac*shear;
-    svg.append(line(x,y,x,y+7,{class:"adv-axis"}),label(x,y+21,String(Math.round(1+frac*(longest-1))),{"text-anchor":"middle",class:"adv-axis-label"}));
+    const f=tickCount?i/tickCount:0,x=FL[0]+w*f,y=FL[1]+shear*f;
+    svg.append(line(x,y,x,y+5,{class:"adv-axis"}),label(x,y+18,String(Math.round(1+f*(longest-1))),{"text-anchor":"middle",class:"adv-axis-label"}));
   }
-  svg.append(label(415,308,t("advSampleOrder"),{"text-anchor":"middle",class:"adv-axis-label adv-axis-note"}));
-  // Back-to-front: strongest measured lane at the farthest projection; each
-  // curve preserves the same real Mbps scale and only connects observed samples.
-  for(const [index,lane] of model.lanes.entries()) {
-    const depth=model.lanes.length-1-index,{x:bx,y:by}=floor(depth),points=lane.points;
-    const colorClass=" enterprise-race-lane-"+index;
-    const baseAt=x=>by-(x-bx)*shear/w;
-    const coords=points.map((p,n)=>{const x=bx+(points.length===1?.50:n/(points.length-1))*w;return [x,baseAt(x)-amplitude*p.mbps/top]});
-    const d=coords.map(([x,yy],n)=>(n?"L":"M")+x.toFixed(2)+","+yy.toFixed(2)).join(" ");
+  svg.append(label(360,303,t("advSampleOrder"),{"text-anchor":"middle",class:"adv-axis-label adv-axis-note"}));
+  const smooth=pts=>{
+    let d="M"+pts[0].map(x=>x.toFixed(2)).join(",");
+    for(let i=1;i<pts.length;i++){
+      const [x0,y0]=pts[i-1],[x1,y1]=pts[i],mid=(x0+x1)/2;
+      d+=` C${mid.toFixed(2)},${y0.toFixed(2)} ${mid.toFixed(2)},${y1.toFixed(2)} ${x1.toFixed(2)},${y1.toFixed(2)}`;
+    }return d;
+  };
+  // Each layer has the same width and projected zero plane; no fictitious
+  // series, data points, or elapsed seconds are constructed.
+  for(const [index,lane] of model.lanes.entries()){
+    const depth=model.lanes.length-1-index,{x:bx,y:by}=floor(depth),points=lane.points,color=colors[index],colorClass=" enterprise-race-lane-"+index;
+    const baseAt=x=>by+(x-bx)*shear/w;
+    const coords=points.map((p,n)=>{const x=bx+(points.length===1?.5:n/(points.length-1))*w;return [x,baseAt(x)-amplitude*p.mbps/top];});
+    const d=smooth(coords);
     if(coords.length>1){
-      svg.append(advancedSVG("path",{d:d+" L"+coords.at(-1)[0]+","+baseAt(coords.at(-1)[0])+" L"+coords[0][0]+","+baseAt(coords[0][0])+" Z",fill:"url(#adv-race-fill-"+index+")",class:"adv-waterfall"+colorClass}));
-      // Draw a transparent mesh interpolating only between observed points.
-      for(let j=1;j<coords.length;j++){
-        const [x0,y0]=coords[j-1],[x1,y1]=coords[j];
-        const meshSteps=Math.max(1,Math.min(6,Math.ceil(144/(coords.length-1))));
-        for(let k=0;k<meshSteps;k++){
-          const frac=k/meshSteps,x=x0+(x1-x0)*frac,y=y0+(y1-y0)*frac;
-          svg.append(line(x,y,x,baseAt(x),{class:"adv-waterfall-line"+colorClass}));
-        }
-      }
-      for(let level=1;level<5;level++){
-        const grid=coords.map(([x,y],n)=>(n?"L":"M")+x.toFixed(2)+","+(baseAt(x)+(y-baseAt(x))*level/5).toFixed(2)).join(" ");
-        svg.append(advancedSVG("path",{d:grid,fill:"none",class:"adv-waterfall-grid"+colorClass}));
-      }
-      svg.append(advancedSVG("path",{d,fill:"none",class:"adv-waterline"+colorClass}));
+      const offset=coords.map(([x,y])=>[x+5,y-3]),reversed=[...offset].reverse(),surface=smooth(reversed).replace(/^M/,"L");
+      const a=coords[0],b=coords.at(-1),e=offset.at(-1);
+      const volumePath=d+` L${b[0]},${baseAt(b[0])} L${a[0]},${baseAt(a[0])} Z`;
+      svg.append(path(volumePath,{fill:"url(#adv-race-fill-"+index+")",stroke:color,class:"adv-waterfall"+colorClass}),
+        polygon([b,e,[e[0],baseAt(b[0])-3],[b[0],baseAt(b[0])]],{fill:color,"fill-opacity":".14",stroke:color,"stroke-opacity":".48",class:"enterprise-race-side"}),
+        path(d+" "+surface+" Z",{fill:"url(#adv-race-edge-"+index+")",stroke:color,"stroke-opacity":".5",class:"enterprise-race-top"}));
+      const stride=Math.max(1,Math.floor(coords.length/30));
+      for(let j=0;j<coords.length;j+=stride){const [x,y]=coords[j];svg.append(line(x,y,x,baseAt(x),{class:"adv-waterfall-line"+colorClass}));}
+      for(const ratio of [.25,.5,.75])svg.append(path(smooth(coords.map(([x,y])=>[x,baseAt(x)+(y-baseAt(x))*ratio])),{fill:"none",class:"adv-waterfall-grid"+colorClass}));
+      svg.append(path(d,{fill:"none",class:"adv-waterline"+colorClass}),path(d,{stroke:"#fff","stroke-opacity":".74","stroke-width":".7",fill:"none",class:"enterprise-race-specular"}));
+    }else{
+      const [xx,yy]=coords[0];
+      svg.append(line(xx,yy,xx,baseAt(xx),{class:"adv-waterfall-line"+colorClass}),advancedSVG("circle",{cx:xx,cy:yy,r:4,class:"adv-water-dot"+colorClass}));
     }
-    for(const [xx,yy] of coords)svg.append(advancedSVG("circle",{cx:xx,cy:yy,r:coords.length===1?4:1.2,class:"adv-water-dot"+colorClass}));
     if(model.live&&model.primary&&lane.label===[...model.primary].filter(Boolean).join(" / ")&&["DOWNLOAD","UPLOAD"].includes(model.latest?.status)){
-      const [x,y]=coords.at(-1);
-      svg.append(advancedSVG("circle",{cx:x,cy:y,r:5,class:"adv-sample-beacon"}));
+      const [xx,yy]=coords.at(-1);svg.append(advancedSVG("circle",{cx:xx,cy:yy,r:5,class:"adv-sample-beacon"}));
     }
-    const ly=coords[0][1]+14;
-    const duplicate=model.lanes.some(other=>other!==lane&&other.engine===lane.engine);
-    const laneName=duplicate?lane.label:enterpriseEngineName(lane.engine);
-    const badgeWidth=duplicate?Math.min(186,Math.max(92,laneName.length*7.2)):92;
-    const badge=advancedSVG("path",{d:`M ${bx-13} ${ly-20} h ${badgeWidth} l 7 28 h -${badgeWidth+14} z`,class:"adv-lane-badge"+colorClass});
-    const name=label(bx-13+badgeWidth/2,ly-2,laneName,{"text-anchor":"middle",class:"adv-lane-label"});
-    if(duplicate){name.setAttribute("textLength",String(badgeWidth-14));name.setAttribute("lengthAdjust","spacingAndGlyphs");}
-    svg.append(badge,name);
-  }
-  return svg;
+  }return svg;
 }
+function enterpriseRaceLegend(model){
+  return make("div",{className:"enterprise-race-legend"},model.lanes.map((lane,index)=>make("div",{className:"adv-lane-badge enterprise-race-lane-"+index},make("i",{"aria-hidden":"true"}),
+    make("div",{},make("strong",{dir:"auto",title:lane.label},model.lanes.some(other=>other!==lane&&other.engine===lane.engine)?lane.label:enterpriseEngineName(lane.engine)),make("bdi",{},num(lane.points.at(-1).mbps,1)+" Mbps")))));
+}
+
 function advancedRace(job) {
   const model=advancedRaceModel(job,state.history,enterpriseBenchMetric),live=model.live;
   const latest=model.latest?.data||{},primary=model.primary;
@@ -2989,17 +3204,17 @@ function advancedRace(job) {
   const average=rows=>rows.length?rows.reduce((s,n)=>s+n,0)/rows.length:null;
   const rankings=latestRows.length?make("div",{className:"adv-rank-list"},latestRows.map((lane,index)=>{
     const row=lane.points.at(-1);
-    return make("div",{className:"adv-rank-row"},make("span",{className:"adv-rank-num"},num(index+1)),
+    return make("div",{className:"adv-rank-row"},make("span",{className:"adv-rank-num enterprise-race-lane-"+Math.min(3,index)},make("i"),make("span",{className:"enterprise-rank-position"},num(index+1))),
       make("div",{className:"adv-rank-name"},make("strong",{dir:"auto",title:lane.label},latestRows.some(other=>other!==lane&&other.engine===lane.engine)?lane.label:enterpriseEngineName(lane.engine)),
         make("progress",{max:Math.max(1,max),value:row.mbps,"aria-label":lane.label+" Mbps"})),
       make("bdi",{dir:"ltr"},num(lane.latest?.mbps??lane.latestDownload,1)),
-      make("bdi",{dir:"ltr"},num(lane.latest?.ul_mbps??lane.latestUpload,1)),make("small",{dir:"ltr"},value(lane.latest?.rtt??row.rtt,"ms")),make("small",{dir:"ltr"},value(lane.latest?.loss??row.loss,"%")));
+      make("bdi",{dir:"ltr"},num(lane.latest?.ul_mbps??lane.latestUpload,1)),make("small",{dir:"ltr"},value(lane.latest?.rtt??row.rtt,"ms")),make("small",{dir:"ltr",className:Number.isFinite(lane.latest?.loss??row.loss)&&(lane.latest?.loss??row.loss)<1?"enterprise-good-value":""},Number.isFinite(lane.latest?.loss??row.loss)?num(lane.latest?.loss??row.loss,2)+"%":"—"),make("small",{dir:"ltr",className:"enterprise-rank-jitter"},value(lane.latest?.jitter??row.jitter,"ms")));
   })):message(t("advNoSamples"));
   return make("article",{className:"card adv-bench-race"+(live?" bench-live":"")},
     make("header",{className:"adv-race-heading"},make("div",{},make("h2",{},t("enterpriseMeasuredThroughput")),make("p",{},t(live?"advSessionMeasured":model.hasJob?"advSessionResults":"advHistoricHint"))),
       make("div",{className:"enterprise-bench-direction",role:"group","aria-label":t("advDirection")},["rx","tx"].map(key=>button((key==="rx"?"↓ ":"↑ ")+t(key),{"aria-pressed":String(enterpriseBenchMetric===key),onclick:()=>{enterpriseBenchMetric=key;recentBench();}}))),status),
     make("div",{className:"adv-race-grid"},
-      make("section",{className:"adv-race-plot"},advancedRaceCanvas(model),
+      make("section",{className:"adv-race-plot"},advancedRaceCanvas(model),enterpriseRaceLegend(model),
         !model.lanes.length?make("div",{className:"adv-race-empty"},glyph("bench"),make("strong",{},t("advNoSamples")),make("small",{},t("advRaceEmptyHint"))):null),
       make("section",{className:"adv-active-test"},make("header",{className:"adv-active-head"},glyph("ring"),make("div",{},make("h3",{},t("advActiveTest")),make("strong",{className:"adv-engine",dir:"auto"},primary?primary[0]:"—")),
         model.latest?tag(t("benchState_"+model.latest.status),model.latest.status==="OK"?"good":"warning"):null),
@@ -3009,11 +3224,11 @@ function advancedRace(job) {
           make("progress",{max:Math.max(1,job.board.cases.length),value:job.board.completed,"aria-label":t("complete")})):null,
         live?button(t("cancel"),{onclick:()=>cancelWorkflow(job)},"danger"):null),
       make("section",{className:"adv-rank"},make("h3",{},t(live||model.hasJob?"advLatestRanking":"advHistoricRanking")+" · Mbps"),
-        make("div",{className:"adv-rank-header"},make("span",{},"#"),make("span",{},t("engine")),make("span",{},t("rx")+" ↓"),make("span",{},t("tx")+" ↑"),make("span",{},t("rtt")),make("span",{},t("loss"))),rankings,
+        make("div",{className:"adv-rank-header"},make("span",{},"#"),make("span",{},t("engine")),make("span",{},t("rx")+" ↓"),make("span",{},t("tx")+" ↑"),make("span",{},t("rtt")),make("span",{},t("loss")),make("span",{className:"enterprise-rank-jitter"},t("jitter"))),rankings,
         make("h3",{className:"adv-comparison-title"},t("advComparison")),
         make("div",{className:"adv-comparison"},stat("advBestSample",measured[0]?.mbps,"Mbps","speed"),stat("advRatio",measured.length?measured[0].mbps/measured.at(-1).mbps:null,"×","layers"),
           stat("advAverageRTT",average(validRTT.map(x=>x.rtt)),"ms","tunnels"),stat("advAverageLoss",average(validLoss.map(x=>x.loss)),"%","watchdog")))),
-    make("small",{className:"adv-race-note"},t("advRaceNote")));
+    make("details",{className:"adv-race-note"},make("summary",{},t("enterpriseMeasurementNotes")),make("small",{},t("advRaceNote"))));
 }
 
 function benchmarkBoard(job) {
@@ -3094,7 +3309,12 @@ function renderSpeedHistory() {
   const root=$("enterprise-speed-history");
   const history=state.history.filter(entry=>entry.mode==="managed").slice(0,12);
   root.replaceChildren(history.length?table([t("when"),t("engine"),t("rx")+" (Mbps)",t("tx")+" (Mbps)",t("rtt"),t("loss"),t("jitter")],
-    history.map(entry=>{const m=entry.measurement||entry.winner||{};return [ltr(entry.ts),ltr(joined(" / ",m.engine,m.transport)),ltr(rate(m.mbps)),ltr(rate(m.ul_mbps)),ltr(Number.isFinite(m.rtt)?num(m.rtt,1)+" ms":"—"),ltr(Number.isFinite(m.loss)?num(m.loss,2)+"%":"—"),ltr(Number.isFinite(m.jitter)?num(m.jitter,1)+" ms":"—")];})):message(t("noHistory")));
+    history.map(entry=>{const m=entry.measurement||entry.winner||{};return [ltr(entry.ts),make("div",{className:"enterprise-history-target"},glyph("tunnels"),ltr(entry.foreign_ip||joined(" / ",m.engine,m.transport))),make("strong",{},ltr("↓ "+rate(m.mbps))),make("strong",{},ltr("↑ "+rate(m.ul_mbps))),ltr(Number.isFinite(m.rtt)?num(m.rtt,1)+" ms":"—"),make("span",{className:Number.isFinite(m.loss)&&m.loss<1?"enterprise-good-value":""},ltr(Number.isFinite(m.loss)?num(m.loss,2)+"%":"—")),ltr(Number.isFinite(m.jitter)?num(m.jitter,1)+" ms":"—")];})):message(t("noHistory")));
+}
+function enterpriseSpeedCeiling(max){
+  if(!(max>0))return 10;
+  const unit=Math.pow(10,Math.floor(Math.log10(max)))/10;
+  return Math.max(10,Math.ceil(max/(unit*5))*unit*5);
 }
 function renderSpeedMeter() {
   const job = state.job?.flow === "managed" ? state.job : null;
@@ -3106,9 +3326,8 @@ function renderSpeedMeter() {
   const up=samples.filter(item=>item.phase==="UPLOAD"&&Number.isFinite(item.mbps)&&item.mbps>=0);
   const values=[final?.mbps??down.at(-1)?.mbps??row?.data?.mbps,final?.ul_mbps??up.at(-1)?.mbps??row?.data?.ul_mbps];
   const maximum=Math.max(1,...values.filter(Number.isFinite),...samples.map(item=>item.mbps).filter(Number.isFinite));
-  const unit=Math.max(1,10**(Math.floor(Math.log10(maximum))-1));
-  const ceiling=Math.max(10,Math.ceil(maximum/unit)*unit);
-  const datum = (key,value,unit) => make("div",{},glyph(key==="rtt"?"tunnels":key==="loss"?"watchdog":"statistics"),make("small",{},t(key)),make("strong",{dir:"ltr"},Number.isFinite(value)?displayNumber(value,2)+" "+unit:"—"));
+  const ceiling=enterpriseSpeedCeiling(maximum);
+  const datum = (key,value,unit) => make("div",{},glyph(key==="rtt"?"watchdog":key==="loss"?"tune":"statistics"),make("small",{},t(key)),make("strong",{dir:"ltr",className:key==="loss"&&Number.isFinite(value)&&value<1?"enterprise-good-value":""},Number.isFinite(value)?displayNumber(value,2)+" "+unit:"—"));
   const root = $("speed-meter");
   const traces=[down,up], colors=["#ff7946","#56cfff"];
   const gauges=values.map((value,index)=>{
@@ -3119,7 +3338,7 @@ function renderSpeedMeter() {
   });
   const panels=traces.map((trace,index)=>{
     const canvas=make("canvas",{"aria-hidden":"true",className:"speed-trail"});
-    const panel=make("div",{className:"enterprise-speed-trace"},make("div",{className:"enterprise-speed-trace-header"},make("h3",{},t(index?"tx":"rx")+" (Mbps)"),make("strong",{dir:"ltr"},Number.isFinite(values[index])?displayNumber(values[index],2)+" Mbps":"—")),canvas);
+    const panel=make("div",{className:"card enterprise-speed-trace"},make("div",{className:"enterprise-speed-trace-header"},make("h3",{className:index?"enterprise-legend-rx":"enterprise-legend-tx"},t(index?"tx":"rx")+" (Mbps)"),make("strong",{dir:"ltr"},Number.isFinite(values[index])?displayNumber(values[index],2)+" Mbps":"—")),canvas);
     canvas.addEventListener("pointermove",e=>{
       const ratio=(e.clientX-canvas.getBoundingClientRect().left)/Math.max(1,canvas.clientWidth);
       const point=trace.reduce((best,x)=>Math.abs(x.progress-ratio)<Math.abs((best?.progress??-10)-ratio)?x:best,null);
@@ -3127,77 +3346,133 @@ function renderSpeedMeter() {
     });
     if(trace.length) {
       const measured=trace.filter(x=>!x.warming).map(x=>x.mbps);
-      if(measured.length)panel.append(make("small",{},t("measurePeak")+" "+rate(Math.max(...measured))+" Mbps · "+t("measureMean")+" "+rate(measured.reduce((a,b)=>a+b,0)/measured.length)+" Mbps"));
+      if(measured.length)panel.append(make("small",{className:"enterprise-speed-trace-summary"},t("measurePeak")+" "+rate(Math.max(...measured))+" Mbps · "+t("measureMean")+" "+rate(measured.reduce((a,b)=>a+b,0)/measured.length)+" Mbps"));
     } else panel.append(make("small",{},t("advNoSamples")));
     return {canvas,panel,trace,color:colors[index]};
   });
-  replace(root,make("div",{className:"card-heading"},make("div",{className:"enterprise-speed-status"},glyph("speed"),make("h2",{},t("speed")),
-    job?tag(t(job.finished?"results":"workflowActive"),job.finished?"":"good"):saved?tag(t("advHistoric")):null,
-    saved?make("small",{},ltr(saved.ts)):null),
-    job&&!job.finished?button(t("cancel"),{onclick:()=>cancelWorkflow(job)},"danger"):null),
+  const combined=make("canvas",{role:"img","aria-label":t("enterpriseMeasuredThroughput"),className:"enterprise-speed-combined-trail"});
+  const combinedPanel=make("article",{className:"card enterprise-speed-combined"},make("div",{className:"enterprise-speed-combined-legend"},make("span",{className:"enterprise-legend-tx"},t("rx")),make("span",{className:"enterprise-legend-rx"},t("tx"))),combined,
+    !samples.length?message(t("advNoSamples")):null);
+  const status=job?(job.finished?(job.code===0||job.code==null&&result?t("enterpriseTestComplete"):t("results")):t("workflowActive")):saved?t("advHistoric"):t("advNoSamples");
+  const date=saved?.ts,duration=job?.measurement?.mode==="timed"?job.measurement.duration:null;
+  const statusGood=Boolean(saved||job?.finished&&job?.code===0||job&&!job.finished);
+  const rerun=button([glyph("restart"),make("span",{},t("enterpriseRunAgain"))],{id:"enterprise-speed-rerun",disabled:$("speed-start").disabled||job&&!job.finished?"":null,onclick:()=>$("speed-start").click()});
+  const exportResult=button([glyph("download"),t("exportCSV")],{disabled:final?null:"",onclick:()=>exportRows("kerov-speed-test",[[t("engine"),t("rx"),t("tx"),t("rtt"),t("loss"),t("jitter")],[final?.engine,final?.mbps,final?.ul_mbps,final?.rtt,final?.loss,final?.jitter]])});
+  replace(root,make("div",{className:"card-heading enterprise-speed-result-head"},make("div",{className:"enterprise-speed-status"},make("span",{className:"enterprise-result-dot"+(statusGood?" good":"")}),make("h2",{},status),
+    date?make("small",{},ltr(date)):null,duration?make("small",{},t("measureDuration")+": "+num(duration)+" s"):null),
+    make("div",{className:"enterprise-speed-result-actions"},job&&!job.finished?button(t("cancel"),{onclick:()=>cancelWorkflow(job)},"danger"):rerun,exportResult)),
     make("div",{className:"enterprise-speed-gauges"},gauges.map(g=>g.frame)),
     samples.at(-1)?.warming&&!result?make("p",{className:"meter-warm"},t("measureWarming")):null,
-    make("div",{className:"speed-metrics"},datum("rtt",final?.rtt??row?.data?.rtt,"ms"),datum("loss",final?.loss??row?.data?.loss,"%"),datum("jitter",final?.jitter??row?.data?.jitter,"ms")),
-    make("div",{className:"enterprise-speed-traces"},panels.map(p=>p.panel)));
+    make("div",{className:"speed-metrics"},datum("rtt",final?.rtt??row?.data?.rtt,"ms"),datum("loss",final?.loss??row?.data?.loss,"%"),datum("jitter",final?.jitter??row?.data?.jitter,"ms")));
+  $("enterprise-speed-traces").replaceChildren(...panels.map(p=>p.panel),combinedPanel);
   for(const g of gauges)drawSpeedDial(g.canvas,g.value,ceiling,g.color);
-  for(const p of panels)drawSpeedTrail(p.canvas,p.trace,p.color,job?.measurement?.mode==="timed"?job.measurement.duration:null);
+  for(const p of panels)drawSpeedTrail(p.canvas,p.trace,p.color,duration,ceiling);
+  drawSpeedTrail(combined,down,colors[0],duration,ceiling,up,colors[1]);
   renderSpeedHistory();
 }
 
 function drawSpeedDial(canvas,speed,ceiling,color="#ff7946") {
-  canvas.width=760;canvas.height=496;
-  const ctx=canvas.getContext("2d");ctx.scale(2,2);
-  const cx=190,cy=178,r=140,start=Math.PI*.93,span=Math.PI*1.14,known=Number.isFinite(speed)&&speed>=0;
-  const light=document.documentElement.dataset.theme==="light";
-  const progress=known?Math.min(1,speed/ceiling):0;
-  const arc=(radius,width,stroke,from=start,to=start+span)=>{
+  const mobile=mobileTopology(),W=410,H=mobile?225:296;
+  canvas.width=W*3;canvas.height=H*3;
+  const ctx=canvas.getContext("2d");ctx.scale(3,3);
+  const cx=205,cy=mobile?181:185,r=mobile?139:158,reflectionY=mobile?213:276;
+  const start=Math.PI*(mobile?.94:.80),span=Math.PI*(mobile?1.12:1.40),end=start+span;
+  const known=Number.isFinite(speed)&&speed>=0,progress=known?Math.min(1,speed/ceiling):0;
+  const light=document.documentElement.dataset.theme==="light",blue=color==="#56cfff";
+  const bright=blue?"#b6f7ff":"#fff0c1",saturated=blue?"#05b8ff":"#ff631e",deep=blue?"#1e70bb":"#aa391f";
+  const steel=light?"#becdd6":"#94c3e1",black=light?"#c3d5e0":"#081019";
+  const linear=(stops,x=0,y=0,x2=0,y2=H)=>{
+    const g=ctx.createLinearGradient(x,y,x2,y2);stops.forEach(([p,c])=>g.addColorStop(p,c));return g;
+  };
+  const radial=(stops,x=cx,y=cy,radius=r+25)=>{
+    const g=ctx.createRadialGradient(x,y,0,x,y,radius)||ctx.createLinearGradient(x-radius,y,x+radius,y);
+    stops.forEach(([p,c])=>g.addColorStop(p,c));return g;
+  };
+  const arc=(radius,width,stroke,from=start,to=end)=>{
     ctx.beginPath();ctx.arc(cx,cy,radius,from,to);ctx.lineWidth=width;ctx.strokeStyle=stroke;ctx.stroke();
   };
   const polar=(angle,radius)=>[cx+Math.cos(angle)*radius,cy+Math.sin(angle)*radius];
-  const metallic=ctx.createLinearGradient(0,30,0,235);
-  metallic.addColorStop(0,light?"#8da5b6":"#90b8d5");metallic.addColorStop(.26,"#344b60");metallic.addColorStop(.63,"#142b3b");metallic.addColorStop(1,"#5b839c");
-  arc(r+19,3,metallic);arc(r+15,6,metallic);
-  arc(r+8,1,light?"#c0d0da":"#5e8ea9");arc(r,13,light?"#dce4ec":"#263b4b");
+  const ellipse=(rx,ry,stroke,w)=>{ctx.beginPath();ctx.ellipse(cx,reflectionY,rx,ry,0,0,2*Math.PI);ctx.strokeStyle=stroke;ctx.lineWidth=w;ctx.stroke();};
+  // Separate dimensional translucent plinth below the instrument; no raster art.
+  if(!light){
+    ctx.save();ctx.translate(cx,reflectionY);ctx.scale(1,.10);
+    const pool=radial([[0,"#168bcb69"],[.28,"#065a9c46"],[.75,"#174d791d"],[1,"#16497600"]],0,0,196);
+    ctx.beginPath();ctx.arc(0,0,196,0,2*Math.PI);ctx.fillStyle=pool;ctx.fill();ctx.restore();
+    for(const [rx,ry,alpha] of [[196,12,.18],[181,10,.34],[170,8,.50],[154,6,.17]]){
+      ctx.globalAlpha=alpha;ellipse(rx,ry,"#70caff",.85);
+    }
+    ctx.globalAlpha=1;
+    ctx.save();ctx.translate(cx,reflectionY+2);ctx.scale(1,.16);
+    ctx.beginPath();ctx.arc(0,0,57,0,2*Math.PI);
+    ctx.fillStyle=radial([[0,"#b2f6ffcc"],[.18,"#48cfff88"],[.45,"#32afff38"],[1,"#31aaff00"]],0,0,57);
+    ctx.fill();ctx.restore();
+  }else{ellipse(178,10,"#6e9ebd66",1);}
+  // Convex dark instrument face and finely chamfered metallic ring.
+  ctx.beginPath();ctx.arc(cx,cy,r+18,start,end);ctx.lineTo(cx+Math.cos(end)*(r-1),cy+Math.sin(end)*(r-1));ctx.arc(cx,cy,r-1,end,start,true);ctx.closePath();
+  ctx.fillStyle=radial([[0,black],[.73,black],[.84,light?"#dce8ee":"#102534"],[.95,light?"#91aebf":"#315778"],[1,steel]]);ctx.fill();
+  const face=radial([[0,light?"#fafcff":"#111a24"],[.58,light?"#e6edf2":"#0b141e"],[.85,light?"#d4e4ee":"#07121d"],[1,light?"#9fb5c8":"#152c44"]]);
+  ctx.beginPath();ctx.arc(cx,cy,r-8,start,end);ctx.closePath();ctx.fillStyle=face;ctx.fill();
+  const metal=linear([[0,"#e7f6ff"],[.10,"#9cbbd5"],[.34,"#466785"],[.67,"#172c42"],[.85,"#597d9d"],[1,"#203b55"]],55,0,343,H);
+  ctx.shadowColor=light?"#557c8b33":"#000";ctx.shadowBlur=10;
+  arc(r+19,10,black);ctx.shadowBlur=0;
+  arc(r+18,5,metal);arc(r+22,1.15,light?"#557f98":"#c7e2f5");arc(r+15.2,1.3,light?"#557f98":"#81afd9");arc(r+12.4,2,light?"#a4bfce":"#071724");
+  arc(r+9,4,metal);
+  arc(r,15,linear([[0,light?"#bacbd6":"#35536b"],[.54,light?"#bbcbd3":"#132a40"],[1,light?"#bccbd2":"#20354b"]]));
+  arc(r+7.8,1.2,light?"#9fb6bf":"#7b9fbb");arc(r-8.5,1.2,light?"#8ca4b4":"#507a9a");
   if(progress>0){
-    const glow=ctx.createLinearGradient(0,55,0,260);
-    glow.addColorStop(0,"#ffffff");glow.addColorStop(.14,color);glow.addColorStop(1,color);
-    ctx.shadowColor=color;ctx.shadowBlur=15;arc(r,14,color,start,start+span*progress);ctx.shadowBlur=0;
-    arc(r+4,2,glow,start,start+span*progress);
+    const to=start+span*progress;
+    const tube=radial([[0,color],[.80,deep],[.83,saturated],[.855,color],[.88,bright],[.897,color],[.92,saturated],[1,deep]]);
+    ctx.shadowColor=color;ctx.shadowBlur=19;arc(r,15,tube,start,to);ctx.shadowBlur=0;
+    arc(r+6.6,1.4,bright,start,to);arc(r-6.7,1.3,bright,start,to);arc(r+3.1,.7,"#fffcf3",start,to);
+    // Specular upper reflection. Glows remain static when the measurement does.
+    arc(r+20.4,1.1,"#ffffffb5",Math.max(start,Math.PI*1.12),Math.min(end,Math.PI*1.7));
   }
-  arc(r-9,1,light?"#aabdc8":"#436779");
-  for(let i=0;i<=50;i++){
-    const a=start+span*i/50,major=i%5===0,inside=polar(a,r-(major?18:11)),outside=polar(a,r-5);
-    ctx.beginPath();ctx.moveTo(...inside);ctx.lineTo(...outside);ctx.strokeStyle=i/50<=progress?(light?"#63351d":"#fff7ef"):(light?"#6b8190":"#8ca8ba");ctx.lineWidth=major?1.5:.75;ctx.stroke();
-    if(major){const [x,y]=polar(a,r-33);ctx.fillStyle=shade("--fg");ctx.font="11px sans-serif";ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillText(displayNumber(ceiling*i/50,1),x,y);}
+  ctx.lineCap="butt";
+  for(let i=0;i<=60;i++){
+    const a=start+span*i/60,major=i%6===0,mid=i%3===0,inside=polar(a,r-(major?21:mid?11:6)),outside=polar(a,r+6);
+    ctx.beginPath();ctx.moveTo(...inside);ctx.lineTo(...outside);
+    ctx.strokeStyle=i/60<=progress?(i%6===0?"#fffaf0":"#ffffffaa"):(light?"#6b8190":"#8ca8baaa");ctx.lineWidth=major?1.1:mid?.75:.45;ctx.stroke();
+    if(major){const [x,y]=polar(a,r-(mobile?-30:34));ctx.fillStyle=shade("--fg");ctx.font=(mobile?"bold 13px":"bold 13px")+" sans-serif";ctx.textAlign="center";ctx.textBaseline="middle";
+      const val=displayNumber(ceiling*i/60,1);
+      const tx=mobile?Math.max(20,Math.min(W-20,x)):x,ty=mobile?Math.max(9,y):y;ctx.fillText(val,tx,ty);}
   }
-  // Pointer is absent until an actual measurement exists; no invented needle at zero.
+  // Pointer absent until a measured value exists.
   if(known){
-    const a=start+span*progress,tip=polar(a,r-5),tail=polar(a,r-45);ctx.beginPath();ctx.moveTo(...tail);ctx.lineTo(...tip);ctx.lineWidth=3.5;ctx.strokeStyle=color;ctx.shadowColor=color;ctx.shadowBlur=12;ctx.stroke();ctx.shadowBlur=0;
-    ctx.beginPath();ctx.moveTo(...tail);ctx.lineTo(...tip);ctx.lineWidth=1;ctx.strokeStyle="#fff";ctx.stroke();
+    const a=start+span*progress,tip=polar(a,r+5),tail=polar(a,r-61),w=polar(a+.012,r-61),v=polar(a-.012,r-61);
+    ctx.beginPath();ctx.moveTo(...v);ctx.lineTo(...tip);ctx.lineTo(...w);ctx.closePath();
+    ctx.fillStyle=bright;ctx.shadowColor=color;ctx.shadowBlur=16;ctx.fill();ctx.shadowBlur=0;
+    ctx.beginPath();ctx.moveTo(...tail);ctx.lineTo(...tip);ctx.lineWidth=2;ctx.strokeStyle=bright;ctx.shadowColor=color;ctx.shadowBlur=9;ctx.stroke();ctx.shadowBlur=0;
   }
-  ctx.beginPath();ctx.ellipse(cx,230,136,8,0,0,Math.PI*2);ctx.strokeStyle=color;ctx.globalAlpha=.22;ctx.lineWidth=1.2;ctx.stroke();ctx.globalAlpha=1;
 }
-function drawSpeedTrail(canvas,samples,color="#ff7946",duration=null) {
-  canvas.width=680;canvas.height=240;
+function drawSpeedTrail(canvas,samples,color="#ff7946",duration=null,sharedMax=null,second=null,secondColor="#56cfff") {
+  const mobile=Boolean(second),W=mobile?360:640,H=mobile?141:178;
+  canvas.width=W*2;canvas.height=H*2;
   const ctx=canvas.getContext("2d");ctx.scale(2,2);
-  const left=42,right=327,top=10,bottom=96;
-  const points=samples.filter(item=>Number.isFinite(item.progress)&&Number.isFinite(item.mbps));
-  const max=Math.max(1,...points.map(item=>item.mbps));
-  const grid=shade("--chart-grid"),fg=shade("--muted");
-  ctx.font="10px sans-serif";ctx.fillStyle=fg;ctx.strokeStyle=grid;ctx.lineWidth=.75;
-  for(let i=0;i<=4;i++){
-    const y=bottom-(bottom-top)*i/4;ctx.beginPath();ctx.moveTo(left,y);ctx.lineTo(right,y);ctx.stroke();ctx.textAlign="right";ctx.fillText(displayNumber(max*i/4,1),left-5,y+3);
+  const left=48,right=W-7,top=10,bottom=H-22;
+  const valid=arr=>arr.filter(item=>Number.isFinite(item.progress)&&Number.isFinite(item.mbps)&&item.mbps>=0);
+  const points=valid(samples),other=valid(second||[]);
+  const max=sharedMax||enterpriseSpeedCeiling(Math.max(1,...points.map(item=>item.mbps),...other.map(item=>item.mbps)));
+  const grid=shade("--chart-grid"),fg=shade("--fg");
+  ctx.font=(mobile?"11":"12")+"px sans-serif";ctx.fillStyle=fg;ctx.strokeStyle=grid;ctx.lineWidth=.75;
+  for(let i=0;i<=5;i++){
+    const y=bottom-(bottom-top)*i/5;ctx.beginPath();ctx.moveTo(left,y);ctx.lineTo(right,y);ctx.stroke();ctx.textAlign="right";ctx.fillText(displayNumber(max*i/5,1),left-6,y+4);
   }
-  for(let i=0;i<=4;i++){
-    const x=left+(right-left)*i/4;ctx.beginPath();ctx.moveTo(x,top);ctx.lineTo(x,bottom);ctx.stroke();ctx.textAlign=i===0?"left":i===4?"right":"center";ctx.fillText(duration?displayNumber(duration*i/4,1)+"s":i*25+"%",x,113);
+  for(let i=0;i<=5;i++){
+    const x=left+(right-left)*i/5;ctx.beginPath();ctx.moveTo(x,top);ctx.lineTo(x,bottom);ctx.stroke();ctx.textAlign=i===0?"left":i===5?"right":"center";ctx.fillText(duration?displayNumber(duration*i/5,1)+"s":i*20+"%",x,H-5);
   }
-  if(!points.length)return;
-  const coords=points.map(item=>[left+(right-left)*Math.min(1,Math.max(0,item.progress)),bottom-(bottom-top)*item.mbps/max]);
-  ctx.beginPath();ctx.moveTo(...coords[0]);for(const point of coords.slice(1))ctx.lineTo(...point);
-  ctx.strokeStyle=color;ctx.lineWidth=2;ctx.shadowColor=color;ctx.shadowBlur=6;ctx.stroke();ctx.shadowBlur=0;
-  if(coords.length===1){ctx.beginPath();ctx.arc(...coords[0],2.5,0,Math.PI*2);ctx.fillStyle=color;ctx.fill();return;}
-  ctx.lineTo(coords.at(-1)[0],bottom);ctx.lineTo(coords[0][0],bottom);ctx.closePath();
-  const fill=ctx.createLinearGradient(0,top,0,bottom);fill.addColorStop(0,color+"60");fill.addColorStop(1,color+"08");ctx.fillStyle=fill;ctx.fill();
+  const draw=(pts,c)=>{
+    if(!pts.length)return;
+    const coords=pts.map(item=>[left+(right-left)*Math.min(1,Math.max(0,item.progress)),bottom-(bottom-top)*item.mbps/max]);
+    const path=()=>{
+      ctx.beginPath();ctx.moveTo(...coords[0]);
+      for(let i=1;i<coords.length;i++){const [x0,y0]=coords[i-1],[x1,y1]=coords[i],mid=(x0+x1)/2;ctx.bezierCurveTo(mid,y0,mid,y1,x1,y1);}
+    };
+    if(coords.length===1){ctx.beginPath();ctx.arc(...coords[0],2.5,0,Math.PI*2);ctx.fillStyle=c;ctx.fill();return;}
+    path();ctx.lineTo(coords.at(-1)[0],bottom);ctx.lineTo(coords[0][0],bottom);ctx.closePath();
+    const fill=ctx.createLinearGradient(0,top,0,bottom);fill.addColorStop(0,c+"87");fill.addColorStop(.5,c+"32");fill.addColorStop(1,c+"02");ctx.fillStyle=fill;ctx.fill();
+    path();ctx.strokeStyle=c;ctx.lineWidth=2.6;ctx.shadowColor=c;ctx.shadowBlur=5;ctx.stroke();ctx.shadowBlur=0;ctx.strokeStyle="#ffffff55";ctx.lineWidth=.8;ctx.stroke();
+  };
+  draw(points,color);draw(other,secondColor);
 }
 
 Object.assign(translations, {
@@ -3238,14 +3513,25 @@ Object.assign(translations, {
   livePaused:["Paused","متوقف"], confirmStop:["Stop this tunnel?","این تونل متوقف شود؟"],
   controlApplied:["Service action applied.","عملیات سرویس انجام شد."],
   createDesc:["Configure a Kerov tunnel step by step.","تونل Kerov را مرحله‌به‌مرحله تنظیم کنید."],
-  wizardBasics:["Basics","تنظیمات اولیه"],wizardBasicsHint:["Define this server role, tunnel identity and endpoints.","نقش سرور، نام تونل و آدرس‌های اتصال را تعیین کنید."],
+  wizardBasics:["Basics","تنظیمات اولیه"],wizardBasicsHint:["Define the tunnel identity, server role, and engine.","نام تونل، نقش سرور و هسته را مشخص کنید."],
   wizardPreview:["Route preview","پیش‌نمایش مسیر"],wizardDraft:["Draft","پیش‌نویس"],
   wizardPreviewHint:["Planned connection · not a live tunnel","مسیر پیشنهادی · تونل فعال نیست"],
-  wizardInputSummary:["Configuration summary","خلاصهٔ تنظیمات"],wizardInputSummaryHint:["Entered values only. Validation and connection occur when deployed.","فقط مقادیر واردشده؛ اعتبارسنجی و اتصال پس از راه‌اندازی انجام می‌شود."],
+  wizardInputSummary:["Configuration summary","خلاصهٔ تنظیمات"],wizardInputSummaryHint:["Review the entered values. Deployment verifies the connection.","مقادیر واردشده را بررسی کنید؛ اتصال هنگام راه‌اندازی تأیید می‌شود."],
   wizardProvided:["Provided","وارد شده"],wizardPending:["Pending","در انتظار"],
+  wizardBasicsEntered:["Basics entered","تنظیمات اولیه وارد شده"],wizardNameHelp:["A unique name (letters, digits, _ or -; up to 32 characters).","نام یکتا (حروف، ارقام، _ یا -؛ حداکثر ۳۲ نویسه)."],
+  wizardDirectionHint:["Choose which endpoint listens for the tunnel connection.","انتخاب کنید کدام سرور منتظر اتصال تونل بماند."],
+  wizardEngineHint:["Transport-specific settings follow in the next steps.","تنظیمات ویژهٔ ترنسپورت در مراحل بعدی قرار دارند."],
+  wizardDirectionReverse:["Iran listens · Foreign connects","ایران شنونده · سرور خارج متصل می‌شود"],wizardDirectionDirect:["Foreign listens · Iran connects","خارج شنونده · سرور ایران متصل می‌شود"],
+  wizardDirectTunnel:["Direct tunnel","تونل مستقیم"],wizardReverseTunnel:["Reverse tunnel","تونل معکوس"],
+  wizardDocumentation:["Documentation","راهنما"],wizardConcepts:["Tunnel concepts","مفاهیم تونل"],wizardConceptsHint:["Create a tunnel on the Iran server, then apply its pairing link on the foreign server.","تونل را در سرور ایران ایجاد و سپس لینک همگام‌سازی آن را در سرور خارج وارد کنید."],
+  wizardDirectionGuide:["Direct vs. reverse tunnel","تونل مستقیم و معکوس"],wizardDirectionGuideHint:["Direct connects from Iran to the listening foreign server. Reverse connects from abroad to the listening Iran server.","در مستقیم، ایران به سرور خارج شنونده وصل می‌شود؛ در معکوس، خارج به ایران شنونده وصل می‌شود."],
+  wizardEngineCompare:["Engine comparison","مقایسه هسته‌ها"],wizardEngineCompareHint:["Benchmark measures the supported engine and transport combinations before you choose a route.","بنچمارک ترکیب‌های هسته و ترنسپورت سازگار را پیش از انتخاب مسیر اندازه‌گیری می‌کند."],
+  wizardSecurityHelp:["Security & pairing link","امنیت و لینک همگام‌سازی"],wizardSecurityHelpHint:["Do not share the private pairing link or access credentials. Import a link generated by your own server only.","لینک خصوصی همگام‌سازی یا اطلاعات ورود را منتشر نکنید. تنها لینک تولیدشده در سرور خود را وارد کنید."],
+  wizardCancel:["Cancel","انصراف"],wizardAuth:["Access credentials","اطلاعات دسترسی"],wizardNoEngine:["No compatible engine is available for this direction.","هستهٔ سازگار با این جهت در دسترس نیست."],
+  wizardRouteDirection:["Connection direction","جهت اتصال"],
   wizardSteps:["Tunnel setup steps","مراحل ساخت تونل"], wizardDestination:["Destination","مقصد"],
-  wizardProtocol:["Protocol","پروتکل"], wizardSecurity:["Security and port","امنیت و پورت"],
-  wizardFinish:["Forward and create","فوروارد و ساخت"], wizardImport:["Apply sync link","اعمال لینک همگام‌سازی"],
+  wizardProtocol:["Engine & protocol","هسته و پروتکل"], wizardSecurity:["Security & ports","امنیت و پورت‌ها"],
+  wizardFinish:["Review & create","بررسی و ساخت"], wizardImport:["Apply sync link","اعمال لینک همگام‌سازی"],
   wizardProtocolHelp:["Choose a Kerov transport. Open Benchmark to compare tested paths.","ترنسپورت Kerov را انتخاب کنید. برای مقایسهٔ مسیرها از بنچمارک استفاده کنید."],
   wizardNext:["Next","بعدی"], wizardPrevious:["Back","قبلی"],
   requestTimeout:["The server did not respond in time. Try again.","سرور به‌موقع پاسخ نداد. دوباره امتحان کنید."],
@@ -3392,16 +3678,24 @@ async function openCreation() {
   renderCreation();
   if (state.catalog && state.create.step >= 2 && state.create.role === "iran" && !state.create.schema && !state.create.loading) loadSettings(true);
 }
+function normalizeWizardSelection(d) {
+  const available=direction=>Array.isArray(state.catalog?.[direction])?state.catalog[direction].filter(item=>Array.isArray(item.transports)&&item.transports.length):[];
+  const directions=["reverse","direct"].filter(direction=>available(direction).length>0);
+  if(!directions.length)return null;
+  if(!directions.includes(d.direction))d.direction=directions[0];
+  const engines=available(d.direction);
+  const engine=engines.find(item=>item.id===d.engine)||engines[0];
+  d.engine=engine.id;
+  if(!engine.transports.some(item=>item.id===d.transport))d.transport=engine.transports[0].id;
+  return engine;
+}
 function chooseCreation(changes) {
   const c = state.create, d = c.draft;
   if (Object.hasOwn(changes,"role")) { if (c.role === changes.role) return; c.role = changes.role; }
   else {
     if (Object.entries(changes).every(([key,value]) => d[key] === value)) return;
     Object.assign(d,changes);
-    const engines = state.catalog[d.direction];
-    if (!engines.some(item => item.id === d.engine)) d.engine = engines[0].id;
-    const engine = engines.find(item => item.id === d.engine);
-    if (!engine.transports.some(item => item.id === d.transport)) d.transport = engine.transports[0].id;
+    normalizeWizardSelection(d);
     d.values = {};
     d.ports = [];
     c.schema = null;
@@ -3447,27 +3741,47 @@ function wizardAddress(key, required = false, family) {
       oninput:event => {d[key] = event.target.value.trim();}}),"topology");
 }
 
+function wizardChoiceCards(options, selected, update, group, compact=false) {
+  return make("div",{className:"enterprise-choice-grid"+(compact?" compact":""),role:"group","aria-label":t(group)},options.map(([id,title,description])=>
+    make("button",{type:"button",className:"choice enterprise-choice","aria-pressed":String(selected===id),onclick:()=>update(id)},
+      make("span",{className:"enterprise-choice-radio","aria-hidden":"true"}),make("span",{},make("strong",{},title),description?make("small",{},description):null))));
+}
+function wizardSelect(id,label,options,selected,onchange,icon) {
+  const select=make("select",{id,name:id,required:"",onchange:event=>onchange(event.target.value)},options.map(([value,title])=>make("option",{value,selected:value===selected?"":null},title)));
+  select.value=selected??"";
+  return make("label",{className:"form-field enterprise-select-field"},make("span",{},label,make("b",{className:"enterprise-required","aria-hidden":"true"}," *")),
+    make("span",{className:"enterprise-select-wrap"},glyph(icon),select));
+}
 function wizardDestination(c) {
-  const d = c.draft;
+  const d=c.draft,engine=c.role==="iran"?normalizeWizardSelection(d):null;
+  const modeChoices=[["reverse",t("wizardReverseTunnel"),t("wizardDirectionReverse")],["direct",t("wizardDirectTunnel"),t("wizardDirectionDirect")]]
+    .filter(([id])=>state.catalog?.[id]?.some(item=>item.transports?.length));
+  const engines=(state.catalog?.[d.direction]||[]).filter(item=>item.transports?.length);
+  const nameInput=make("input",{dir:"ltr",name:"name",value:d.name,placeholder:"edge-tunnel",maxlength:32,required:"",pattern:"[A-Za-z0-9_\\-]{1,32}",oninput:event=>{d.name=event.target.value;}});
+  const name=make("label",{className:"form-field enterprise-name-field"},make("span",{},t("tunnelName"),make("b",{className:"enterprise-required","aria-hidden":"true"}," *")),nameInput,
+    make("small",{className:"enterprise-field-help"},t("wizardNameHelp")));
   return make("div",{className:"wizard-stack enterprise-basics"},
-    make("div",{},make("h3",{},t("wizardBasics")),make("p",{className:"muted enterprise-basics-hint"},t("wizardBasicsHint"))),
-    c.role === "iran" ? controlField(t("tunnelName"),make("input",{dir:"ltr",name:"name",value:d.name,placeholder:"edge-tunnel",maxlength:32,
-      required:"",pattern:"[A-Za-z0-9_\\-]{1,32}",oninput:event => {d.name = event.target.value;}})) : null,
-    make("div",{className:"enterprise-basics-role"},make("strong",{},t("roleSection")),
-      formOptions([["iran",t("iranRole"),t("iranDesc"),"↗"],["foreign",t("foreignRole"),t("foreignDesc"),"⇥"]],
-      c.role,role => chooseCreation({role}),"roleSection")),
-    c.role === "iran" ? make("div",{className:"field-grid enterprise-endpoints"},
-      wizardAddress("iranIp",true),wizardAddress("foreignIp")) : null);
+    make("div",{className:"enterprise-basics-heading"},make("h3",{},t("wizardBasics")),make("p",{className:"muted enterprise-basics-hint"},t("wizardBasicsHint"))),
+    c.role==="iran"?name:null,
+    make("div",{className:"enterprise-basics-role"},make("strong",{},t("roleSection"),make("b",{className:"enterprise-required","aria-hidden":"true"}," *")),
+      wizardChoiceCards([["iran",t("iranRole"),t("iranDesc")],["foreign",t("foreignRole"),t("foreignDesc")]],c.role,role=>chooseCreation({role}),"roleSection",true)),
+    c.role==="iran"?make("div",{className:"enterprise-basics-direction"},make("strong",{},t("direction"),make("b",{className:"enterprise-required","aria-hidden":"true"}," *")),
+      wizardChoiceCards(modeChoices,d.direction,direction=>chooseCreation({direction}),"direction")):null,
+    c.role==="iran"&&engine?make("div",{className:"enterprise-engine-fields"},
+      wizardSelect("wizard-engine-choice",t("engine"),engines.map(item=>[item.id,item.title]),d.engine,choice=>chooseCreation({engine:choice}),"topology"),
+      wizardSelect("wizard-transport-choice",t("transport"),engine.transports.map(item=>[item.id,item.id]),d.transport,choice=>chooseCreation({transport:choice}),"layers"),
+      make("small",{className:"enterprise-field-help"},t("wizardEngineHint"))):c.role==="iran"?make("p",{className:"error",role:"alert"},t("wizardNoEngine")):null,
+    c.role==="iran"?make("div",{className:"field-grid enterprise-endpoints"},wizardAddress("iranIp",true),wizardAddress("foreignIp")):null);
 }
 
 function wizardProtocols(c) {
   const d = c.draft;
-  const engines = state.catalog[d.direction];
-  const engine = engines.find(item => item.id === d.engine);
+  const engine=normalizeWizardSelection(d),engines=(state.catalog?.[d.direction]||[]).filter(item=>item.transports?.length);
+  if(!engine)return make("p",{className:"error",role:"alert"},t("wizardNoEngine"));
   return make("div",{className:"wizard-stack"},
     make("h3",{},t("topology")),
-    formOptions([["reverse",t("reverse"),tr("Iran listens · Foreign connects"),"⇠"],
-      ["direct",t("direct"),tr("Foreign listens · Iran connects"),"⇢"]],
+    formOptions([["reverse",t("reverse"),t("wizardDirectionReverse"),"⇠"],
+      ["direct",t("direct"),t("wizardDirectionDirect"),"⇢"]].filter(([id])=>state.catalog?.[id]?.some(item=>item.transports?.length)),
       d.direction,direction => chooseCreation({direction}),"direction"),
     make("div",{className:"wizard-guide"},
       make("div",{},make("strong",{},t("selectEngine")),make("p",{},t("wizardProtocolHelp"))),
@@ -3481,65 +3795,46 @@ function wizardProtocols(c) {
         item.description ? make("small",{dir:"auto"},item.description) : null))));
 }
 
-// Local-only route art for a *draft*. Never imply a running tunnel or expose secrets.
-function wizardRouteArt(reverse) {
-  const svg=advancedSVG("svg",{viewBox:"0 0 560 245",class:"enterprise-route-art",role:"presentation","aria-hidden":"true",focusable:"false"});
-  const el=advancedSVG;
-  const defs=el("defs");
-  const glass=el("linearGradient",{id:"wiz-glass",x1:"0",y1:"0",x2:"1",y2:"1"},[
-    el("stop",{offset:"0","stop-color":"#8ddfff","stop-opacity":".32"}),el("stop",{offset:".55","stop-color":"#31a6e3","stop-opacity":".06"}),el("stop",{offset:"1","stop-color":"#191f63","stop-opacity":".28"})]);
-  const trace=el("linearGradient",{id:"wiz-trace",x1:"0",x2:"1",y1:"0",y2:"0"},[
-    el("stop",{offset:"0","stop-color":"#ffb26a"}),el("stop",{offset:".5","stop-color":"#ff6e35"}),el("stop",{offset:"1","stop-color":"#ffe0ab"})]);
-  const glow=el("filter",{id:"wiz-glow",x:"-60%",y:"-120%",width:"220%",height:"340%"},[el("feGaussianBlur",{stdDeviation:"5"})]);
-  const halo=el("radialGradient",{id:"wiz-halo"},[el("stop",{offset:"0","stop-color":"#f88438","stop-opacity":".4"}),el("stop",{offset:"1","stop-color":"#ff7b32","stop-opacity":"0"})]);
-  const marker=el("marker",{id:"wiz-arrow",viewBox:"0 0 10 10",refX:"5",refY:"5",markerWidth:"4",markerHeight:"4",orient:"auto-start-reverse"},[el("path",{d:"M 0 0 L 10 5 L 0 10 z",fill:"#ffd7aa"})]);
-  defs.append(glass,trace,glow,halo,marker);svg.append(defs);
-  const grid=el("g",{class:"enterprise-wizard-grid"});
-  for(let i=0;i<14;i++)grid.append(el("line",{x1:0,y1:130+i*9,x2:560,y2:130+i*9}));
-  for(let i=-6;i<18;i++)grid.append(el("line",{x1:280+(i-5)*20,y1:129,x2:i*42,y2:245}));
-  svg.append(grid);
-  // Three panes with bright edge highlights create genuine perspective depth.
-  const path=reverse?"M495 172 C443 170 424 99 371 113 S294 181 246 141 S156 118 68 174":"M68 174 C156 118 198 101 246 141 S328 156 371 113 S443 170 495 172";
-  const endpoint=(x,y)=>el("g",{},[el("ellipse",{cx:x,cy:y+16,rx:52,ry:20,fill:"url(#wiz-halo)"}),
-    el("path",{d:`M${x-32} ${y}v9a32 10 0 0 0 64 0v-9`,fill:"#172b39",stroke:"#5d8195","stroke-width":"1"}),
-    el("ellipse",{cx:x,cy:y,rx:32,ry:10,fill:"#282737",stroke:"#73c7eb","stroke-opacity":".65"}),
-    el("ellipse",{cx:x,cy:y,rx:15,ry:5,fill:"#ff6e35",filter:"url(#wiz-glow)"}),
-    el("ellipse",{cx:x,cy:y,rx:15,ry:5,fill:"none",stroke:"#ff8b57","stroke-width":"2"}),
-    el("ellipse",{cx:x,cy:y,rx:8,ry:3,fill:"none",stroke:"#ffe3bd","stroke-width":"1"})]);
-  svg.append(endpoint(68,174),endpoint(495,172));
-  const layer=(x,y,w,h)=>el("g",{},[
-    el("path",{d:`M${x+4} ${y-2} Q${x} ${y} ${x} ${y+7} V${y+h} Q${x} ${y+h+8} ${x+6} ${y+h+9} l${w-10} -18 q8 -2 8 -10 v-${h-12} q0 -8 -7 -10 z`,fill:"url(#wiz-glass)",stroke:"#8bcbfa","stroke-opacity":".78","stroke-width":"1.5"}),
-    el("path",{d:`M${x+7} ${y+8} L${x+w-7} ${y+13} M${x+7} ${y+h+2} L${x+w-8} ${y+h-16}`,stroke:"#c8ebff","stroke-opacity":".35",fill:"none","stroke-width":"1.2"})]);
-  svg.append(layer(145,52,84,138),layer(244,35,94,153),layer(347,43,91,145));
-  svg.append(el("path",{d:path,fill:"none",stroke:"#ff753f","stroke-opacity":".75","stroke-width":"17",filter:"url(#wiz-glow)"}),
-    el("path",{d:path,fill:"none",stroke:"url(#wiz-trace)","stroke-opacity":".32","stroke-width":"11"}),
-    el("path",{d:path,fill:"none",stroke:"url(#wiz-trace)","stroke-width":"4","stroke-linecap":"round"}),
-    el("path",{d:path,fill:"none",stroke:"#ffe1b3","stroke-width":"1.3","stroke-linecap":"round","stroke-dasharray":"3 11","marker-end":"url(#wiz-arrow)"}));
-  return svg;
-}
+// A local, isolated transparent 3D illustration of a draft connection. It is not
+// an image of the dashboard, nor a live status indicator. All labels remain real DOM.
 function renderWizardPreview(){
   const target=$("enterprise-wizard-preview"); if(!target||!state.create||!state.catalog)return;
-  const c=state.create,d=c.draft;
-  const foreign=c.role==="foreign";
+  const c=state.create,d=c.draft,foreign=c.role==="foreign";
   const engine=state.catalog[d.direction]?.find(item=>item.id===d.engine);
-  const label=(title,value)=>make("div",{className:"enterprise-route-end"},make("strong",{},title),make("bdi",{dir:"ltr"},shown(value)));
+  const presentValue=value=>typeof value==="string"&&value.trim().length>0;
+  const nameOK=typeof d.name==="string"&&/^[A-Za-z0-9_-]{1,32}$/.test(d.name),iranOK=presentValue(d.iranIp),foreignOK=presentValue(d.foreignIp);
+  const transportOK=!!engine?.transports.some(item=>item.id===d.transport);
+  const basicsOK=!foreign&&nameOK&&iranOK&&transportOK;
+  const label=(title,value,supplied)=>make("div",{className:"enterprise-route-end"},
+    make("strong",{},make("i",{className:"enterprise-end-dot"+(supplied?" provided":""),"aria-hidden":"true"}),title),
+    make("bdi",{dir:"ltr"},shown(value)));
+  const caption=(title,value)=>make("div",{className:"enterprise-route-caption-item"},make("i",{"aria-hidden":"true"}),make("strong",{},title),make("small",{},shown(value)));
   const diagram=make("div",{className:"enterprise-route-scene"},
-    make("div",{className:"enterprise-route-endpoints"},label(t("endpointIr"),foreign?null:d.iranIp),label(t("endpointForeign"),foreign?null:d.foreignIp)),
-    wizardRouteArt(d.direction==="reverse"),
-    make("div",{className:"enterprise-route-caption"},make("small",{},t("iranRole")),make("strong",{},foreign?t("wizardImport"):shown(engine?.title)+(d.transport?" / "+d.transport:"")),make("small",{},t("foreignRole"))));
-  // Validation is deliberately a draft-input summary, not server-side or connectivity verification.
-  const nameInput=$("wizard-form")?.querySelector('[name="name"]');
-  const presentValue=(value)=>typeof value==="string"&&value.trim().length>0;
+    make("div",{className:"enterprise-route-endpoints"},label(t("endpointIr"),foreign?null:d.iranIp,!foreign&&iranOK),label(t("endpointForeign"),foreign?null:d.foreignIp,!foreign&&foreignOK)),
+    make("img",{className:"enterprise-route-art",src:"/kerov-route-draft.webp",width:"1500",height:"600",alt:"",decoding:"async","aria-hidden":"true"}),
+    make("div",{className:"enterprise-route-caption"},caption(t("iranRole"),foreign?null:d.iranIp),
+      make("div",{className:"enterprise-route-caption-item enterprise-route-transport"},make("i",{"aria-hidden":"true"}),make("strong",{},t("transport"),make("span",{className:"enterprise-connection-direction","aria-label":t("wizardRouteDirection")+": "+(foreign?t("wizardPending"):t(d.direction))},foreign?null:glyph(d.direction==="reverse"?"reverse":"direct"))),
+        make("small",{},foreign?t("wizardImport"):engine?.title??"—",!foreign&&transportOK?" / "+d.transport:"")),
+      caption(t("foreignRole"),foreign?null:d.foreignIp)));
+  // The marks only confirm draft inputs and choices, not server-side or network validation.
   const row=(key,value,supplied)=>make("div",{className:"enterprise-validation-row"},make("span",{className:supplied?"enterprise-checked":"enterprise-pending","aria-label":t(supplied?"wizardProvided":"wizardPending")},supplied?glyph("check"):"·"),make("span",{},key),make("bdi",{},shown(value)));
+  const secretFields=c.schema?.fields?.filter(field=>field.secret)||[];
+  const secretProvided=secretFields.length>0&&secretFields.every(field=>presentValue(String(d.values[field.id]??field.value??"")));
+  const explicitMappings=d.ports.filter(port=>Number.isInteger(Number(port.bind))&&Number(port.bind)>0&&Number(port.bind)<=65535&&Number.isInteger(Number(port.target))&&Number(port.target)>0&&Number(port.target)<=65535);
   const rows=foreign ? [row(t("roleSection"),t("foreignRole"),true),row(t("link"),t(presentValue(d.link)?"wizardProvided":"wizardPending"),presentValue(d.link))] : [
-    row(t("tunnelName"),d.name,presentValue(d.name)&&(!nameInput||nameInput.validity.valid)),
-    row(t("roleSection"),t("iranRole"),true),row(t("direction"),t(d.direction),c.step>=1),
-    row(t("engine"),engine?.title,!!engine&&c.step>=1),row(t("transport"),d.transport,!!engine?.transports.some(item=>item.id===d.transport)&&c.step>=1),
-    row(t("endpointIr"),d.iranIp,presentValue(d.iranIp)),row(t("endpointForeign"),d.foreignIp,presentValue(d.foreignIp)),
-    row(t("forward"),d.ports.length?num(d.ports.length):null,d.ports.length>0&&d.ports.every(port=>presentValue(String(port.bind??""))&&presentValue(String(port.target??""))))];
-  target.replaceChildren(make("header",{className:"enterprise-preview-heading"},make("h3",{},glyph("topology"),t("wizardPreview")),tag(t("wizardDraft"))),
-    make("p",{className:"muted enterprise-preview-note"},t("wizardPreviewHint")),diagram,
-    make("section",{className:"enterprise-validation"},make("h3",{},t("wizardInputSummary")),make("p",{className:"muted"},t("wizardInputSummaryHint")),...rows));
+    row(t("tunnelName"),d.name,nameOK),row(t("roleSection"),t("iranRole")+" · "+t(d.direction),transportOK),
+    row(t("engine"),engine?engine.title+(transportOK?" / "+d.transport:""):null,transportOK),
+    row(t("endpointIr"),d.iranIp,iranOK),row(t("endpointForeign"),d.foreignIp,foreignOK),
+    row(t("forward"),d.ports.length?num(explicitMappings.length)+" / "+num(d.ports.length):null,d.ports.length>0&&explicitMappings.length===d.ports.length),
+    ...(secretFields.length?[row(t("wizardAuth"),t(secretProvided?"wizardProvided":"wizardPending"),secretProvided)]:[])];
+  target.replaceChildren(make("header",{className:"enterprise-preview-heading"},make("div",{className:"enterprise-preview-heading-main"},glyph("topology"),make("div",{},make("h3",{},t("wizardPreview")),make("p",{className:"muted enterprise-preview-note"},t("wizardPreviewHint")))),tag(t(basicsOK?"wizardBasicsEntered":"wizardDraft"),basicsOK?"good":"")),
+    diagram,make("section",{className:"enterprise-validation"},make("header",{className:"enterprise-validation-head"},make("span",{className:"enterprise-validation-icon"+(basicsOK?" good":""),"aria-hidden":"true"},glyph(basicsOK?"check":"settings")),make("div",{},make("h3",{},t("wizardInputSummary")),make("p",{className:"muted"},t("wizardInputSummaryHint")))),...rows));
+}
+function wizardGuideRail(){
+  const help=[["wizardConcepts","wizardConceptsHint"],["wizardDirectionGuide","wizardDirectionGuideHint"],["wizardEngineCompare","wizardEngineCompareHint"],["wizardSecurityHelp","wizardSecurityHelpHint"]];
+  return make("aside",{className:"enterprise-wizard-help","aria-label":t("wizardDocumentation")},
+    make("h3",{},glyph("layers"),t("wizardDocumentation")),help.map(([title,hint])=>make("details",{},
+      make("summary",{},t(title),advancedSVG("svg",{viewBox:"0 0 16 16",class:"enterprise-guide-arrow",fill:"none",stroke:"currentColor","stroke-width":"1.5","stroke-linecap":"round","stroke-linejoin":"round","aria-hidden":"true"},[advancedSVG("path",{d:"M3 13 13 3M5 3h8v8"})])),make("p",{},t(hint)),title==="wizardEngineCompare"?button(t("bench"),{onclick:()=>navigate("bench")}):null)));
 }
 
 function renderCreation() {
@@ -3570,7 +3865,7 @@ function renderCreation() {
     c.step === 3 ? make("div",{id:"create-summary"}) : null]));
   body.append(make("div",{id:"deployment-result",className:"deployment-result"}));
   form.append(body,make("aside",{id:"enterprise-wizard-preview",className:"enterprise-wizard-preview", "aria-label":t("wizardPreview")}),make("footer",{className:"wizard-footer"}));
-  root.replaceChildren(steps,form);
+  root.replaceChildren(make("div",{className:"enterprise-wizard-rail"},steps,wizardGuideRail()),form);
   renderSettings();
   renderCreationSummary();
   renderDeployment();
@@ -3680,7 +3975,8 @@ function renderCreationSummary() {
   const job = state.job;
   const complete = job?.flow === "provision" && job.finished && job.code === 0;
   const locked = c.submitting || (job && !job.finished && finishedStep) || (c.role === "iran" &&
-    c.step >= 2 && (!c.schema || c.loading || c.error));
+    (!state.catalog?.[d.direction]?.some(item=>item.id===d.engine&&item.transports?.some(transport=>transport.id===d.transport)) ||
+    c.step >= 2 && (!c.schema || c.loading || c.error)));
   if (summary) {
     const content = [[t("roleSection"),t(c.role + "Role")],[t("name"),d.name],
       [t("direction"),t(d.direction)],[t("engine"),state.catalog[d.direction].find(item => item.id === d.engine)?.title],
@@ -3692,14 +3988,14 @@ function renderCreationSummary() {
   const busyJob = finishedStep && job && !job.finished;
   replace(footer,
     c.step > 0 && !complete ? button(t("wizardPrevious"),{onclick:() => {c.step--;renderCreation();}}) :
-      button(t("close"),{onclick:() => navigate(state.createFrom || "overview")}),
+      button([make("span",{className:"enterprise-cancel-desktop"},t("wizardCancel")),make("span",{className:"enterprise-cancel-mobile"},t("wizardPrevious"))],{"aria-label":t("wizardCancel"),onclick:() => navigate(state.createFrom || "overview")}),
     busyJob ? button(t("cancelActiveWork"),{onclick:() => cancelWorkflow(job)},"danger") : null,
     complete && finishedStep ? button(t("create"),{onclick:() => {
       state.job = null;
       state.create = newCreation();
       openCreation();
     }},"primary") : make("button",{type:"submit",className:"button primary",disabled:locked ? "" : null},
-      t(finishedStep ? (c.role === "iran" ? "launch" : "applyLink") : "wizardNext")));
+      t(finishedStep ? (c.role === "iran" ? "launch" : "applyLink") : "wizardNext"),finishedStep?null:glyph("direct")));
 }
 
 async function submitCreation(event) {
@@ -4022,12 +4318,14 @@ function advancedBalanceMap(view) {
     row.udpHealthy||row.healthy&&row.routingBlock!=="destination"?["balHealthy","good"]:
       row.reason==="pending"||row.udpReason==="pending"?["balReason_pending",""]:["balDown","bad"];
   const activeConnections=row=>view.active&&!row.draining&&((row.healthy&&row.routingBlock!=="destination"&&Number.isFinite(row.active)&&row.active>0)||(row.udpHealthy&&Number.isFinite(row.udpActive)&&row.udpActive>0));
+  const activeTotal=(field)=>routes.length&&routes.every(r=>Number.isFinite(r[field]))?routes.reduce((n,r)=>n+r[field],0):null;
   const routeCards=list.map((row,index)=>{
     const [label,tone]=status(row),preferred=!!(view.active&&(row.preferred||row.name===view.preferred||row.name===view.manualPath));
     return make("div",{className:"adv-backend "+(tone||"unknown")+(preferred?" selected":"")+(activeConnections(row)?" carrying":"")},
       glyph("cores"),
       make("div",{},make("strong",{dir:"auto"},row.name||"—"),make("small",{dir:"auto"},[row.engine,row.transport].filter(Boolean).join(" / ")||"—")),
-      make("div",{className:"enterprise-route-state"},Number.isFinite(row.weight)?make("strong",{dir:"ltr"},t("balWeight")+" "+num(row.weight,1)):null,tag(t(label),tone)));
+      make("div",{className:"enterprise-route-state"},Number.isFinite(row.weight)?make("strong",{dir:"ltr"},num(row.weight,1)):null,tag(t(label),tone),
+        Number.isFinite(row.speed)?make("small",{className:"enterprise-route-sample",dir:"ltr"},num(row.speed,1)+" Mbps · "+t("balSample")):null));
   });
   const fabric=advancedSVG("svg",{class:"adv-routing-lines",viewBox:"0 0 1000 500",preserveAspectRatio:"none","aria-hidden":"true"});
   fabric.dataset.linkSignature=JSON.stringify([!!view.active,list.map(row=>[row.name,status(row)[1],!!(row.preferred||row.name===view.preferred||row.name===view.manualPath),activeConnections(row)])]);
@@ -4036,33 +4334,39 @@ function advancedBalanceMap(view) {
       advancedSVG("path",{d,class:"adv-route-wire "+tone}),
       advancedSVG("path",{d,class:"enterprise-wire-highlight "+tone}));
   };
-  const ingressD="M 150 250 C 240 250 245 280 350 250 S 430 250 495 250";
+  const ingressD="M 186 215 C 246 215 256 268 309 268 S 382 181 454 184 L 505 189";
   appendWire(ingressD,view.active?(list.some(activeConnections)?"selected":"ready"):"unknown");
   if(list.some(activeConnections))fabric.append(routeStream(ingressD,"routing"));
   for(const [index,row] of list.entries()){
-    const y=500*(index+.5)/list.length,[,tone]=status(row);
+    const y=82+336*(index+.5)/Math.max(1,list.length),[,tone]=status(row);
     const chosen=!!(view.active&&(row.preferred||row.name===view.preferred||row.name===view.manualPath));
     const wireTone=chosen&&tone==="good"?"selected":tone==="good"?"ready":tone||"unknown";
-    const d=`M 495 250 C 610 250 580 ${y} 680 ${y} L 860 ${y}`;
+    const d=`M 505 189 C 622 166 613 ${y+18} 675 ${y+8} S 728 ${y} 820 ${y}`;
     appendWire(d,wireTone);
     if(activeConnections(row))fabric.append(routeStream(d,"routing",index));
   }
   const col=(k,value)=>make("div",{className:"adv-stat"},make("small",{},t(k)),make("strong",{dir:"auto"},value));
+  const floor=advancedSVG("svg",{class:"enterprise-balance-world",viewBox:"75 344 930 165",preserveAspectRatio:"xMidYMid meet","aria-hidden":"true"});
+  if(typeof enterpriseWorldFloor==="function")enterpriseWorldFloor(floor);
+  const protocols=(view.protocols||[]).filter(p=>p==="tcp"||p==="udp");
+  const ingressChips=(protocols.length?protocols:[""]).map(protocol=>make("div",{className:"enterprise-routing-chip"},
+    glyph("tunnels"),make("div",{},make("strong",{dir:"auto"},view.listenPort?joined(":",view.listenAddress,view.listenPort):"—"),
+      make("small",{},[protocol.toUpperCase(),Number.isFinite(activeTotal(protocol==="udp"?"udpActive":"active"))?num(activeTotal(protocol==="udp"?"udpActive":"active"))+" "+t("active"):""].filter(Boolean).join(" · ")||"—"))));
   return make("section",{className:"adv-balance-scene"},
     make("div",{className:"adv-balance-title"},make("div",{},make("h3",{},t("advRoutingFabric")),make("p",{},t("advRoutingHint"))),
       tag(t(view.active?"balOn":"balOff"),view.active?"good":"")),
-    make("div",{className:"adv-router-topology enterprise-routing-scene"},fabric,
-      make("div",{className:"adv-ingress enterprise-routing-plane"},
-        make("h3",{},t("advIngress")),make("div",{className:"enterprise-routing-chip"},glyph("tunnels"),
-          make("div",{},make("strong",{dir:"auto"},view.listenPort?joined(":",view.listenAddress,view.listenPort):"—"),
-            view.active&&view.protocols?.length?tag(view.protocols.join(" / ").toUpperCase(),"good"):tag(t("balOff"))))),
-      make("div",{className:"adv-router-body enterprise-routing-plane"},
-        make("h3",{},t("balance")),make("div",{className:"enterprise-routing-chip enterprise-routing-selected"},glyph("balance"),
-          make("div",{},make("strong",{},"KEROV"),tag(t(view.active?"balOn":"balOff"),view.active?"good":""))),
+    make("div",{className:"adv-router-topology enterprise-routing-scene"},floor,fabric,
+      make("div",{className:"adv-ingress enterprise-routing-plane"},enterprisePortraitPane("left"),
+        make("h3",{},t("advIngress")),ingressChips),
+      make("div",{className:"adv-router-body enterprise-routing-plane"},enterprisePortraitPane("middle"),
+        make("h3",{},glyph("balance"),t("entBalanceLabel")),make("div",{className:"enterprise-routing-chip enterprise-routing-selected"},glyph("layers"),
+          make("div",{},make("strong",{},"KEROV"),tag(t(view.active?"balOn":"balOff"),view.active?"good":"")),
+          Number.isFinite(activeTotal("active"))?make("strong",{className:"enterprise-active-route-total",dir:"ltr"},num(activeTotal("active"))):null),
         make("div",{className:"enterprise-routing-facts"},
           make("small",{},t("balStrategy")),make("strong",{},view.appliedStrategy?balanceStrategyLabel(view.appliedStrategy):"—"),
-          make("small",{},t("balPreferred")),make("strong",{dir:"auto"},view.preferred||view.manualPath||"—"))),
-      make("div",{className:"adv-route-endpoints enterprise-routing-plane"},make("h3",{},t("entBackends")),routeCards.length?routeCards:message(t("balNoTunnels")),
+          make("small",{},t("balPreferred")),make("strong",{dir:"auto"},view.preferred||view.manualPath||"—"),
+          make("small",{},t("balCheckInterval")),make("strong",{dir:"ltr"},Number.isFinite(view.policy?.checkInterval)?num(view.policy.checkInterval)+" s":"—"))),
+      make("div",{className:"adv-route-endpoints enterprise-routing-plane"},enterprisePortraitPane("right"),make("h3",{},t("entBackends")),routeCards.length?routeCards:message(t("balNoTunnels")),
         (view.active?routes:configured).length>list.length?make("small",{},num((view.active?routes:configured).length-list.length)+" "+t("advMoreRoutes")):null)),
     make("div",{className:"adv-balance-policy-strip"},col("advRoutePolicy",view.appliedStrategy?balanceStrategyLabel(view.appliedStrategy):"—"),
       col("balPreferred",view.active?(view.preferred||view.manualPath||"—"):"—"),
@@ -4071,7 +4375,7 @@ function advancedBalanceMap(view) {
       enterpriseResponsiveTable(["name","status","balWeight","balActive","balLatency","balAssigned"].map(t),routes.map(row=>{
         const [label,tone]=status(row);return [make("strong",{dir:"auto",className:(row.preferred||row.name===view.preferred||row.name===view.manualPath)?"adv-route-preferred":""},row.name),tag(t(label),tone),num(row.weight,1),
           num(row.active),Number.isFinite(row.latency)?num(row.latency,1)+" ms":"—",num(row.total)];
-      }))):null);
+      }),{3:t("active")})):null);
 }
 
 function renderBalanceStatus(view, force = false) {
@@ -4158,7 +4462,7 @@ function renderBalanceStatus(view, force = false) {
     }
   }
   if (view.routes.length) {
-    const lanes=make("div",{className:"route-bars"});
+    const lanes=make("section",{className:"route-bars enterprise-distribution-card"});
     for(const protocol of ["tcp","udp"]){
       const field=protocol==="tcp"?"active":"udpActive";
       const total=view.routes.reduce((n,row)=>n+(row[field]||0),0);
@@ -4170,7 +4474,7 @@ function renderBalanceStatus(view, force = false) {
           make("progress",{max:total,value,"aria-label":row.name+" "+protocol}),ltr(num(value)+" · "+num(value/total*100,1)+"%")));
       }
     }
-    if(lanes.childElementCount)status.append(lanes);
+    if(lanes.childElementCount){lanes.prepend(make("h3",{className:"enterprise-distribution-title"},t("entDistribution")));status.append(lanes);}
   }
   if (view.routes.length) status.append(make("div",{className:"balance-route-grid"},view.routes.map(route =>
     balanceRouteCard(route,view.configured.find(row => row.name === route.name)))));
@@ -4633,10 +4937,10 @@ document.addEventListener("keydown",event => {
     openJumpSearch();
   }
 });
-$("overview-range").addEventListener("change",()=>{state.range=Number($("overview-range").value);updateChartRange();});
+$("overview-range").addEventListener("change",()=>{state.range=Number($("overview-range").value);updateChartRange();if(state.range>300)readTimeline();});
 document.querySelectorAll("[data-range]").forEach(control => control.addEventListener("click",() => {
   state.range = Number(control.dataset.range);
-  updateChartRange();
+  updateChartRange();if(state.range>300)readTimeline();
 }));
 
 state.authRevision = 0;
@@ -4741,6 +5045,7 @@ async function loadScopes(){
   try{
     const data=await api("/api/scopes");
     state.otpData=data;renderOtpStatus(data);
+    if($("enterprise-settings-version"))setText("enterprise-settings-version",document.querySelector(".brand small")?.textContent||"—");
     if(!data.users.length){root.replaceChildren(message(t("scopeEmpty")));return;}
     const select=make("select",{"aria-label":t("scopeTitle")},data.users.map(u=>make("option",{value:u.name},u.name+" · "+u.role)));
     const box=make("div",{className:"scope-list"});
@@ -4772,6 +5077,14 @@ function otpBadge(enabled) {
 function renderOtpStatus(data) {
   const box=$("otp-account-status");
   const users=Array.isArray(data?.users)?data.users:[];
+  const roles=new Set(["admin",...users.map(u=>u.role).filter(Boolean)]);
+  const n=users.length+1;
+  if($("enterprise-settings-accounts"))setText("enterprise-settings-accounts",num(n));
+  if($("enterprise-settings-roles"))setText("enterprise-settings-roles",num(roles.size));
+  const totpCount=typeof data?.adminOtpEnabled==="boolean"?num(users.filter(u=>u.otpEnabled===true).length+(data.adminOtpEnabled?1:0))+" / "+num(n):"—";
+  if($("enterprise-settings-otp"))setText("enterprise-settings-otp",totpCount);
+  if($("enterprise-totp-summary"))setText("enterprise-totp-summary",totpCount+" · "+t("entTOTPDesc"));
+  if($("enterprise-users-summary"))setText("enterprise-users-summary",num(n)+" "+t("entAccounts")+" · "+num(roles.size)+" "+t("entRoles"));
   box.replaceChildren(make("div",{className:"diagnostic-summary"},
     make("ul",{className:"diagnostic-list"},[
       make("li",{},t("otpAdmin")," · ",otpBadge(data?.adminOtpEnabled)),
@@ -4780,8 +5093,10 @@ function renderOtpStatus(data) {
 }
 function renderAudit(report) {
   const root=$("audit-result");
-  if(report.available===false){root.replaceChildren(message(t("auditUnavailable")));return;}
   const rows=Array.isArray(report.events)?report.events:[];
+  if($("enterprise-settings-audit"))setText("enterprise-settings-audit",report.available===false?"—":num(rows.length));
+  if($("enterprise-audit-summary"))setText("enterprise-audit-summary",report.available===false?t("auditUnavailable"):num(rows.length)+" "+t("entAuditEvents"));
+  if(report.available===false){root.replaceChildren(message(t("auditUnavailable")));return;}
   if(!rows.length){root.replaceChildren(message(t("auditEmpty")));return;}
   root.replaceChildren(table(["when","auditActor","auditAction","auditOutcome","auditCode"].map(t),rows.map(event=>{
     const time=new Date(event.time ?? NaN);
@@ -4798,57 +5113,68 @@ function renderAudit(report) {
 function renderDoctor(report) {
   const root=$("doctor-result"),platform=report.platform||{},resources=report.resources||{},backups=report.backups||{};
   const dependencies=Array.isArray(report.dependencies)?report.dependencies:[],cores=Array.isArray(report.cores)?report.cores:[],
-    services=Array.isArray(report.services)?report.services:[],warnings=Array.isArray(report.warnings)?report.warnings:[];
+    services=Array.isArray(report.services)?report.services:[],warnings=Array.isArray(report.warnings)?report.warnings.filter(v=>v!=null):[];
   const val=(n,suffix)=>Number.isFinite(n)?num(n,1)+" "+suffix:"—";
-  const labelFor=(tone)=>t(tone==="good"?"advHealthy":tone==="warning"?"warnings":tone==="bad"?"advNeedsReview":"unknown");
+  const labelFor=tone=>t(tone==="good"?"advHealthy":tone==="warning"?"warnings":tone==="bad"?"advNeedsReview":"unknown");
   const toneFor=(n,limit)=>Number.isFinite(n)?n>=limit?"warning":"good":"";
-  const module=(label,icon,value,tone,hint)=>enterpriseLayer(make("div",{className:"adv-doctor-module "+(tone||"unknown")},
-    glyph(icon),make("div",{},make("h3",{},t(label)),make("strong",{dir:"auto"},value),make("small",{},hint)),tag(labelFor(tone),tone)),tone||"unknown");
-  const checklist=(label,summary,tone)=>make("div",{className:"adv-diag-row "+(tone||"unknown")},
-    make("span",{className:"adv-diag-dot","aria-hidden":"true"},tone==="good"?"✓":tone==="warning"||tone==="bad"?"!":"?"),
-    make("strong",{},t(label)),tag(labelFor(tone),tone),make("small",{dir:"auto"},summary));
-  const list=(items,label)=>make("details",{className:"adv-diagnostic-detail"},make("summary",{},t(label)+" · "+num(items.length)),
-    items.length?make("ul",{className:"diagnostic-list"},items.map(item=>
-      make("li",{},tag(t(item.present?"doctorPresent":"doctorMissing"),item.present?"good":item.optional?"warning":"bad"),
-        ltr(item.name)," · ",t(item.optional?"doctorOptional":"doctorRequired")))):message("—"));
-  const absent=list=>list.filter(x=>x.present===false&&!x.optional).length;
+  const countIf=(items,pred)=>items.length?num(items.filter(pred).length):"—";
+  const absent=items=>items.filter(x=>x.present===false&&!x.optional).length;
   const serviceFailures=services.filter(row=>row.status==="failed").length;
   const serviceUnknown=services.filter(row=>!row.status||row.status==="unknown").length;
   const configBad=services.filter(row=>["missing","empty","invalid","unverified"].includes(row.config)).length;
   const backupKnown=Number.isFinite(backups.encrypted_count)&&Number.isFinite(backups.legacy_count);
+  const serviceTone=services.length?serviceFailures?"bad":serviceUnknown?"warning":"good":"";
+  const coreTone=cores.length?absent(cores)?"bad":cores.some(x=>x.present!==true)?"warning":"good":"";
+  const depsTone=dependencies.length?absent(dependencies)?"bad":dependencies.some(x=>x.present!==true)?"warning":"good":"";
+  const hostTone=typeof platform.supported==="boolean"?platform.supported?"good":"warning":"";
+  const facts=(k,n)=>[k,n];
+  const module=(label,icon,tone,metrics)=>enterpriseLayer(make("div",{className:"adv-doctor-module "+(tone||"unknown")},
+    make("header",{className:"enterprise-module-heading"},glyph(icon),make("strong",{},t(label)),tag(labelFor(tone),tone)),
+    make("div",{className:"enterprise-module-facts"},metrics.map(([key,value])=>make("div",{},make("small",{},t(key)),make("strong",{dir:"auto"},value)))),
+    ),tone||"unknown","enterprise-doctor-layer","doctor");
+  const list=(items,label)=>make("details",{className:"adv-diagnostic-detail"},make("summary",{},t(label)+" · "+num(items.length)),
+    items.length?make("ul",{className:"diagnostic-list"},items.map(item=>
+      make("li",{},tag(t(item.present?"doctorPresent":"doctorMissing"),item.present?"good":item.optional?"warning":"bad"),
+        ltr(item.name)," · ",t(item.optional?"doctorOptional":"doctorRequired")))):message("—"));
+  const rows=[
+    ["cpu",val(resources.cpu_percent,"%"),toneFor(resources.cpu_percent,85)],
+    ["ram",val(resources.memory_percent,"%"),toneFor(resources.memory_percent,85)],
+    ["disk",val(resources.disk_percent,"%"),toneFor(resources.disk_percent,90)],
+    ["doctorDeps",num(absent(dependencies))+" / "+num(dependencies.filter(d=>!d.optional).length)+" "+t("doctorMissing"),depsTone],
+    ["cores",num(absent(cores))+" / "+num(cores.filter(d=>!d.optional).length)+" "+t("doctorMissing"),coreTone],
+    ["doctorServices",num(serviceFailures)+" / "+num(services.length)+" "+t("failed"),serviceTone],
+    ["doctorConfig",num(configBad)+" / "+num(services.length)+" "+t("advNeedsReview"),services.length?configBad?"warning":"good":""],
+    ["advBackups",backupKnown?num(backups.encrypted_count)+" "+t("advArchives"):"—",backupKnown?backups.encrypted_count?"good":"warning":""]
+  ];
+  const checklist=([label,summary,tone])=>make("details",{className:"adv-diag-row "+(tone||"unknown")},
+    make("summary",{},make("span",{className:"adv-diag-dot","aria-hidden":"true"},tone==="good"?"✓":tone==="warning"||tone==="bad"?"!":"?"),
+      make("strong",{},t(label)),make("span",{className:"enterprise-check-value",dir:"auto"},summary),tag(labelFor(tone),tone),glyph("down")),
+    make("small",{dir:"auto"},summary));
+  const checkedAt=state.doctorCheckedAt;
+  const last=$("enterprise-doctor-time");
+  if(last){last.textContent=checkedAt?t("advLastRun")+": "+new Date(checkedAt).toLocaleTimeString(state.lang==="fa"?"fa-IR":"en-GB",{hour:"2-digit",minute:"2-digit"}):t("advRecordedCheck");}
   root.replaceChildren(make("div",{className:"adv-doctor-layout"},
     make("section",{className:"adv-exploded-scene"},
-      make("div",{className:"enterprise-layer-title"},make("h3",{},t("entStack")),make("p",{},t("entStackHint"))),
+      make("div",{className:"enterprise-layer-title"},make("h3",{},t("entStack")),make("p",{},t("entLayerSubtitle"))),
       make("div",{className:"enterprise-glass-stack adv-machine"},
-        module("doctorServices","tools",services.length?num(services.length)+" · "+num(serviceFailures)+" "+t("failed"):"—",
-          services.length?serviceFailures?"bad":serviceUnknown?"warning":"good":"",t("doctorConfig")+" · "+num(configBad)+" "+t("advNeedsReview")),
-        module("cores","cores",cores.length?num(cores.filter(d=>d.present===true).length)+" / "+num(cores.length):"—",
-          cores.length?absent(cores)?"bad":"good":"",num(absent(cores))+" "+t("doctorMissing")),
-        module("doctorDeps","tunnels",dependencies.length?num(dependencies.filter(d=>d.present===true).length)+" / "+num(dependencies.length):"—",
-          dependencies.length?absent(dependencies)?"bad":"good":"",num(absent(dependencies))+" "+t("doctorMissing")),
-        module("doctorSupport","cpu",[platform.os,platform.version,platform.architecture].filter(Boolean).join(" · ")||"—",
-          typeof platform.supported==="boolean"?platform.supported?"good":"warning":"",t("cpu")+" "+val(resources.cpu_percent,"%")+" · "+t("ram")+" "+val(resources.memory_percent,"%")))),
+        module("doctorServices","tools",serviceTone,[facts("entCheckedServices",services.length?num(services.length):"—"),facts("active",countIf(services,x=>x.status==="active")),facts("failed",services.length?num(serviceFailures):"—")]),
+        module("entEngineBinaries","cores",coreTone,[facts("entInstalled",countIf(cores,x=>x.present===true)),facts("entRequiredMissing",cores.length?num(absent(cores)):"—"),facts("entOptionalMissing",countIf(cores,x=>x.present===false&&x.optional))]),
+        module("doctorDeps","tunnels",depsTone,[facts("entInstalled",countIf(dependencies,x=>x.present===true)),facts("entRequiredMissing",dependencies.length?num(absent(dependencies)):"—"),facts("entOptionalMissing",countIf(dependencies,x=>x.present===false&&x.optional))]),
+        module("entHost","cpu",hostTone,[facts("advPlatform",[platform.os,platform.version].filter(Boolean).join(" ")||"—"),facts("cpu",val(resources.cpu_percent,"%")),facts("ram",val(resources.memory_percent,"%"))]),
+        enterprisePlatform("doctor"))),
     make("section",{className:"adv-doctor-checks"},
-      make("div",{className:"card-heading"},make("h3",{},t("advChecklist")),make("small",{},state.doctorCheckedAt?t("advLastRun")+": "+new Date(state.doctorCheckedAt).toLocaleString(state.lang==="fa"?"fa-IR":"en-GB"):t("advRecordedCheck"))),
-      checklist("cpu",val(resources.cpu_percent,"%"),toneFor(resources.cpu_percent,85)),
-      checklist("ram",val(resources.memory_percent,"%"),toneFor(resources.memory_percent,85)),
-      checklist("disk",val(resources.disk_percent,"%"),toneFor(resources.disk_percent,90)),
-      checklist("doctorDeps",num(absent(dependencies))+" / "+num(dependencies.filter(d=>!d.optional).length)+" "+t("doctorMissing"),dependencies.length?absent(dependencies)?"bad":"good":""),
-      checklist("cores",num(absent(cores))+" / "+num(cores.filter(d=>!d.optional).length)+" "+t("doctorMissing"),cores.length?absent(cores)?"bad":"good":""),
-      checklist("doctorServices",num(serviceFailures)+" / "+num(services.length)+" "+t("failed"),services.length?serviceFailures?"bad":serviceUnknown?"warning":"good":""),
-      checklist("doctorConfig",num(configBad)+" / "+num(services.length)+" "+t("advNeedsReview"),services.length?configBad?"warning":"good":""),
-      checklist("advBackups",(backupKnown?num(backups.encrypted_count)+" "+t("advArchives"):"—"),backupKnown?backups.encrypted_count?"good":"warning":""),
-      make("section",{className:"enterprise-doctor-warnings"},make("h3",{},t("entDiagnosticWarnings")),
-        warnings.length?make("ul",{},warnings.filter(v=>v!=null).map(w=>make("li",{},glyph("failedTunnel"),String(w)))):message(t("doctorNoIssues"))))),
-    make("div",{className:"adv-doctor-detail-grid"},list(dependencies,"doctorDeps"),list(cores,"cores"),
-      make("details",{className:"adv-diagnostic-detail adv-diag-notes",open:warnings.length>0},make("summary",{},t("warnings")+" · "+num(warnings.length)),warnings.length?
-        make("ul",{className:"diagnostic-list"},warnings.filter(w=>w!=null).map(w=>make("li",{},String(w)))):message(t("doctorNoIssues"))),
-      make("details",{className:"adv-diagnostic-detail"},make("summary",{},t("advBackups")),make("div",{className:"pulse"},pulse([
-        ["doctorEncBackups",num(backups.encrypted_count)],["doctorLegacyBackups",num(backups.legacy_count)]])))),
+      make("div",{className:"enterprise-doctor-checklist"},
+        make("div",{className:"card-heading"},make("h3",{},t("advChecklist")),make("div",{className:"enterprise-check-totals"},make("small",{},t("total")+" "+num(rows.length)),make("small",{className:"healthy"},t("entHealthyCount")+" "+num(rows.filter(r=>r[2]==="good").length)),make("small",{className:"issues"},t("entIssuesCount")+" "+num(rows.filter(r=>["bad","warning"].includes(r[2])).length)))),
+        rows.map(checklist)),
+      make("section",{className:"enterprise-doctor-warnings"},make("div",{className:"card-heading"},make("h3",{},t("entDiagnosticWarnings")),make("small",{},num(warnings.length))),
+        warnings.length?make("ul",{},warnings.map(w=>make("li",{},glyph("tools"),String(w)))):message(t("doctorNoIssues"))))),
     make("section",{className:"adv-doctor-service-list"},make("h3",{},t("doctorServices")),services.length?
-      table(["name","status","auditOutcome","doctorReason","ram","doctorCpuTime","doctorRestarts","doctorConfig"].map(t),
+      enterpriseResponsiveTable(["name","status","auditOutcome","doctorReason","ram","doctorCpuTime","doctorRestarts","doctorConfig"].map(t),
         services.map(row=>[ltr(row.name),serviceStatus(row.status),ltr(row.result||"—"),ltr(row.reason||"—"),
-          val(row.memory_mib,"MiB"),val(row.cpu_seconds,"s"),num(row.restarts),ltr(row.config||"—")])):message("—"))
+          val(row.memory_mib,"MiB"),val(row.cpu_seconds,"s"),num(row.restarts),ltr(row.config||"—")])):message("—")),
+    make("div",{className:"adv-doctor-detail-grid"},list(dependencies,"doctorDeps"),list(cores,"cores"),
+      make("details",{className:"adv-diagnostic-detail"},make("summary",{},t("advBackups")),make("div",{className:"pulse"},pulse([
+        ["doctorEncBackups",num(backups.encrypted_count)],["doctorLegacyBackups",num(backups.legacy_count)]]))))
   );
 }
 
@@ -4936,7 +5262,22 @@ function pulse(items){
   return items.map(([label,value])=>make("div",{},make("small",{},t(label)),make("strong",{},ltr(value))));
 }
 function recentBench(){
-  $("last-bench").replaceChildren(advancedRace(benchFlow(state.job?.flow)?state.job:null));
+  const job=benchFlow(state.job?.flow)?state.job:null,scene=advancedRace(job);
+  $("last-bench").replaceChildren(scene);
+  const live=scene.querySelector(".adv-active-test");
+  const board=job?.board;
+  const host=$("enterprise-bench-live");
+  if(live){host.replaceChildren(make("div",{className:"enterprise-bench-progress-head"},make("h3",{},t("enterpriseLiveProgress")),board?make("strong",{dir:"ltr"},Math.round(100*board.completed/Math.max(1,board.cases.length))+"%"):null),live);}
+  else host.replaceChildren();
+  const report=scene.querySelector(".adv-comparison"),title=scene.querySelector(".adv-comparison-title");
+  const grid=$("enterprise-bench-report-grid");
+  const prior=state.history.filter(entry=>entry.mode!=="managed").slice(0,4);
+  if(report&&title){
+    title.remove();
+    grid.replaceChildren(make("article",{className:"card enterprise-bench-report"},make("div",{className:"card-heading"},make("h2",{},t("enterpriseRunReport")),button([glyph("download"),t("exportCSV")],{onclick:()=>$("download-history").click()})),report),
+      make("article",{className:"card enterprise-bench-prior"},make("div",{className:"card-heading"},make("h2",{},t("enterprisePriorRuns")),button(t("enterpriseRunHistory")+" →",{onclick:()=>$("history-table").scrollIntoView({block:"start"})})),
+        prior.length?make("div",{},prior.map(entry=>{const m=entry.winner||entry.measurement||{};return make("div",{className:"enterprise-prior-row"},glyph("bench"),make("div",{},make("strong",{},ltr(joined(" / ",m.engine,m.transport))),make("small",{},ltr(entry.ts))),make("bdi",{},Number.isFinite(m.mbps)?metricRate(m.mbps):"—"));})):message(t("noHistory"))));
+  }
 }
 const groupLog={filter:"",level:"any",raw:""};
 function filteredLogs(text,filter="",level="any"){
@@ -4975,6 +5316,7 @@ function showNotices(){
     let seen=0;try{seen=Number(localStorage.getItem(key))||0;}catch{}
     const unread=events.filter(e=>e.at>seen).length;
     $("notice-count").textContent=num(unread);
+    $("ent-mobile-notice-count").textContent=num(unread);$("ent-mobile-notice-count").hidden=unread===0;
     if($("modal").open&&$("event-feed")){
       $("event-feed").replaceChildren(...events.map(e=>make("div",{className:"event-entry"},make("time",{},eventClock(e.at)),ltr(e.name),e.status==="removed"?t("removed"):serviceStatus(e.status))));
     }
@@ -5063,6 +5405,8 @@ function bindChart(canvas,source,interval,keys,ceiling){
   cfg.reset.textContent=cfg.zoom+"×";
   return cfg;
 }
+$("ent-mobile-notices").addEventListener("click",openNotices);
+$("ent-status-shortcut").addEventListener("change",()=>{$("status-filter").value=$("ent-status-shortcut").value;renderTunnels(true);});
 $("notice-button").addEventListener("click",openNotices);
 $("watch-refresh").addEventListener("click",showWatch);
 $("report-pdf").addEventListener("click",printReport);

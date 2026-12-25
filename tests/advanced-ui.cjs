@@ -83,7 +83,10 @@ async function serve(route){
       assert.equal(await page.locator('#traffic-flow [data-route-name="Backhaul-01"] .live-route-stream').count(),0,"zero/missing counters animate");
       await page.evaluate(()=>{state.snapshot.tunnels[0].throughput=[1084.7,42];renderTrafficFlow(state.snapshot.tunnels);state.status="stale";updateStatus();});
       assert.equal((await getPhase()).opacity,"0","stale visualization still moving");
-      await page.evaluate(()=>{state.status="live";state.live=false;updateStatus();});
+      await page.evaluate(()=>{state.status="live";updateStatus();});
+      await page.locator("#live-badge").click();
+      assert.equal(await page.evaluate(()=>state.live),false,"Live control did not pause measurements");
+      assert.equal(await page.locator("#live-badge").getAttribute("aria-pressed"),"true");
       assert.equal((await getPhase()).opacity,"0","paused visualization still moving");
       await page.evaluate(()=>{state.live=true;updateStatus();displayPrefs.motion=true;applyDisplay(false);});
       assert.equal((await getPhase()).opacity,"0","motion preference ignored");
