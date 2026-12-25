@@ -1,4 +1,4 @@
-# راهنمای Kerov Tunnel v6.5.1
+# راهنمای Kerov Tunnel v6.6.0
 
 [نصب و ساخت بسته](../README.md) · [همهٔ انتشارها](https://github.com/Mahansimon/kerov-tunnel-fresh/releases)
 
@@ -58,16 +58,16 @@ sha256sum kerov-tunnel-full-offline.zip
 
 ## به‌روزرسانی آفلاین کم‌حجم
 
-اگر در بخش Assets انتشار، بستهٔ `Kerov-Offline-Update-v6.5.0-to-v6.5.1-amd64.zip` موجود است و نسخهٔ نصب‌شده دقیقاً v6.5.0 با فایل‌های استاندارد است، پس از مقایسهٔ هش معتبر ZIP می‌توانید فقط همان فایل را منتقل کنید:
+اگر در بخش Assets انتشار، بستهٔ `Kerov-Offline-Update-v6.5.1-to-v6.6.0-amd64.zip` موجود است و نسخهٔ نصب‌شده دقیقاً v6.5.1 با فایل‌های استاندارد است، پس از مقایسهٔ هش معتبر ZIP می‌توانید فقط همان فایل را منتقل کنید:
 
 ```bash
-unzip Kerov-Offline-Update-v6.5.0-to-v6.5.1-amd64.zip
+unzip Kerov-Offline-Update-v6.5.1-to-v6.6.0-amd64.zip
 cd kerov-update
 sudo python3 apply-update.py --check
 sudo python3 apply-update.py
 ```
 
-بستهٔ کوچک فقط برای ارتقای نسخهٔ پایهٔ سازگار است؛ نصب اولیه یا نسخه‌های ناسازگار به ZIP کامل یک‌فایلی نیاز دارند. برای ساخت دستی بسته و توضیحات بازگردانی [راهنمای نصب](Installer-6.5.1.md) را بخوانید.
+بستهٔ کوچک فقط برای ارتقای نسخهٔ پایهٔ سازگار است؛ نصب اولیه یا نسخه‌های ناسازگار به ZIP کامل یک‌فایلی نیاز دارند. برای ساخت دستی بسته و توضیحات بازگردانی [راهنمای نصب](Installer-6.6.0.md) را بخوانید.
 
 ## مدیریت نسخه
 

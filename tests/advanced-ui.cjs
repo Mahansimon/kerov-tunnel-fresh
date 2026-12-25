@@ -110,7 +110,11 @@ async function serve(route){
       assert.deepEqual(safety,{disconnected:true,changed:true,rejected:true,closed:true});
 
       await page.evaluate(()=>navigate("tunnels"));
-      if(width>850) assert.equal(await page.locator("#tunnel-map .live-route-stream").count(),6);
+      if(width>850){
+        const expected=await page.evaluate(()=>measuredDirections(state.snapshot.tunnels.find(r=>r.name===topology.roster.selected)).length);
+        assert.equal(await page.locator("#tunnel-map .live-route-stream").count(),expected,"Selected tunnel cutaway must animate only measured traffic for the chosen tunnel");
+        assert.equal(expected,2,"Fixture has positive RX and TX for selected running tunnel");
+      }
       await page.evaluate(()=>{openTunnel("Backhaul-01");});
       await page.waitForFunction(()=>!!document.querySelector(".detail-route-links"));
       assert.equal(await page.locator(".detail-route-links .live-route-stream").count(),2);
@@ -150,14 +154,25 @@ async function serve(route){
       const mdl=await page.evaluate(()=>advancedRaceModel(state.job,[]));
       assert.equal(mdl.lanes.length,4);assert(mdl.lanes.every(lane=>lane.points.length>=92&&lane.points.length<=96));
       assert.equal(mdl.recordCount,384);assert(mdl.live);
+      const upload=await page.evaluate(()=>advancedRaceModel(state.job,[],"tx"));
+      assert.equal(upload.lanes.length,4);assert(upload.lanes.every(lane=>lane.points.length===1&&lane.points[0].mbps===42),"Only actual upload summary measurements can appear without sample history");
+      await page.locator(".enterprise-bench-direction button").nth(1).click();
+      assert.equal(await page.locator(".adv-waterline").count(),0,"A summary without history cannot manufacture a trace");
+      assert.equal(await page.locator(".adv-water-dot").count(),4);
+      await page.locator(".enterprise-bench-direction button").nth(0).click();
+      assert.equal(await page.locator(".adv-waterline").count(),4);
       await scan("benchmark",".adv-bench-race");
       await page.evaluate(()=>{state.job=null;});
       await page.evaluate(()=>navigate("tools"));
       await page.locator("#doctor-run").click();await page.waitForFunction(()=>!!document.querySelector(".adv-doctor-layout"));
       assert.equal(await page.locator(".adv-doctor-module").count(),4);
-      if(width>=1200){const v=await page.evaluate(()=>({run:$("doctor-run").getBoundingClientRect().top,checks:document.querySelector(".adv-doctor-checks").getBoundingClientRect().bottom}));assert(v.run>=v.checks);}
+      if(width>=1200){
+        const v=await page.evaluate(()=>({run:$("doctor-run").getBoundingClientRect().bottom,checks:document.querySelector(".adv-doctor-checks").getBoundingClientRect().top}));
+        assert(v.run<=v.checks+2,"Run diagnostics must appear above the diagnostic checklist");
+      }
       assert.equal(await page.locator(".adv-diag-row").count(),8);
-      assert.equal(await page.locator(".adv-machine img").evaluate(e=>e.naturalWidth>0),true);
+      assert.equal(await page.locator(".enterprise-glass-stack.adv-machine .enterprise-glass-art").count(),4);
+      assert(await page.locator(".adv-exploded-scene").evaluate(el=>el.getBoundingClientRect().height>120),"3D diagnostic scene must be rendered visibly");
       await scan("doctor","#doctor-card");
       await page.evaluate(()=>navigate("balance"));await page.waitForFunction(()=>!!document.querySelector(".adv-router-topology"));
       assert.equal(await page.locator(".adv-backend").count(),3);
@@ -174,11 +189,21 @@ async function serve(route){
       assert.equal(await page.locator(".adv-routing-lines .live-route-stream").first().evaluate(n=>getComputedStyle(n).opacity),"0");
       await page.evaluate(()=>{state.live=false;updateStatus();$("balance-status").dataset.fresh="true";});
       await page.emulateMedia({reducedMotion:"reduce"});
-      if(width>=1200){const v=await page.evaluate(()=>({main:document.querySelector(".adv-balance-main").getBoundingClientRect().right,actions:document.querySelector(".adv-balance-actions").getBoundingClientRect().left}));assert(v.actions>=v.main);}
+      if(width>=1200){
+        const v=await page.evaluate(()=>{const r=s=>document.querySelector(s).getBoundingClientRect(),scene=r(".enterprise-routing-scene"),table=r(".adv-route-table"),actions=r(".adv-balance-actions"),panel=r("#balance");return {scene:[scene.top,scene.bottom,scene.width],table:[table.top,table.bottom,table.left,table.right],actions:[actions.top,actions.bottom,actions.left,actions.right],panelWidth:panel.width};});
+        assert(v.scene[2]>=v.panelWidth*.75,"Balance topology should span most of the workspace");
+        assert(v.table[0]>=v.scene[1]-2&&v.actions[0]>=v.scene[1]-2,"Route table and controls must sit below topology");
+        assert(v.actions[2]>=v.table[3]-2||v.actions[3]<=v.table[2]+2,"Route table and controls must align side-by-side");
+      }
       assert.equal(await page.locator(".adv-backend.selected").count(),1);
-      assert.equal(await page.locator(".adv-router-body img").evaluate(e=>e.naturalWidth>0),true);
+      assert.equal(await page.locator(".enterprise-routing-scene .enterprise-routing-plane").count(),3);
+      assert(await page.locator(".adv-router-body.enterprise-routing-plane").evaluate(el=>el.getBoundingClientRect().height>40),"Glass load balancer module must render visibly");
       await scan("balance",".adv-balance-scene");
-      for(const name of ["speed","statistics","cores","settings"]){await page.evaluate(p=>navigate(p),name);await scan(name);}
+      for(const name of ["speed","statistics","cores","settings"]){
+        await page.evaluate(p=>navigate(p),name);await scan(name);
+        if(name==="cores")assert(await page.locator(".enterprise-core-stack").isVisible(),"Core selector 3D stack should be visible");
+        if(name==="settings")assert.equal(await page.locator(".enterprise-security-plane").count(),3,"Security hero missing layers");
+      }
       await page.evaluate(()=>{navigate("overview");showLogin();});assert.equal(await page.locator("#last-bench").evaluate(e=>e.children.length),0);
       assert.equal(await page.locator("#doctor-result").evaluate(e=>e.children.length),0);
       assert.equal(await page.locator("#tunnel-map").evaluate(e=>e.children.length),0);

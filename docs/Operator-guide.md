@@ -1,6 +1,6 @@
 # Kerov operator guide
 
-[Install, download or update](../README.md) · [راهنمای فارسی](Release-6.5.1-FA.md)
+[Install, download or update](../README.md) · [راهنمای فارسی](Release-6.6.0-FA.md)
 
 ## Install and update
 
@@ -52,8 +52,8 @@ PYTHONPATH set to the project directory to check the native configs and local TC
 
 ## Web panel appearance
 
-The panel uses a dark, illustrated three-dimensional server and route workspace with a responsive mobile navigation, tunnel selection, traffic charts and service-health detail. The graphics are locally bundled and the labels and measurements are driven by actual panel data. Missing measurements are displayed as unavailable rather than zero.
-Local fonts and artwork are bundled for offline use. The top bar switches the
+The panel uses the Enterprise design with layered glass network routes, orange highlights and blue traffic graphics. Desktop uses a top navigation bar and mobile uses a five-tab bottom navigation dock. Tests includes Benchmark and Speed Test; Tools includes Doctor, Load Balancing and Core Status. All measurements and health states are driven by actual panel data. Missing measurements are displayed as unavailable rather than zero.
+Local fonts and artwork are bundled for offline use. The account controls in the top bar switch the
 language, light or dark theme, and live monitoring. The overview shows measured
 interface traffic for the paths displayed. The Statistics page offers live data, persisted minute averages over 24 hours
 and UTC reports for 7, 30 or 365 days. Daily means use recorded samples only.
@@ -62,7 +62,7 @@ The CLI supports /search, A for arrow navigation and H for a saved color theme.
 Menu 09 → 6 → 5 creates or resets an operator with start, stop and restart access
 to the chosen tunnels. Existing read-only accounts retain their permissions.
 
-Create Tunnel opens a wizard over the current page. For an Iran-side
+Create Tunnel opens a responsive creation workspace. For an Iran-side
 configuration it separates destination, protocol, security and ports, then
 forwarding and creation. The foreign role imports a Kerov sync link.
 Tunnel cards expand a detail panel below the list. The web panel and CLI Live

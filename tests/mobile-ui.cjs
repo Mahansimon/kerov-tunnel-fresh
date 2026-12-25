@@ -51,6 +51,7 @@ async function serve(route){
   for (const [width,lang,theme] of (process.env.KEROV_WIDTHS||"320,360,390,430,768,1024,1440").split(",").map(Number).flatMap(w=>(process.env.KEROV_LANGS||"en,fa").split(",").flatMap(l=>(process.env.KEROV_THEMES||"dark,light").split(",").map(t=>[w,l,t])))) {
     const browser=await launch();
     const p=await browser.newPage({viewport:{width,height:Number(process.env.KEROV_HEIGHT)||(width>500?1000:844)},isMobile:width<500,hasTouch:width<500});
+    p.setDefaultTimeout(8000);
     p.on("pageerror",e=>errors.push([width,lang,theme,e.stack]));
     p.on("console",m=>{if(m.type()==="error"&&/Content Security Policy/i.test(m.text()))errors.push([width,lang,theme,"CSP",m.text()]);});
     await p.addInitScript(({lang,theme})=>{localStorage.setItem("kerov-language",lang);localStorage.setItem("kerov-display-theme",theme);},{lang,theme});
@@ -111,19 +112,42 @@ async function serve(route){
         await p.evaluate(()=>{state.snapshot.tunnels=state.rosterScreenshotSaved;delete state.rosterScreenshotSaved;state.tunnelSeries.clear();renderTunnels(true);});
       }
       if(screen==="overview"){
-        if(width===390&&Number(process.env.KEROV_HEIGHT||844)===844){
-          const g=await p.evaluate(()=>{const r=e=>e.getBoundingClientRect();const hero=r(document.querySelector("#tile-flow .topo-stage")),health=r($("tile-fleet")),band=r($("tile-traffic")),dock=r(document.querySelector(".bottom-nav"));return {hero:[hero.top,hero.bottom,hero.height],health:[health.top,health.bottom,health.height],band:[band.top,band.bottom],dock:[dock.top,dock.bottom],viewport:innerHeight};});
-          if(g.hero[2]<220||g.health[2]>95||g.hero[1]>g.health[0]+2||g.health[1]>g.band[0]+2||g.band[1]>g.dock[0]+3||g.dock[1]>g.viewport+1)findings.push([width,lang,theme,"mobile-reference-geometry",g]);
+        const shell=await p.evaluate(()=>{
+          const box=e=>{const r=e.getBoundingClientRect();return [r.left,r.top,r.right,r.bottom,r.width,r.height];};
+          const nav=$("panel-nav"),header=document.querySelector(".shell-header"),dock=document.querySelector(".bottom-nav");
+          const shown=e=>e&&e.getClientRects().length&&getComputedStyle(e).visibility!=="hidden";
+          return {header:box(header),nav:box(nav),dock:box(dock),navVisible:!!shown(nav),dockVisible:!!shown(dock),viewport:innerHeight,
+            top:[...nav.children].filter(shown).map(box), bottom:[...dock.querySelectorAll("button")].filter(shown).map(el=>[el.dataset.page||el.id,box(el)])};
+        });
+        if(width>850){
+          // Approved desktop shell: all primary tabs share one horizontal header row.
+          if(!shell.navVisible||shell.dockVisible||shell.nav[1]<shell.header[1]-1||shell.nav[3]>shell.header[3]+1||shell.top.length!==7||shell.top.some(b=>b[1]<shell.header[1]-1||b[3]>shell.header[3]+1)||Math.max(...shell.top.map(b=>b[1]))-Math.min(...shell.top.map(b=>b[1]))>10)findings.push([width,lang,theme,"enterprise-top-navigation",shell]);
+          for(const [group,targets] of [["tests",["speed","bench"]],["utilities",["tools","balance","cores"]]]){
+            const summary=p.locator(`#panel-nav [data-group="${group}"] summary`);
+            await summary.focus();await p.keyboard.press("Enter");
+            await p.waitForFunction(g=>document.querySelector(`#panel-nav [data-group="${g}"]`).open,group);
+            for(const dest of targets)assert(await p.locator(`#panel-nav [data-page="${dest}"]`).isVisible(),`Desktop nested navigation inaccessible: ${dest}`);
+            await scan("desktop-group-"+group);
+            await p.locator(`#panel-nav [data-page="${targets[0]}"]`).focus();await p.keyboard.press("Enter");
+            await p.waitForFunction(dest=>state.page===dest,targets[0]);
+            await p.waitForFunction(g=>!document.querySelector(`#panel-nav [data-group="${g}"]`).open,group);
+            assert(await p.locator(`#panel-nav [data-group="${group}"]`).evaluate(e=>e.classList.contains("current")));
+            await p.locator('#panel-nav [data-page="overview"]').click();
+          }
+        }else{
+          // Approved mobile fixed dock. Ensure all five actions are on screen without overlap.
+          if(!shell.dockVisible||shell.navVisible||Math.abs(shell.dock[3]-shell.viewport)>3||shell.bottom.map(([id])=>id).join(",")!=="overview,tunnels,create,bottom-tests,bottom-more"||shell.bottom.some(([,b])=>b[4]<35||b[5]<40||b[0]<-1||b[2]>width+1)||shell.bottom.some(([,a],i)=>shell.bottom.slice(i+1).some(([,b])=>a[0]<b[2]-1&&b[0]<a[2]-1)))findings.push([width,lang,theme,"enterprise-bottom-navigation",shell]);
         }
-        if(width>850){await p.locator("#desktop-utility-toggle").click();await p.waitForFunction(()=>$("desktop-utility-toggle").getAttribute("aria-expanded")==="true");await scan("desktop-utility");await p.keyboard.press("Escape");}
+        await p.locator("#desktop-utility-toggle").click();await p.waitForFunction(()=>$("desktop-utility-toggle").getAttribute("aria-expanded")==="true");await scan("account-utility");await p.keyboard.press("Escape");
         const node=p.locator("#traffic-flow [data-topo-node]").first();
         await node.click();await p.waitForFunction(()=>!!document.querySelector("#traffic-flow .topo-inspector-card"));
         await scan("topology-inspector");
         const geometry=await p.evaluate(async()=>{
           await Promise.all([...document.querySelectorAll("#traffic-flow img")].map(im=>im.decode().catch(()=>{})));
           const stage=document.querySelector("#tile-flow .topo-stage"),inspector=document.querySelector("#traffic-flow .topo-inspector");
-          const r=e=>e.getBoundingClientRect(),s=r(stage),i=r(inspector),b=r($("tile-traffic"));
-          return {stage:[s.left,s.top,s.right,s.bottom],inspector:[i.left,i.top,i.right,i.bottom],band:[b.top,b.bottom],height:innerHeight,
+          const r=e=>e.getBoundingClientRect(),s=r(stage),i=r(inspector),b=r($("tile-traffic")),k=r(document.querySelector(".enterprise-kpis")),f=r(document.querySelector("#traffic-flow .topo-layout"));
+          return {stage:[s.left,s.top,s.right,s.bottom,s.width,s.height],inspector:[i.left,i.top,i.right,i.bottom,i.width,i.height],band:[b.top,b.bottom],kpis:[k.top,k.bottom],fabric:[f.left,f.top,f.right,f.bottom],height:innerHeight,
+            columns:stage.querySelectorAll(".ent-fabric-column").length,
             assets:[...document.querySelectorAll("#traffic-flow img")].map(im=>[im.getAttribute("src"),im.naturalWidth])};
         });
         if(width>=1400){
@@ -131,10 +155,15 @@ async function serve(route){
           if(overlaps.length)findings.push([width,lang,theme,"capacity-label-overlap",overlaps]);
         }
         if(geometry.assets.some(([,n])=>!n))findings.push([width,lang,theme,"topology-assets",geometry.assets]);
-        if(width===1672&&Number(process.env.KEROV_HEIGHT||941)===941&&(Math.abs(geometry.stage[1]-64)>22||Math.abs(geometry.stage[3]-690)>55||Math.abs(geometry.inspector[0]-(lang==="fa"?18:1329))>80||geometry.band[1]>geometry.height+3))findings.push([width,lang,theme,"desktop-reference-ratio",geometry]);
-        if(width>=1400&&(geometry.inspector[0]<geometry.stage[0]-1||geometry.inspector[2]>geometry.stage[2]+1||geometry.inspector[1]<geometry.stage[1]-1||geometry.inspector[3]>geometry.stage[3]+1||(geometry.height>=850&&geometry.band[0]>=geometry.height)))findings.push([width,lang,theme,"reference-geometry",geometry]);
+        // New approved glass fabric: KPI band first; inspector beside rather than over
+        // the topology on desktop; inspector below it on mobile. Never overlap cards.
+        const {stage:st,inspector:ins,band,kpis,fabric,columns}=geometry;
+        if(columns!==3||kpis[1]>st[1]+2||st[5]<(width>850?200:150)||ins[4]<100||ins[5]<40||st[0]<fabric[0]-2||st[2]>fabric[2]+2||ins[0]<fabric[0]-2||ins[2]>fabric[2]+2||band[0]<Math.max(st[3],ins[3])-2)findings.push([width,lang,theme,"enterprise-overview-order",geometry]);
+        if(width>850){
+          if(!(ins[0]>=st[2]-2||ins[2]<=st[0]+2)||Math.abs(st[1]-ins[1])>35)findings.push([width,lang,theme,"desktop-fabric-inspector",geometry]);
+        }else if(ins[1]<st[3]-2)findings.push([width,lang,theme,"mobile-fabric-inspector",geometry]);
         await p.locator("#traffic-flow .topo-inspector-card header button").click();
-        if(width>850){await p.locator("#topology-query").fill("Iran");await p.locator("#topology-command button").click();}else await p.locator(".shell-header [data-act=search]").click();await p.waitForFunction(()=>$("jump-dialog").open);await scan("topology-search");await p.locator("#jump-dialog .close").click();await p.waitForFunction(()=>!$("jump-dialog").open);await p.evaluate(()=>window.scrollTo(0,0));
+        if(await p.locator("#topology-query").isVisible()){await p.locator("#topology-query").fill("Iran");await p.locator("#topology-command button").click();}else{await p.locator("#desktop-utility-toggle").click();await p.locator(".shell-header [data-act=search]").click();}await p.waitForFunction(()=>$("jump-dialog").open);await scan("topology-search");await p.locator("#jump-dialog .close").click();await p.waitForFunction(()=>!$("jump-dialog").open);await p.evaluate(()=>window.scrollTo(0,0));
       }
       if(screen==="overview"&&process.env.KEROV_SCREENSHOT_DIR){
         // Illustrative fixture values ONLY. The production view never synthesizes history.
@@ -153,8 +182,37 @@ async function serve(route){
         if(width<500)await p.screenshot({path:path.join(process.env.KEROV_SCREENSHOT_DIR,"Kerov-"+width+"-"+lang+"-"+theme+"-full.png"),fullPage:true});
         await p.evaluate(()=>{state.snapshot.tunnels=[];});await p.reload();await p.waitForFunction(()=>!$("panel").hidden && state.snapshot.tunnels.length>0);await p.evaluate(()=>{state.live=false;clearTimeout(state.poll);clearTimeout(balanceTimer);});
       }
-      if(screen==="overview"&&width<=850){await p.locator(".mobile-nav-toggle").click();await scan("open-navigation");await p.locator(".mobile-nav-toggle").click();await p.locator("#bottom-more").focus();await p.keyboard.press("Enter");await p.waitForFunction(()=>state.page==="settings");await scan("bottom-settings");await p.locator(".bottom-nav [data-page=overview]").click();}
+      if(screen==="overview"&&width<=850){
+        if(await p.locator(".mobile-nav-toggle").isVisible()){await p.locator(".mobile-nav-toggle").click();await scan("open-navigation");await p.keyboard.press("Escape");}
+        // Both bottom group buttons must work by keyboard and touch, and expose all pages.
+        for(const [id,destinations] of [["bottom-tests",["speed","bench"]],["bottom-more",["statistics","tools","balance","cores","settings"]]]){
+          for(const dest of destinations){
+            await p.locator("#"+id).focus();await p.keyboard.press("Enter");
+            await p.waitForFunction(id=>$(id).getAttribute("aria-expanded")==="true",id);
+            for(const option of destinations)assert(await p.locator(`#panel-nav [data-page="${option}"]`).isVisible(),`Mobile nested navigation inaccessible: ${option}`);
+            const inactive=id==="bottom-tests"?["statistics","tools","balance","cores","settings"]:["speed","bench"];
+            for(const option of inactive)assert(!(await p.locator(`#panel-nav [data-page="${option}"]`).isVisible()),`Unrelated mobile destination visible: ${option}`);
+            await scan("bottom-menu-"+id);
+            await p.locator(`#panel-nav [data-page="${dest}"]`).focus();await p.keyboard.press("Enter");await p.waitForFunction(dest=>state.page===dest,dest);
+            await p.waitForFunction(id=>$(id).getAttribute("aria-expanded")==="false",id);
+            assert.equal(await p.locator("#"+id).getAttribute("aria-current"),"page");await scan("bottom-"+dest);
+          }
+          await p.locator("#"+id).click();await p.keyboard.press("Escape");assert.equal(await p.locator("#"+id).getAttribute("aria-expanded"),"false");
+          assert(await p.locator("#"+id).evaluate(e=>e===document.activeElement),"Closing a mobile menu should restore keyboard focus");
+        }
+        await p.locator('.bottom-nav [data-page="overview"]').click();
+      }
       if(screen==="tunnels"){
+        const rosterGeometry=await p.evaluate(()=>{
+          const box=e=>e.getBoundingClientRect();
+          const kpis=[...document.querySelectorAll("#tunnel-stats .metric-info")].map(e=>{const b=box(e),card=box(e.closest(".metric"));return {label:e.textContent.trim(),scroll:e.scrollWidth,client:e.clientWidth,bounds:[b.left,b.right,card.left,card.right]};});
+          const actions=[...document.querySelectorAll("#roster-inspector .topo-inspector-actions .button")].filter(e=>e.getClientRects().length).map(e=>({label:e.textContent||e.getAttribute("aria-label"),width:box(e).width,height:box(e).height}));
+          const rows=[...document.querySelectorAll("#tunnels-table .tunnel-card")].filter(e=>e.getClientRects().length).map(e=>({label:e.dataset.tunnelCard,height:box(e).height}));
+          return {kpis,actions,rows};
+        });
+        if(rosterGeometry.kpis.some(k=>k.scroll>k.client+3||k.bounds[0]<k.bounds[2]-1||k.bounds[1]>k.bounds[3]+1))findings.push([width,lang,theme,"roster-kpi-clipping",rosterGeometry]);
+        if(rosterGeometry.actions.some(b=>b.height>85||b.width<35))findings.push([width,lang,theme,"roster-action-clipping",rosterGeometry]);
+        if(width<=850&&rosterGeometry.rows.some(b=>b.height>115))findings.push([width,lang,theme,"mobile-roster-density",rosterGeometry]);
         if(width>850){const imgs=await p.evaluate(async()=>{const imgs=[...document.querySelectorAll("#tunnel-map img")];await Promise.all(imgs.map(im=>im.decode().catch(()=>{})));return imgs.map(im=>[im.getAttribute("src"),im.naturalWidth]);});if(imgs.some(([,n])=>!n))findings.push([width,lang,theme,"roster-assets",imgs]);}
         const row=width>850?p.locator('[data-roster-row="the-longest-allowed-tunnel-name32"]'):p.locator('[data-tunnel-card="the-longest-allowed-tunnel-name32"]');
         if(width>850){
@@ -166,8 +224,8 @@ async function serve(route){
         await scan("tunnel-health");
         if(width<=850){
           await p.waitForTimeout(200);
-          const geo=await p.evaluate(()=>{const r=document.querySelector(".tunnel-expanded-tools").getBoundingClientRect();return [r.bottom,innerHeight,r.height];});
-          if(Math.abs(geo[0]-geo[1])>2||geo[2]<40)findings.push([width,lang,theme,"detail-footer-geometry",geo]);
+          const geo=await p.evaluate(()=>{const r=document.querySelector(".tunnel-expanded-tools").getBoundingClientRect(),dock=document.querySelector(".bottom-nav").getBoundingClientRect();return [r.bottom,dock.top,r.height,dock.bottom,innerHeight,dock.height];});
+          if(Math.abs(geo[0]-geo[1])>3||geo[2]<40||Math.abs(geo[3]-geo[4])>3||geo[5]<40)findings.push([width,lang,theme,"detail-footer-geometry",geo]);
           const menu=p.locator("#tunnelDetail .detail-chart-menu").first();
           await menu.locator(".detail-chart-trigger").click();
           await menu.locator(".plot-controls button").last().click();
@@ -193,6 +251,9 @@ async function serve(route){
       if(screen==="tools"){await p.evaluate(()=>runDoctor());await scan("doctor");await p.evaluate(()=>openDirect());await scan("direct");await p.evaluate(()=>openTailscale());await scan("tailscale");}
       if(screen==="create"){
         await p.waitForFunction(()=>!!state.catalog);
+        const creationNav=p.locator(width>850?'#panel-nav [data-page="create"]':'.bottom-nav [data-page="create"]');
+        assert.equal(await creationNav.getAttribute("aria-current"),"page");
+        assert(await creationNav.isVisible(),"Create navigation must remain available while the wizard is open");
         for(const step of [1,2,3]){await p.evaluate(async step=>{state.create.step=step;renderCreation();if(step>=2)await loadSettings(true);},step);await scan("create-"+step);if(step===2&&process.env.KEROV_SCREENSHOT_DIR)await p.screenshot({path:path.join(process.env.KEROV_SCREENSHOT_DIR,"Kerov-Wizard-"+width+"-"+lang+"-"+theme+".png")});}
         await p.evaluate(()=>navigate("overview"));
       }

@@ -1,5 +1,12 @@
 # Kerov Tunnel changelog
 
+## v6.6.0
+
+- Rebuilt all ten web-panel views around the Enterprise glass-network design: top desktop navigation and a five-section mobile dock, selected-route cutaways, measured traffic and comparison charts, diagnostic and core layers, and compact security controls.
+- Reworked the responsive Create Tunnel wizard with a draft-only route preview, vertically arranged desktop steps, and independently scrolling mobile fields. Existing configuration and provisioning APIs remain intact.
+- Preserved the classic CLI interface, bundled tunnel engines, account and root access, and the single-file offline workflow. No remote visual assets or simulated production measurements. Missing values remain unavailable.
+- Added real-browser regression checks for responsive navigation, long names and forms, direction-specific measurements, and motion behavior.
+
 ## v6.5.1
 
 - Restored the original classic terminal interface and normal line-input menu from release tag 6.0.0, including the copper theme, tunnel status list, benchmark and monitor styles.

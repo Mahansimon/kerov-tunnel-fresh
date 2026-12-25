@@ -4,7 +4,7 @@
 
 **Tunnel manager · Linux AMD64 · CLI & Web Panel**
 
-[Latest release · v6.5.1](https://github.com/Mahansimon/kerov-tunnel-fresh/releases/latest) · [راهنمای فارسی](docs/Release-6.5.1-FA.md) · [English guide](docs/Operator-guide.md)
+[Latest release · v6.6.0](https://github.com/Mahansimon/kerov-tunnel-fresh/releases/latest) · [راهنمای فارسی](docs/Release-6.6.0-FA.md) · [English guide](docs/Operator-guide.md)
 
 </div>
 
@@ -20,7 +20,7 @@ curl -fsSL https://raw.githubusercontent.com/Mahansimon/kerov-tunnel-fresh/main/
 curl -fsSL https://raw.githubusercontent.com/Mahansimon/kerov-tunnel-fresh/main/setup-kerov.sh | sudo bash -s -- --offline
 ```
 
-خروجی: `kerov-tunnel-full-offline.zip` · [ساخت برای اوبونتوی دیگر](docs/Release-6.5.1-FA.md#ساخت-روی-سرور-متصل)
+خروجی: `kerov-tunnel-full-offline.zip` · [ساخت برای اوبونتوی دیگر](docs/Release-6.6.0-FA.md#ساخت-روی-سرور-متصل)
 
 ## دانلود و نصب آفلاین | Offline
 
@@ -43,7 +43,7 @@ Ubuntu AMD64: [22.04](https://github.com/Mahansimon/kerov-tunnel-fresh/releases/
 )
 ```
 
-[نصب ZIP ساخته‌شده](docs/Release-6.5.1-FA.md#نصب-بسته-دستی) · [Offline updates](docs/Installer-6.5.1.md)
+[نصب ZIP ساخته‌شده](docs/Release-6.6.0-FA.md#نصب-بسته-دستی) · [Offline updates](docs/Installer-6.6.0.md)
 
 ## اجرا | Launch
 
@@ -53,4 +53,4 @@ sudo kerov
 
 Direct / reverse tunnels · Load balancing · Smart Benchmark · Live monitoring · Web panel · Doctor · Encrypted backups · Online/offline updates
 
-[راهنمای فارسی](docs/Release-6.5.1-FA.md) · [English guide](docs/Operator-guide.md) · [Changelog](CHANGELOG.md)
+[راهنمای فارسی](docs/Release-6.6.0-FA.md) · [English guide](docs/Operator-guide.md) · [Changelog](CHANGELOG.md)

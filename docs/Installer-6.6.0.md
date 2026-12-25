@@ -1,4 +1,4 @@
-# Kerov 6.5.1 installer and offline updates
+# Kerov 6.6.0 installer and offline updates
 
 Choose the full **Kerov-Offline-Ubuntu-22.04-amd64.zip**, **Kerov-Offline-Ubuntu-24.04-amd64.zip**, or **Kerov-Offline-Ubuntu-26.04-amd64.zip** matching the destination operating system. Transfer just that one ZIP. Its internal manifest is mandatory; compare the outer SHA-256 printed on the builder or official release before extracting when possible. A separate SHA256SUMS upload is not needed. Checksums guard against damage, not replacement of a whole release; use the trusted official repository/release.
 
@@ -13,7 +13,7 @@ All previously bundled runtime engines and local dependencies remain included. E
 
 ## Smaller optional update for an existing installation
 
-If the release includes a compatible update (for example `Kerov-Offline-Update-v6.5.0-to-v6.5.1-amd64.zip`), this is an alternative to the full install, not another required file. Back up your configuration first. Extract the update and run:
+If the release includes a compatible update (for example `Kerov-Offline-Update-v6.5.1-to-v6.6.0-amd64.zip`), this is an alternative to the full install, not another required file. Back up your configuration first. Extract the update and run:
 
 ```bash
 cd kerov-update

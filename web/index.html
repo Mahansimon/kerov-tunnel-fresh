@@ -25,7 +25,7 @@
 
   <div id="panel" class="layout" hidden>
     <header class="topbar page-header shell-header">
-        <a class="brand" href="#" data-page="overview"><span class="brand-mark" aria-hidden="true">⌁</span><span class="brand-type"><strong>KEROV</strong><small>v6.5.0</small><span class="brand-caption" data-text="brandCaption">Tunnel Manager</span><span class="brand-caption mobile-brand-caption" data-text="mobileBrandCaption">Network Tunnel Manager</span></span></a>
+        <a class="brand" href="#" data-page="overview"><span class="brand-mark" aria-hidden="true">⌁</span><span class="brand-type"><strong>KEROV</strong><small>v6.6.0</small><span class="brand-caption" data-text="brandCaption">Tunnel Manager</span><span class="brand-caption mobile-brand-caption" data-text="mobileBrandCaption">Network Tunnel Manager</span></span></a>
         <button type="button" id="mobile-nav-toggle" class="button ghost mobile-nav-toggle"
           data-act="mobile-navigation" data-aria="panelNav" aria-controls="panel-nav" aria-expanded="false">
           <span id="mobile-nav-label"></span><span aria-hidden="true">☰</span>
@@ -34,11 +34,12 @@
         <nav id="panel-nav" class="panel-nav v7-nav" aria-label="Panel navigation" data-aria="panelNav">
           <button type="button" class="nav-item" data-page="overview" data-text="overview">Overview</button>
           <button type="button" class="nav-item" data-page="tunnels" data-text="tunnels">Tunnels</button>
+          <button type="button" class="nav-item" data-page="create" data-text="createShort">Create</button>
           <details class="nav-group" data-group="tests"><summary><span data-text="navTests">Tests</span></summary><div>
             <button type="button" class="nav-item" data-page="speed" data-text="speed">Speed test</button>
             <button type="button" class="nav-item" data-page="bench" data-text="bench">Benchmark</button>
-            <button type="button" class="nav-item" data-page="statistics" data-text="statistics">Statistics</button>
           </div></details>
+          <button type="button" class="nav-item" data-page="statistics" data-text="statistics">Statistics</button>
           <details class="nav-group" data-group="utilities"><summary><span data-text="navTools">Tools</span></summary><div>
             <button type="button" class="nav-item" data-page="tools" data-text="tools">Server tools</button>
             <button type="button" class="nav-item" data-page="balance" data-text="balance">Load balancing</button>
@@ -46,9 +47,9 @@
           </div></details>
           <button type="button" class="nav-item" data-page="settings" data-text="settings">Settings</button>
         </nav>
-        <button type="button" class="button ghost desktop-utility-toggle" id="desktop-utility-toggle" aria-expanded="false" aria-controls="header-utilities" data-aria="panelNav" aria-label="Panel controls">⋯</button>
+        <span id="live-badge" class="online"><i></i><span>—</span></span>
+        <button type="button" class="button ghost desktop-utility-toggle" id="desktop-utility-toggle" aria-expanded="false" aria-controls="header-utilities" data-aria="navControls" aria-label="Panel controls"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 22v-3a8 8 0 0 1 16 0v3"/></svg><span id="current-panel-account"></span><span class="utility-chevron" aria-hidden="true">⌄</span></button>
         <div class="header-controls" id="header-utilities">
-          <span id="live-badge" class="online"><i></i><span>—</span></span>
           <button type="button" class="button icon-button" data-act="pause" id="live-toggle" data-aria="pauseLive" aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg></button>
           <button type="button" class="button icon-button" data-act="theme" data-aria="theme"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11Z"/></svg></button>
           <button type="button" class="button icon-button" data-act="search" data-aria="jumpSearch" aria-keyshortcuts="Control+K Meta+K"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 16l5 5M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0"/></svg></button>
@@ -64,14 +65,16 @@
         <div class="page-heading v7-page-heading"><div><h1 id="page-title"></h1><p id="page-summary"></p></div></div>
         <div id="access-banner" class="tag" hidden data-text="viewerLabel"></div>
         <section id="overview" class="page">
-          <div class="topology-headline">
-            <div><h2><span class="desktop-overview-label" data-text="networkOverview">Network Overview</span><span class="mobile-overview-label" data-text="overview">Overview</span></h2><p><span class="desktop-overview-label" data-text="liveTopology">Live tunnel topology</span><span class="mobile-overview-label" data-text="mobileOverviewHint">Tunnels, traffic and network health at a glance</span></p></div>
-            <div class="topology-kpis">
-              <div><strong id="topo-total">—</strong><small data-text="tunnels">Tunnels</small></div>
-              <div><strong id="topo-online">—</strong><small data-text="nodesOnline">Nodes online</small></div>
-              <div><strong id="topo-down">—</strong><small data-text="totalDownload">Total Download</small></div>
-              <div><strong id="topo-up">—</strong><small data-text="totalUpload">Total Upload</small></div>
+          <div class="topology-headline enterprise-overview-head">
+            <h1 class="ent-mobile-overview-title" data-text="overview">Overview</h1>
+            <div class="topology-kpis enterprise-kpis">
+              <div><span class="ent-kpi-symbol" data-ent-icon="tunnels"></span><span><small data-text="entActiveTunnels">Active tunnels</small><strong id="topo-online">—</strong><small class="ent-kpi-total"><span id="topo-total">—</span> <span data-text="tunnels">Tunnels</span></small></span></div>
+              <div><span class="ent-kpi-symbol" data-ent-icon="download"></span><span><small data-text="totalDownload">Total download</small><strong id="topo-down">—</strong></span></div>
+              <div><span class="ent-kpi-symbol" data-ent-icon="upload"></span><span><small data-text="totalUpload">Total upload</small><strong id="topo-up">—</strong></span></div>
+              <div><span class="ent-kpi-symbol" data-ent-icon="watchdog"></span><span><small data-text="entMedianRTT">Median RTT</small><strong id="ent-overview-rtt">—</strong></span></div>
+              <div><span class="ent-kpi-symbol" data-ent-icon="failedTunnel"></span><span><small data-text="warnings">Warnings</small><strong id="ent-overview-issues">—</strong></span></div>
             </div>
+            <div class="enterprise-fabric-title"><h2 data-text="entFabric">Network fabric</h2><p data-text="entFabricHint">Live tunnel topology, measured traffic and service status</p></div>
           </div>
 
           <div id="ops" hidden class="card report-panel"></div>
@@ -94,6 +97,10 @@
                 <span class="transmit"><span data-text="tx">Upload</span><strong id="rate-tx" dir="ltr">—</strong><small>Mbps</small></span>
               </div>
               <canvas id="traffic-chart" role="img" aria-label="Server throughput chart" data-aria="traffic"></canvas>
+            </article>
+            <article id="enterprise-events" class="card enterprise-events">
+              <div class="card-heading"><h2 data-text="entRecentEvents">Recent events</h2><button class="button ghost" type="button" data-page="statistics" data-text="statistics">Statistics</button></div>
+              <div id="enterprise-events-list"></div>
             </article>
             <article id="tile-fleet" class="card fleet">
               <div class="card-heading"><div><h2 data-text="fleet">Tunnel health</h2><p data-text="fleetHint">Managed service status</p></div><span class="mobile-fleet-number"><b id="fleet-mobile-active">—</b> / <span id="fleet-mobile-total">—</span> <span data-text="active">Active</span></span></div>
@@ -134,7 +141,7 @@
           </div>
         </section>
         <section id="tunnels" class="page" hidden>
-          <details class="tunnel-counts-details"><summary data-text="fleet">Tunnel health</summary><div id="tunnel-stats" class="overview-grid"></div></details>
+          <details class="tunnel-counts-details" open><summary data-text="fleet">Tunnel health</summary><div id="tunnel-stats" class="overview-grid"></div></details>
           <div class="v7-tunnel-layout" id="tunnel-layout">
           <article class="tunnel-topology card"><div id="tunnel-map"></div></article>
           <article class="tunnel-list"><div class="card-heading roster-heading"><h2 data-text="serviceRoster">Service roster</h2><button class="button primary roster-create" type="button" data-page="create" data-text="createShort">Create</button></div>
@@ -162,8 +169,16 @@
           <section id="tunnelDetail" class="page" hidden><div id="tunnel-detail"></div></section>
         </section>
         <section id="statistics" class="page" hidden>
-          <button class="button ghost" type="button" id="report-pdf" data-text="printPDF"></button>
-          <article class="card chart-panel">
+          <div class="enterprise-stat-actions"><button class="button ghost" type="button" id="report-pdf" data-text="printPDF"></button></div>
+          <div class="enterprise-stat-kpis" id="enterprise-stat-kpis"></div>
+          <div class="enterprise-stat-distribution">
+            <article class="card chart-panel enterprise-engine-chart">
+              <div class="card-heading"><div><h2 data-text="enterpriseEngineDistribution">Throughput by engine</h2><p data-text="enterpriseEngineHint">Latest measured tunnel traffic · Mbps</p></div></div>
+              <div id="enterprise-engine-bars"></div>
+            </article>
+            <article class="card enterprise-engine-table"><div class="card-heading"><h2 data-text="enterprisePerEngine">Per-engine traffic</h2></div><div id="enterprise-engine-rows"></div></article>
+          </div>
+          <article class="card chart-panel enterprise-timeline">
             <div class="card-heading"><div><h2 data-text="traffic">Network traffic</h2><p id="stats-description" data-text="statsWindow"></p></div><select id="stats-period" data-aria="trafficRange"><option value="120" data-text="windowLive"></option><option value="3600" data-text="windowHour"></option><option value="21600" data-text="windowSix"></option><option value="86400" data-text="windowDay"></option></select></div>
             <div class="chart-stats"><span class="receive"><span data-text="rx">Download</span><strong id="stats-rx">—</strong><small>Mbps</small></span><span class="transmit"><span data-text="tx">Upload</span><strong id="stats-tx">—</strong><small>Mbps</small></span></div>
             <canvas id="stats-network" role="img" data-aria="traffic"></canvas>
@@ -210,10 +225,13 @@
             </div>
             <article class="card speed-meter" id="speed-meter"></article>
           </div>
+          <article class="card table-card enterprise-speed-history"><div class="card-heading"><h2 data-text="enterpriseSpeedHistory">Recent speed tests</h2><button class="button ghost" type="button" data-page="bench" data-text="history"></button></div><div id="enterprise-speed-history"></div></article>
         </section>
         <section id="bench" class="page" hidden>
-          <div id="last-bench"></div>
-          <div class="tool-grid" id="benchmark-actions"></div><div id="benchmark-workflow"></div>
+          <div class="enterprise-benchmark-layout">
+            <div id="last-bench"></div>
+            <aside class="card enterprise-bench-controls"><div class="card-heading"><h2 data-text="enterpriseRunConfig">Run configuration</h2></div><div class="tool-grid" id="benchmark-actions"></div></aside>
+          </div><div id="benchmark-workflow"></div>
           <article class="card table-card"><div class="card-heading"><div><h2 data-text="history">Benchmark history</h2><p data-text="historyHint">Latest measured results and winning transports</p></div></div><div class="group-tools"><input id="history-search" type="search" data-placeholder="searchResults" data-aria="searchResults"><button id="download-history" class="button ghost" data-text="exportCSV"></button></div><div id="history-table"></div></article>
         </section>
         <section id="tools" class="page" hidden>
@@ -231,7 +249,12 @@
             <div id="doctor-result" role="status" aria-live="polite"></div>
             <div class="adv-run-zone"><button id="doctor-run" type="button" class="button primary" data-text="doctorRun"></button></div>
             <div class="adv-doctor-placeholder">
-              <img src="/kerov-exploded.webp" alt="" aria-hidden="true" decoding="async">
+              <div class="enterprise-glass-stack enterprise-placeholder-stack" aria-hidden="true">
+                <div class="enterprise-static-plate"><span data-text="doctorServices"></span></div>
+                <div class="enterprise-static-plate"><span data-text="cores"></span></div>
+                <div class="enterprise-static-plate"><span data-text="doctorDeps"></span></div>
+                <div class="enterprise-static-plate"><span data-text="doctorSupport"></span></div>
+              </div>
               <div><h3 data-text="advDoctorReady"></h3><p data-text="advDoctorReadyHint"></p></div>
             </div>
           </article>
@@ -271,7 +294,10 @@
           </section>
           </div>
         </section>
-        <section id="cores" class="page" hidden><div class="inline-actions"><button type="button" class="button ghost" id="verify-cores" data-text="checkCores"></button><button class="button ghost" id="core-export" data-text="csvInventory"></button></div><p id="core-info" role="status"></p><div class="tool-grid" id="core-grid"></div></section>
+        <section id="cores" class="page" hidden>
+          <div class="inline-actions enterprise-core-controls"><button type="button" class="button ghost" id="verify-cores" data-text="checkCores"></button><button class="button ghost" id="core-export" data-text="csvInventory"></button></div>
+          <div id="core-info" role="status"></div><div class="tool-grid" id="core-grid"></div>
+        </section>
         <section id="balance" class="page" hidden>
           <nav class="adv-section-nav" aria-label="Load balancing" data-aria="balance">
             <strong data-text="balance"></strong>
@@ -363,12 +389,23 @@
         </section>
 
         <section id="settings" class="page" hidden>
-          <article id="scope-panel" class="card form-card settings-card" hidden><h2 data-text="scopeTitle"></h2><div id="scope-body"></div></article>
-          <article class="card form-card settings-card preferences">
-            <h2 data-text="displayTitle"></h2><p data-text="localDisplay"></p>
+          <article class="card settings-card enterprise-security-hero" aria-labelledby="security-posture-title">
+            <section class="enterprise-security-map" aria-hidden="true">
+              <div class="enterprise-security-plane"><span class="enterprise-security-icon">◎</span><strong data-text="entIdentity"></strong><small data-text="accountTitle"></small></div>
+              <div class="enterprise-security-plane"><span class="enterprise-security-icon">▱</span><strong data-text="entPermissions"></strong><small data-text="scopeTitle"></small></div>
+              <div class="enterprise-security-plane"><span class="enterprise-security-icon">✓</span><strong data-text="entSecurity"></strong><small data-text="entSecuritySubtitle"></small></div>
+            </section>
+            <div class="enterprise-security-summary">
+              <h2 id="security-posture-title" data-text="entSecurityPosture"></h2>
+              <p class="muted" data-text="entSecurityHint"></p>
+              <div class="enterprise-security-status"><div><small data-text="entRoot"></small><strong data-text="entRootPreserved"></strong></div><div><small>2FA</small><strong data-text="entPerAccount"></strong></div><div><small data-text="auditTitle"></small><strong data-text="entLocal"></strong></div></div>
+            </div>
+          </article>
+          <details id="scope-panel" class="card form-card settings-card enterprise-setting-details" hidden open><summary class="enterprise-setting-summary"><h2 data-text="scopeTitle"></h2></summary><div class="enterprise-setting-body"><div id="scope-body"></div></div></details>
+          <details class="card form-card settings-card enterprise-setting-details preferences" open><summary class="enterprise-setting-summary"><h2 data-text="displayTitle"></h2></summary><div class="enterprise-setting-body"><p data-text="localDisplay"></p>
             <div class="prefs-grid">
               <label class="form-field"><span data-text="accentLabel"></span><select id="pref-accent">
-                <option value="teal" data-text="teal">Teal &amp; violet</option><option value="copper" data-text="copper"></option><option value="wine" data-text="wine"></option>
+                <option value="teal" data-text="teal">Ember &amp; ice blue</option><option value="copper" data-text="copper"></option><option value="wine" data-text="wine"></option>
                 <option value="jade" data-text="jade"></option><option value="sky" data-text="sky"></option></select></label>
               <label class="form-field"><span data-text="fontSize"></span><select id="pref-size"><option value="regular">16 px</option><option value="large">18 px</option><option value="largest">20 px</option></select></label>
               <label class="form-field"><span data-text="fontFace"></span><select id="pref-face"><option value="vazir">Vazirmatn</option><option value="peyda">Peyda · Local</option><option value="yekan">Yekan Bakh · Local</option><option value="noto">Noto Sans</option><option value="system" data-text="systemFont"></option></select></label>
@@ -380,25 +417,23 @@
               <label><input id="pref-resources" type="checkbox"><span data-text="resourcesLabel"></span></label>
               <label><input id="pref-motion" type="checkbox"><span data-text="motionLabel"></span></label>
             </div>
-            <button class="button ghost" type="button" id="reset-display" data-text="resetDisplay"></button>
-          </article>
-          <article class="card form-card settings-card access-hint"><h2 data-text="accountTitle"></h2><p data-text="accountHint"></p><div id="otp-account-status"></div></article>
-          <article id="audit-card" class="card form-card settings-card audit-panel">
-            <h2 data-text="auditTitle"></h2><p class="audit-hint muted" data-text="auditHint"></p>
+            <button class="button ghost" type="button" id="reset-display" data-text="resetDisplay"></button></div></details>
+          <details class="card form-card settings-card enterprise-setting-details access-hint" open><summary class="enterprise-setting-summary"><h2 data-text="accountTitle"></h2></summary><div class="enterprise-setting-body"><p data-text="accountHint"></p><div id="otp-account-status"></div></div></details>
+          <details id="audit-card" class="card form-card settings-card enterprise-setting-details audit-panel" open><summary class="enterprise-setting-summary"><h2 data-text="auditTitle"></h2></summary><div class="enterprise-setting-body"><p class="audit-hint muted" data-text="auditHint"></p>
             <button type="button" class="button ghost" id="audit-refresh" data-text="logRefresh"></button>
-            <div id="audit-result" role="status" aria-live="polite"></div>
-          </article>
-          <article class="card form-card settings-card">
-            <div class="settings-heading"><span class="node-icon" aria-hidden="true">⌘</span><h2 data-text="changePassword">Change password</h2></div>
-            <form id="password-settings">
+            <div id="audit-result" role="status" aria-live="polite"></div></div></details>
+          <details class="card form-card settings-card enterprise-setting-details" open><summary class="enterprise-setting-summary"><div class="settings-heading"><span class="node-icon" aria-hidden="true">⌘</span><h2 data-text="changePassword">Change password</h2></div></summary><div class="enterprise-setting-body"><form id="password-settings">
               <label class="form-field"><span data-text="currentPassword">Current password</span><input name="currentPassword" type="password" dir="ltr" autocomplete="current-password" maxlength="256" required></label>
               <label class="form-field"><span data-text="newPassword">New password</span><input name="newPassword" type="password" dir="ltr" autocomplete="new-password" maxlength="256" required aria-describedby="password-rules"></label>
               <label class="form-field"><span data-text="confirmPassword">Confirm new password</span><input name="confirmation" type="password" dir="ltr" autocomplete="new-password" maxlength="256" required></label>
               <p id="password-rules" class="muted" data-text="passwordRules">Use 12 to 128 characters. Other sessions will be signed out.</p>
               <p id="password-message" role="status" aria-live="polite"></p>
               <button id="save-password" type="submit" class="button primary" data-text="savePassword">Save password</button>
-            </form>
-          </article>
+            </form></div></details>
+          <details class="card form-card settings-card enterprise-setting-details enterprise-settings-backup" open><summary class="enterprise-setting-summary"><h2 data-text="entBackupRestore"></h2></summary><div class="enterprise-setting-body"><p data-text="backupDesc"></p>
+            <div class="inline-actions"><button class="button primary" type="button" data-flow="backup" data-text="backup"></button><button class="button ghost" type="button" data-flow="restore" data-text="restore"></button></div></div></details>
+          <details class="card form-card settings-card enterprise-setting-details enterprise-settings-update" open><summary class="enterprise-setting-summary"><h2 data-text="entUpdates"></h2></summary><div class="enterprise-setting-body"><p data-text="entUpdateHint"></p>
+            <button type="button" class="button ghost" data-page="cores" data-text="cores"></button></div></details>
         </section>
       </main>
     </div>
@@ -406,8 +441,8 @@
       <button type="button" class="nav-item" data-page="overview" data-text="overview">Overview</button>
       <button type="button" class="nav-item" data-page="tunnels" data-text="tunnels">Tunnels</button>
       <button type="button" class="nav-item dock-create" data-page="create" data-text="createShort">Create</button>
-      <button type="button" class="nav-item" data-page="statistics" data-text="reportsShort">Reports</button>
-      <button type="button" class="nav-item" id="bottom-more" data-page="settings" data-text="settings">Settings</button>
+      <button type="button" class="nav-item" id="bottom-tests" data-act="tests-navigation" data-text="navTests" aria-controls="panel-nav" aria-expanded="false">Tests</button>
+      <button type="button" class="nav-item" id="bottom-more" data-act="more-navigation" data-text="moreNav" aria-controls="panel-nav" aria-expanded="false">More</button>
     </nav>
   </div>
 

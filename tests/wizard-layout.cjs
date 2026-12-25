@@ -58,19 +58,25 @@ const cases=(process.env.KEROV_WIZARD_CASES||"320x480:fa:dark,360x640:en:light,3
       await p.route("http://kerov.test/**",serve);
       await p.goto("http://kerov.test/");await p.waitForFunction(()=>!$("panel").hidden && state.snapshot.metrics.sample);
       if(width<600)await p.locator(".bottom-nav [data-page=create]").click();
-      else await p.locator("#create-button").click();
+      else await p.locator('#panel-nav [data-page="create"]').click();
       await p.waitForFunction(()=>!!state.catalog);
-      const shield=await p.evaluate(async()=>{const im=document.querySelector("#creation-dialog .wizard-shield");if(!im)return 0;await im.decode().catch(()=>{});return im.naturalWidth;});assert(shield>0,"approved shield asset failed to load");
+      const shield=await p.evaluate(async()=>{const im=document.querySelector("#creation-dialog .wizard-shield");if(!im)return 0;await im.decode().catch(()=>{});return im.naturalWidth;});assert(shield>0,"bundled shield asset failed to load");
+      const route=await p.locator("#enterprise-wizard-preview .enterprise-route-scene svg").count();assert.equal(route,1,"approved live route preview must be generated from the draft");
+      assert.equal(await p.locator(width<600?'.bottom-nav [data-page="create"]':'#panel-nav [data-page="create"]').getAttribute("aria-current"),"page");
       const issues=async(stage,scrollName)=>{
         const issues=await p.evaluate(({stage,scrollName})=>{
           const dlg=$("creation-dialog"),head=dlg.querySelector(".wizard-head"),steps=dlg.querySelector(".wizard-steps"),body=dlg.querySelector(".wizard-body"),foot=dlg.querySelector(".wizard-footer");
           const r=e=>e.getBoundingClientRect(),hr=r(head),sr=r(steps),br=r(body),fr=r(foot),dr=r(dlg),out=[];
           const check=(test,msg)=>{if(!test)out.push(msg);};
           check(hr.bottom<=sr.top+1,"header/stepper overlap");
-          check(sr.bottom<=br.top+1,"stepper/body overlap");
+          const sideways=sr.right<=br.left+1||sr.left>=br.right-1;
+          check(sr.bottom<=br.top+1||sideways,"stepper/body overlap");
+          if(innerWidth>850)check(sideways,"desktop stepper must sit beside the body");
           check(br.bottom<=fr.top+1,"body/footer overlap");
           check(fr.bottom<=dr.bottom+1,"footer clipped");
           check(dr.top>=-1&&dr.bottom<=innerHeight+1,"dialog outside viewport");
+          const dock=document.querySelector(".bottom-nav");
+          if(dock.getClientRects().length&&getComputedStyle(dock).display!=="none")check(fr.bottom<=r(dock).top+2,"wizard footer overlaps bottom navigation");
           check(br.height>=40,"body has unusable height "+br.height.toFixed(1));
           for(const wrapper of body.querySelectorAll(".wizard-input-icon")){
             const input=wrapper.querySelector("input"),icon=wrapper.querySelector(".k-icon");
